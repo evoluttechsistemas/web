@@ -30,6 +30,9 @@ namespace HelpMobile.Models
 
         /// <summary>TICKETS_ALTERAR_STATUS: pode finalizar ticket.</summary>
         public bool PodeAlterarStatus { get; set; }
+
+        /// <summary>Tela "Acesso remoto" (buscar qualquer cliente), igual à permissão do HELP.</summary>
+        public bool PodeAcessoRemoto { get; set; }
     }
 
     /// <summary>Um item da lista de conversas (estilo WhatsApp).</summary>

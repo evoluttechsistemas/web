@@ -1,0 +1,204 @@
+@page "/acesso-remoto"
+@implements IDisposable
+@inject ApiClient Api
+@inject AuthState Auth
+@inject IJSRuntime JS
+@inject MenuState Menu
+
+@* Acesso remoto: buscar qualquer cliente e copiar o código do computador para abrir no KHelpdesk.
+   Mesma permissão da tela Administração → Acesso remoto do HELP. Só consulta (cadastro continua no HELP). *@
+
+<PageTitle>Acesso remoto · HELP</PageTitle>
+
+<header class="mb-topo">
+    <button class="mb-icone-botao mb-topo-menu" aria-label="Abrir menu" @onclick="Menu.Abrir"><Icone Nome="menu" /></button>
+    <div class="mb-topo-titulo">
+        <h1>Acesso remoto</h1>
+        <span>@(selecionado?.Cliente ?? Auth.Empresa)</span>
+    </div>
+    @if (selecionado != null)
+    {
+        <button class="mb-icone-botao mb-topo-chat" aria-label="Atualizar status" disabled="@carregandoAcessos" @onclick="RecarregarAsync">
+            @if (carregandoAcessos) { <span class="mb-girando"></span> } else { <Icone Nome="atualizar" /> }
+        </button>
+    }
+</header>
+
+<div class="mb-busca">
+    <Icone Nome="buscar" />
+    <input type="search" placeholder="Nome, apelido ou código do cliente" autocomplete="off"
+           @bind="busca" @bind:event="oninput" @bind:after="BuscarAsync" />
+    @if (!string.IsNullOrEmpty(busca))
+    {
+        <button class="mb-icone-botao" aria-label="Limpar busca" @onclick="LimparBusca"><Icone Nome="fechar" /></button>
+    }
+</div>
+
+<main class="mb-ar-tela">
+    @if (!string.IsNullOrEmpty(erro))
+    {
+        <div class="mb-erro" role="alert">@erro</div>
+    }
+
+    @if (busca.Trim().Length >= 2)
+    {
+        @* Resultado da busca *@
+        @if (buscando && clientes.Count == 0)
+        {
+            <div class="mb-carregando"><span></span><span></span><span></span></div>
+        }
+        else if (clientes.Count == 0)
+        {
+            <div class="mb-vazio"><p>Nenhum cliente encontrado.</p></div>
+        }
+        else
+        {
+            <div class="mb-acoes-lista">
+                @foreach (var c in clientes)
+                {
+                    <button class="mb-acao" @key="c.Codigo" @onclick="() => SelecionarAsync(c.Codigo, c.Nome)">
+                        <Avatar Nome="@c.Nome" Classe="mb-avatar-p" />
+                        <span><strong>@c.Nome</strong><small>Cód. @c.Codigo</small></span>
+                        <Icone Nome="seta" />
+                    </button>
+                }
+            </div>
+        }
+    }
+    else if (selecionado != null || carregandoAcessos)
+    {
+        @* Computadores do cliente escolhido *@
+        @if (selecionado == null)
+        {
+            <div class="mb-carregando"><span></span><span></span><span></span></div>
+        }
+        else
+        {
+            <div class="mb-ar-cabecalho">
+                <Avatar Nome="@selecionado.Cliente" Classe="mb-avatar-p" />
+                <div>
+                    <strong>@selecionado.Cliente</strong>
+                    <small>Cód. @selecionado.CodCliente · toque em <b>Copiar</b> e cole o código no KHelpdesk</small>
+                </div>
+                <button class="mb-icone-botao" aria-label="Escolher outro cliente" @onclick="() => selecionado = null"><Icone Nome="fechar" /></button>
+            </div>
+            <ListaAcessosRemotos Dados="selecionado" />
+        }
+    }
+    else
+    {
+        @* Início: clientes consultados por último neste celular *@
+        @if (recentes.Count > 0)
+        {
+            <div class="mb-ar-titulo">Consultados recentemente</div>
+            <div class="mb-acoes-lista">
+                @foreach (var r in recentes)
+                {
+                    <button class="mb-acao" @key="r.Codigo" @onclick="() => SelecionarAsync(r.Codigo, r.Nome)">
+                        <Avatar Nome="@r.Nome" Classe="mb-avatar-p" />
+                        <span><strong>@r.Nome</strong><small>Cód. @r.Codigo</small></span>
+                        <Icone Nome="seta" />
+                    </button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="mb-vazio">
+                <p>Busque o cliente pelo nome, apelido ou código para ver os computadores e copiar o código de acesso.</p>
+            </div>
+        }
+    }
+</main>
+
+@code {
+    private const string ChaveRecentes = "help_ar_recentes";
+
+    private string busca = "";
+    private bool buscando;
+    private List<MobileClienteDto> clientes = new();
+    private CancellationTokenSource? _ctsBusca;
+
+    private AcessosRemotosDto? selecionado;
+    private bool carregandoAcessos;
+    private string erro = "";
+    private List<MobileClienteDto> recentes = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("helpMobile.get", ChaveRecentes);
+            if (!string.IsNullOrWhiteSpace(json))
+                recentes = System.Text.Json.JsonSerializer.Deserialize<List<MobileClienteDto>>(json) ?? new();
+        }
+        catch { recentes = new(); }
+    }
+
+    private async Task BuscarAsync()
+    {
+        _ctsBusca?.Cancel();
+        var cts = _ctsBusca = new CancellationTokenSource();
+        var termo = busca.Trim();
+        erro = "";
+        if (termo.Length < 2) { clientes.Clear(); buscando = false; return; }
+
+        try
+        {
+            await Task.Delay(350, cts.Token);   // espera parar de digitar
+            buscando = true;
+            StateHasChanged();
+            var lista = await Api.AcessoRemotoClientesAsync(termo);
+            if (!cts.IsCancellationRequested) clientes = lista;
+        }
+        catch (TaskCanceledException) { }
+        catch (ApiException ex) { erro = ex.Message; }
+        finally
+        {
+            if (!cts.IsCancellationRequested) buscando = false;
+        }
+    }
+
+    private void LimparBusca()
+    {
+        _ctsBusca?.Cancel();
+        busca = "";
+        clientes.Clear();
+    }
+
+    private async Task SelecionarAsync(int codigo, string nome)
+    {
+        LimparBusca();
+        selecionado = null;
+        carregandoAcessos = true;
+        erro = "";
+        StateHasChanged();
+        try
+        {
+            selecionado = await Api.AcessoRemotoClienteAsync(codigo);
+            if (selecionado == null) erro = "Cliente não encontrado.";
+            else await GuardarRecenteAsync(codigo, string.IsNullOrWhiteSpace(selecionado.Cliente) ? nome : selecionado.Cliente);
+        }
+        catch (ApiException ex) { erro = ex.Message; }
+        finally { carregandoAcessos = false; }
+    }
+
+    private async Task RecarregarAsync()
+    {
+        if (selecionado == null || carregandoAcessos) return;
+        carregandoAcessos = true;
+        try { selecionado = await Api.AcessoRemotoClienteAsync(selecionado.CodCliente) ?? selecionado; }
+        catch (ApiException ex) { erro = ex.Message; }
+        finally { carregandoAcessos = false; }
+    }
+
+    private async Task GuardarRecenteAsync(int codigo, string nome)
+    {
+        recentes.RemoveAll(r => r.Codigo == codigo);
+        recentes.Insert(0, new MobileClienteDto { Codigo = codigo, Nome = nome });
+        if (recentes.Count > 8) recentes = recentes.Take(8).ToList();
+        try { await JS.InvokeVoidAsync("helpMobile.set", ChaveRecentes, System.Text.Json.JsonSerializer.Serialize(recentes)); } catch { }
+    }
+
+    public void Dispose() => _ctsBusca?.Cancel();
+}

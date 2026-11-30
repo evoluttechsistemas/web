@@ -37,7 +37,8 @@ public sealed class SimulationService(IKnowledgeRetriever retriever,IAnswerProvi
             var context=await retriever.RetrieveAsync(request,token);
             if(applicationInspection is not null) context=await applicationInspection.InspectAsync(request,context,token);
             SimulationAnswer answer;
-            if(context.Sources.Count==0)
+            // Painel do atendente: perguntas sobre a própria conversa ("resuma", "o que o cliente quer") não dependem de fonte.
+            if(context.Sources.Count==0&&!request.ForAttendant)
                 answer=new(id,"Não encontrei evidências suficientes na base para confirmar essa informação. Isso não significa que a funcionalidade não exista.",
                     "Nenhuma fonte relevante foi recuperada. Indexe o código, confira as fontes ou cadastre uma orientação validada.",false,
                     "Qual é a tela ou operação relacionada à sua dúvida?",[],context.Warnings,context.Segment,context.Version,"Sem chamada à IA",0,0);
@@ -45,7 +46,8 @@ public sealed class SimulationService(IKnowledgeRetriever retriever,IAnswerProvi
             {
                 var generated=await provider.GenerateAsync(request,context,settings,token);
                 answer=Validate(id,generated,context,request.Mode,settings.Model,KnowledgeSearch.ModuleOf(KnowledgeSearch.RetrievalQuestion(request)),ExplanationPolicy.Format(request),
-                    applicationInspection is not null&&ApplicationInspectionService.NeedsNavigation(ExplanationPolicy.Topic(request)),KnowledgeSearch.RetrievalQuestion(request));
+                    applicationInspection is not null&&ApplicationInspectionService.NeedsNavigation(ExplanationPolicy.Topic(request)),KnowledgeSearch.RetrievalQuestion(request),
+                    request.ForAttendant);
             }
             if(answer.Format==ExplanationFormat.Image&&answer.SufficientEvidence)
             {
@@ -55,7 +57,11 @@ public sealed class SimulationService(IKnowledgeRetriever retriever,IAnswerProvi
                     answer=answer with {ScreenImage=ScreenIllustration.Render(screen),ScreenNotice=$"Tela de referência: {screen.Module} · versão {(screen.Version.Length==0?"não informada; confirme se corresponde ao seu sistema":screen.Version)}."};
                 else if(designerScreens is not null&&await designerScreens.TryCreateAsync(ExplanationPolicy.Topic(request),context.Sources,token) is { } reconstructed)
                     answer=answer with {ScreenImage=ScreenIllustration.Render(reconstructed.Reference),ScreenNotice=$"Tela reconstruída do Designer · {reconstructed.Reference.Module} · código {reconstructed.Commit[..Math.Min(8,reconstructed.Commit.Length)]}. Cores, resolução e informações da instalação podem variar."};
-                else answer=answer with {ScreenNotice="Não foi possível reconstruir esta tela a partir das fontes disponíveis. Informe ao suporte qual tela está usando para continuar a orientação."};
+                // Só avisa quando a imagem foi pedida: pergunta de caminho já sai com os passos, sem aviso de "sem imagem"
+                else if(ExplanationPolicy.AsksImage(request.Question)||ExplanationPolicy.IsClarification(request.Question))
+                    answer=answer with {ScreenNotice=request.ForAttendant
+                        ?"Não encontrei imagem desta tela (nem cadastrada nem no Designer indexado). Cadastre a captura em Telas de referência do AtendimentoIA para as próximas vezes."
+                        :"Não foi possível reconstruir esta tela a partir das fontes disponíveis. Informe ao suporte qual tela está usando para continuar a orientação."};
             }
             answer=SupportResolution.Ask(answer,request.Mode) with {InterfaceReview=context.InterfaceReview,Checks=context.Checks};
             if(videos is not null)
@@ -82,7 +88,7 @@ public sealed class SimulationService(IKnowledgeRetriever retriever,IAnswerProvi
             throw new SimulationException("Não foi possível concluir a resposta. Confira conexão, modelo e chave da IA e tente novamente.");
         }
     }
-    public static SimulationAnswer Validate(Guid id,GeneratedAnswer generated,RetrievalContext context,SimulationMode mode,string model,string requestedModule="",ExplanationFormat format=ExplanationFormat.Text,bool requireInterfaceEvidence=false,string question="")
+    public static SimulationAnswer Validate(Guid id,GeneratedAnswer generated,RetrievalContext context,SimulationMode mode,string model,string requestedModule="",ExplanationFormat format=ExplanationFormat.Text,bool requireInterfaceEvidence=false,string question="",bool forAttendant=false)
     {
         var ids=generated.SourceIds.Distinct().ToArray();
         var sources=context.Sources.Where(s=>ids.Contains(s.Id,StringComparer.Ordinal)).ToList();
@@ -92,7 +98,10 @@ public sealed class SimulationService(IKnowledgeRetriever retriever,IAnswerProvi
         var hasModuleEvidence=requestedModule.Length==0||sources.Any(s=>KnowledgeSearch.ModuleOf(s).Equals(requestedModule,StringComparison.OrdinalIgnoreCase));
         var sufficient=generated.SufficientEvidence&&valid&&hasFactualSource&&hasModuleEvidence&&!string.IsNullOrWhiteSpace(generated.Answer);
         // Invalid IDs are never silently accepted as grounding for a model claim.
-        var answer=valid&&hasFactualSource&&hasModuleEvidence?generated.Answer:"Não tenho evidências suficientes para confirmar essa informação no módulo solicitado. Vou precisar de mais detalhes ou da verificação de um técnico.";
+        // Para o atendente a resposta é mantida mesmo sem fonte (resumo do chamado, próximo passo...): ele vê o aviso
+        // de "sem evidência" no HELP e decide. Para o cliente, sem fonte vira a mensagem padrão.
+        var answer=valid&&hasFactualSource&&hasModuleEvidence||forAttendant&&!string.IsNullOrWhiteSpace(generated.Answer)
+            ?generated.Answer:"Não tenho evidências suficientes para confirmar essa informação no módulo solicitado. Vou precisar de mais detalhes ou da verificação de um técnico.";
         if(!valid) sources=[];
         var steps=sufficient&&format!=ExplanationFormat.Text?(generated.Steps??[]).Where(s=>!string.IsNullOrWhiteSpace(s)).Take(6)
             .Select(s=>mode==SimulationMode.Technician?ExternalText.Clean(s,400):CustomerParameterPolicy.Apply(ExternalText.Clean(s,400),sources,sufficient,includeHandoff:false)).ToArray():[];
@@ -102,7 +111,10 @@ public sealed class SimulationService(IKnowledgeRetriever retriever,IAnswerProvi
             mode==SimulationMode.Technician?ExternalText.Clean(generated.FollowUp,500):string.IsNullOrWhiteSpace(generated.FollowUp)?"":CustomerParameterPolicy.Apply(generated.FollowUp,sources,sufficient,includeHandoff:false),sources,context.Warnings,
             context.Segment,context.Version,model,generated.InputTokens,generated.OutputTokens,format,steps);
         var resolvedOnly=sufficient&&sources.Count>0&&sources.All(s=>s.Kind is "resolved-case" or "history" or "ai-history" or "crm-history" or "reviewer-note");
-        return NavigationPresentation.Complete(ConfigurationPresentation.Complete(validated with {ResolvedCaseOnly=resolvedOnly},context.Sources,question),context.Sources,requestedModule,question);
+        // Mensagem pronta para o cliente (só no painel do atendente): mesmas regras de texto para cliente.
+        var customerMessage=forAttendant&&!string.IsNullOrWhiteSpace(generated.CustomerMessage)
+            ?CustomerParameterPolicy.Apply(ExternalText.Clean(generated.CustomerMessage,2000),sources,sufficient,includeHandoff:false):"";
+        return NavigationPresentation.Complete(ConfigurationPresentation.Complete(validated with {ResolvedCaseOnly=resolvedOnly,CustomerMessage=customerMessage},context.Sources,question),context.Sources,requestedModule,question);
     }
     private async Task AuditAsync(Guid id,SimulationRequest request,string model,string status,List<KnowledgeEvidence> sources,int inputTokens,int outputTokens,IReadOnlyList<SourceCheck>? checks=null,InterfaceReview? review=null)
     {

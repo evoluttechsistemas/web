@@ -20,6 +20,14 @@
     <nav class="mb-gaveta-nav">
         <div class="mb-gaveta-grupo">Atendimento</div>
         <a class="mb-gaveta-item @Ativo("")" href="" @onclick="Menu.Fechar"><Icone Nome="atendimento" /> Tickets</a>
+        <a class="mb-gaveta-item @Ativo("chat")" href="chat" @onclick="Menu.Fechar">
+            <Icone Nome="chat" /> Chat da equipe
+            @if (Menu.ChatNaoLidas > 0) { <span class="mb-badge mb-gaveta-badge">@(Menu.ChatNaoLidas > 99 ? "99+" : Menu.ChatNaoLidas.ToString())</span> }
+        </a>
+        @if (Menu.PodeAcessoRemoto == true)
+        {
+            <a class="mb-gaveta-item @Ativo("acesso-remoto")" href="acesso-remoto" @onclick="Menu.Fechar"><Icone Nome="computador" /> Acesso remoto</a>
+        }
 
         @if (Menu.PodeFinanceiro == true)
         {
@@ -64,6 +72,7 @@
         {
             var eu = await Api.EuAsync();
             Menu.PodeFinanceiro = eu?.PodeFinanceiro ?? false;
+            Menu.PodeAcessoRemoto = eu?.PodeAcessoRemoto ?? false;
             StateHasChanged();
         }
         catch { /* sem conexão: tenta de novo ao abrir o menu */ }

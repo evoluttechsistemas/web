@@ -8,6 +8,7 @@ public sealed record BoletoInterResultado(bool PdfDisponivel, string Mensagem);
 public sealed class BoletoInterTitulo
 {
     public int Codigo { get; set; }
+    public int CodCliente { get; set; }
     public string Cliente { get; set; } = "";
     public string Telefone { get; set; } = "";
     public decimal Valor { get; set; }
@@ -20,6 +21,10 @@ public sealed class BoletoInterTitulo
     public bool TemPdf { get; set; }
     public bool TemVinculo { get; set; }
     public string Erro { get; set; } = "";
+    /// <summary>Etapa do boleto: nao-emitido, vinculo, pdf-pendente, conferir, erp, pdf-salvo, enviado.</summary>
+    public string Etapa { get; set; } = "";
+    /// <summary>Último envio do PDF por WhatsApp (registrado no log financeiro).</summary>
+    public DateTime? UltimoEnvio { get; set; }
     public bool PodeEmitir => !Pago && !TemVinculo && string.IsNullOrEmpty(Estado);
 }
 
@@ -53,3 +58,70 @@ internal sealed class BoletoInterDados
 internal sealed record BoletoInterConfig(int Codigo, string ClientId, string ClientSecret,
     string Scope, string Crt, string Key, string Instrucao, decimal Mora, decimal Multa,
     string ContaCorrente);
+
+// ── Emissão e envio em lote (1 título por minuto, no servidor) ──
+
+/// <summary>O que o lote vai fazer com cada título do período (prévia antes de iniciar).</summary>
+public sealed class BoletoLotePrevia
+{
+    public int Codigo { get; set; }
+    public int CodCliente { get; set; }
+    /// <summary>Cliente está na lista "não emitir nem enviar automático".</summary>
+    public bool ClienteNaLista { get; set; }
+    public string Cliente { get; set; } = "";
+    public decimal Valor { get; set; }
+    public DateTime? Vencimento { get; set; }
+    /// <summary>EMITIR (emitir e enviar), RECUPERAR (recuperar PDF e enviar), ENVIAR (só enviar) ou PULAR.</summary>
+    public string Acao { get; set; } = "";
+    public string Telefone { get; set; } = "";
+    public string Motivo { get; set; } = "";
+}
+
+public sealed class BoletoLote
+{
+    public int Codigo { get; set; }
+    /// <summary>ATIVO, PAUSADO, CANCELADO ou CONCLUIDO.</summary>
+    public string Status { get; set; } = "";
+    public string Motivo { get; set; } = "";
+    public string Usuario { get; set; } = "";
+    public string Instancia { get; set; } = "";
+    public DateTime Inicio { get; set; }
+    public DateTime Fim { get; set; }
+    public DateTime CriadoEm { get; set; }
+    public DateTime? ProximoEm { get; set; }
+    public List<BoletoLoteItem> Itens { get; set; } = new();
+    public int Total => Itens.Count;
+    public int Feitos => Itens.Count(i => i.Processado);
+    public int Enviados => Itens.Count(i => i.Status == "ENVIADO");
+    public int Erros => Itens.Count(i => i.Status == "ERRO");
+    public int Pendentes => Itens.Count(i => i.Status is "PENDENTE" or "AGUARDANDO_PDF" or "PROCESSANDO");
+}
+
+public sealed class BoletoLoteItem
+{
+    public int CodTitulo { get; set; }
+    public string Cliente { get; set; } = "";
+    public string Acao { get; set; } = "";
+    public string Telefone { get; set; } = "";
+    /// <summary>PENDENTE, PROCESSANDO, AGUARDANDO_PDF, ENVIADO, PULADO, ERRO ou CANCELADO.</summary>
+    public string Status { get; set; } = "";
+    public string Mensagem { get; set; } = "";
+    public DateTime? ProcessadoEm { get; set; }
+    public bool Processado => Status is not ("PENDENTE" or "PROCESSANDO" or "AGUARDANDO_PDF");
+}
+
+/// <summary>Cliente que fica fora da emissão e do envio automático (vale para todos os próximos lotes).</summary>
+public sealed class BoletoClienteExcluido
+{
+    public int CodCliente { get; set; }
+    public string Nome { get; set; } = "";
+    public string Usuario { get; set; } = "";
+    public DateTime CriadoEm { get; set; }
+}
+
+public sealed class BoletoClienteBusca
+{
+    public int Codigo { get; set; }
+    public string Nome { get; set; } = "";
+    public string Documento { get; set; } = "";
+}

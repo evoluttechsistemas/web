@@ -727,6 +727,12 @@
         color: var(--p800);
     }
 
+    /* Conversa com cliente (cobrança, boleto, ligação) */
+    .fx-cc {
+        background: #e0e7ff;
+        color: #3730a3;
+    }
+
     .fx-ok {
         background: var(--g100);
         color: var(--g800);
@@ -1039,6 +1045,30 @@
             grid-template-columns: 1fr 1fr;
         }
     }
+    /* Conversa rápida pelo WhatsApp (igual ao botão da tela de tickets) */
+    .btn-novo-rapido {
+        height: 28px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1.5px solid var(--b300);
+        background: #fff;
+        color: var(--b700);
+        font-family: 'IBM Plex Sans', sans-serif;
+        font-size: 10.5px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: var(--tr);
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+        .btn-novo-rapido:hover {
+            background: var(--b50);
+            border-color: var(--b500);
+            transform: translateY(-1px);
+        }
 </style>
 
 <div class="cm">
@@ -1095,11 +1125,23 @@
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                     Novo Lead
                 </NavLink>
+                @if (_podeEditarCrm)
+                {
+                    <button type="button" class="btn-novo-rapido" title="Iniciar conversa no WhatsApp: digite o número e já abre a conversa"
+                            @onclick="() => _modalConversaRapida = true">
+                        <i class="fa-brands fa-whatsapp" style="font-size:14px; color:#25d366;"></i>
+                        WhatsApp
+                    </button>
+                }
                 <NavLink href="/comercial-fluxo" class="cm-btn cm-btn-fluxo" activeClass="">
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
                     Fluxo Comercial
                 </NavLink>
             </div>
+
+            <ModalConversaRapidaCard Visivel="@_modalConversaRapida"
+                                     AoFechar="@(() => _modalConversaRapida = false)"
+                                     AoAbrir="@OnConversaRapidaAberta" />
 
             <div class="cm-user-box">
                 <div class="cm-user-text">
@@ -1139,6 +1181,10 @@
             <button type="button" class="cm-tab @(FunilSelecionado == "IM" ? "active" : "") @(TemNovoNoFunil("IM") ? "cm-tab-novo" : "")"
                     @onclick='() => SelecionarFunil("IM")'>
                 Implantação <span class="cm-tab-n">@CountPorFunil("IM")</span>
+            </button>
+            <button type="button" class="cm-tab @(FunilSelecionado == "CC" ? "active" : "") @(TemNovoNoFunil("CC") ? "cm-tab-novo" : "")"
+                    @onclick='() => SelecionarFunil("CC")'>
+                Conversa Cliente <span class="cm-tab-n">@CountPorFunil("CC")</span>
             </button>
             <button type="button" class="cm-tab @(FunilSelecionado == "CONCLUIDO" ? "active" : "") @(TemNovoNoFunil("CONCLUIDO") ? "cm-tab-novo" : "")"
                     @onclick='() => SelecionarFunil("CONCLUIDO")'>
@@ -1324,6 +1370,17 @@
     // Assistente IA do comercial sem card aberto (o sistema tem / atende?)
     private bool _aiaAberto;
 
+    // Conversa rápida (botão WhatsApp): só para quem pode criar/editar cards
+    private bool _modalConversaRapida;
+    private bool _podeEditarCrm;
+
+    private async Task OnConversaRapidaAberta(int codCard)
+    {
+        _modalConversaRapida = false;
+        await RefreshAll();
+        await AbrirCard(codCard);
+    }
+
     private PeriodicTimer? _refreshTimer;
     private bool isActivePage;
     private DotNetObjectReference<MenuCRM>? dotNetRef;
@@ -1420,7 +1477,10 @@
         if (u.Length == 0) return;
         try
         {
-            _podeVerTodosCrm = (await AdminService.GetPermissoesUsuarioAsync(u)).Contains("COMERCIAL_VER_TODOS");
+            var permissoes = await AdminService.GetPermissoesUsuarioAsync(u);
+            _podeVerTodosCrm = permissoes.Contains("COMERCIAL_VER_TODOS");
+            // mesma permissão que o card exige para criar lead e mandar mensagem
+            _podeEditarCrm = await AdminService.UsuarioTemPermissaoAsync(u, "CRM_CLIENTES_EDITAR");
             _permCrmCarregada = true;
         }
         catch { _podeVerTodosCrm = false; }
@@ -1563,6 +1623,7 @@
         "NO" => "Nutrição",
         "PF" => "Pendente Fechamento",
         "IM" => "Implantação",
+        "CC" => "Conversa Cliente",
         "CONCLUIDO" => "Concluído",
         "PERDIDO" => "Perdido",
         _ => f
@@ -1576,6 +1637,7 @@
         "NO" => "fx-no",
         "PF" => "fx-pf",
         "IM" => "fx-im",
+        "CC" => "fx-cc",
         "CONCLUIDO" => "fx-ok",
         "PERDIDO" => "fx-lost",
         _ => "fx-def"

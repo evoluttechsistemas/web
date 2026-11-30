@@ -48,10 +48,12 @@ public sealed class AtendimentoIaClient
     public void EsquecerConversa(int codTicket, string usuario) => _continuacoes.TryRemove(Chave(codTicket, usuario), out _);
 
     public const int MaxImagens = 2;   // limite da API do AtendimentoIA
+    public const int MaxConversa = 11_000;   // a API aceita até 12.000 caracteres de conversa
 
     /// <param name="imagens">Prints em data URL (JPEG/PNG/WEBP, até 4 MB cada). O AtendimentoIA lê a tela e o erro.</param>
+    /// <param name="conversa">Conversa do ticket (mais antiga primeiro). Vai como DADO: quem pergunta é o atendente.</param>
     public async Task<AtendimentoIaResposta> PerguntarAsync(int codTicket, string usuario, string pergunta, CancellationToken ct,
-        IReadOnlyList<string>? imagens = null)
+        IReadOnlyList<string>? imagens = null, string? conversa = null)
     {
         if (!Configurado)
             return AtendimentoIaResposta.Falha("O AtendimentoIA não está configurado (AtendimentoIA:Url e AtendimentoIA:Token).");
@@ -64,17 +66,39 @@ public sealed class AtendimentoIaClient
         var chave = Chave(codTicket, usuario);
         string? continuacao = _continuacoes.TryGetValue(chave, out var c) && c.Expira > DateTime.UtcNow ? c.Valor : null;
 
-        var r = await EnviarAsync($"chamados/{codTicket}", $"Ticket #{codTicket}", pergunta, continuacao, prints, ct);
+        conversa = (conversa ?? "").Trim();
+        if (conversa.Length > MaxConversa) conversa = "…" + conversa[^MaxConversa..];   // fica o fim (o mais recente)
+
+        // Painel do atendente: rota /assistente (a IA fala com o ATENDENTE, não com o cliente).
+        var rota = $"chamados/{codTicket}/assistente";
+        var r = await EnviarAsync(rota, $"Ticket #{codTicket}", pergunta, continuacao, prints, ct, conversa);
 
         // Continuação expirada ou inválida: começa uma conversa nova com a mesma pergunta
         if (r.Status == HttpStatusCode.BadRequest && continuacao != null)
         {
             _continuacoes.TryRemove(chave, out _);
-            r = await EnviarAsync($"chamados/{codTicket}", $"Ticket #{codTicket}", pergunta, null, prints, ct);
+            continuacao = null;
+            r = await EnviarAsync(rota, $"Ticket #{codTicket}", pergunta, null, prints, ct, conversa);
+        }
+
+        // AtendimentoIA ainda sem a rota nova (versão antiga publicada): usa a resposta ao cliente, como antes
+        var modoAtendente = true;
+        if (r.RotaInexistente)
+        {
+            LogHelper.Log($"[ATENDIMENTO-IA] Ticket #{codTicket} | rota /assistente não existe: publique o AtendimentoIA novo. Usando /respostas.");
+            modoAtendente = false;
+            rota = $"chamados/{codTicket}";
+            r = await EnviarAsync(rota, $"Ticket #{codTicket}", pergunta, continuacao, prints, ct);
+            if (r.Status == HttpStatusCode.BadRequest && continuacao != null)
+            {
+                _continuacoes.TryRemove(chave, out _);
+                r = await EnviarAsync(rota, $"Ticket #{codTicket}", pergunta, null, prints, ct);
+            }
         }
 
         if (r.Resposta != null)
         {
+            r.Resposta.ModoAtendente = modoAtendente;
             if (!string.IsNullOrWhiteSpace(r.Resposta.Continuacao))
                 _continuacoes[chave] = (r.Resposta.Continuacao!, DateTime.UtcNow + ValidadeContinuacao);
             LimparExpiradas();
@@ -106,15 +130,20 @@ public sealed class AtendimentoIaClient
         return r.Resposta ?? AtendimentoIaResposta.Falha(r.Erro ?? "Não foi possível falar com o AtendimentoIA.");
     }
 
-    private async Task<(HttpStatusCode? Status, AtendimentoIaResposta? Resposta, string? Erro)> EnviarAsync(
-        string rota, string rotulo, string pergunta, string? continuacao, IReadOnlyList<string> imagens, CancellationToken ct)
+    private async Task<(HttpStatusCode? Status, AtendimentoIaResposta? Resposta, string? Erro, bool RotaInexistente)> EnviarAsync(
+        string rota, string rotulo, string pergunta, string? continuacao, IReadOnlyList<string> imagens, CancellationToken ct,
+        string? conversa = null)
     {
         try
         {
             var client = _http.CreateClient(NomeHttpClient);
             using var req = new HttpRequestMessage(HttpMethod.Post, $"{Url}/api/v1/help/{rota}/respostas")
             {
-                Content = JsonContent.Create(new { pergunta, continuacao, imagens = imagens.Count > 0 ? imagens : null })
+                Content = JsonContent.Create(new
+                {
+                    pergunta, continuacao, imagens = imagens.Count > 0 ? imagens : null,
+                    conversa = string.IsNullOrWhiteSpace(conversa) ? null : conversa
+                })
             };
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
 
@@ -127,20 +156,23 @@ public sealed class AtendimentoIaClient
                 LogHelper.Log($"[ATENDIMENTO-IA] {rotulo} | HTTP {(int)resp.StatusCode} | tipo={tipo} | destino={destino}");
                 return (resp.StatusCode, null,
                     "O AtendimentoIA devolveu uma página em vez da API. A versão publicada pode não ter a API do HELP, " +
-                    "ou ele está mandando para a tela de login.");
+                    "ou ele está mandando para a tela de login.", false);
             }
 
             if (resp.IsSuccessStatusCode)
             {
                 var dto = await resp.Content.ReadFromJsonAsync<AtendimentoIaResposta>(Json, ct);
                 if (dto == null || string.IsNullOrWhiteSpace(dto.Resposta))
-                    return (resp.StatusCode, null, "O AtendimentoIA não devolveu resposta. Tente perguntar de outro jeito.");
+                    return (resp.StatusCode, null, "O AtendimentoIA não devolveu resposta. Tente perguntar de outro jeito.", false);
                 dto.Ok = true;
-                return (resp.StatusCode, dto, null);
+                return (resp.StatusCode, dto, null, false);
             }
 
             var detalhe = await LerErroAsync(resp, ct);
             LogHelper.Log($"[ATENDIMENTO-IA] {rotulo} | HTTP {(int)resp.StatusCode} | {detalhe}");
+            // 404 sem corpo de erro = a rota não existe nessa versão do AtendimentoIA (o "chamado não encontrado" vem com {erro})
+            if (resp.StatusCode == HttpStatusCode.NotFound && string.IsNullOrWhiteSpace(detalhe) && rota.EndsWith("/assistente"))
+                return (resp.StatusCode, null, null, true);
             var erro = resp.StatusCode switch
             {
                 HttpStatusCode.Unauthorized => "O AtendimentoIA recusou a credencial do HELP. Confira o AtendimentoIA:Token.",
@@ -149,7 +181,7 @@ public sealed class AtendimentoIaClient
                 HttpStatusCode.BadRequest => string.IsNullOrWhiteSpace(detalhe) ? "Pergunta recusada pelo AtendimentoIA." : detalhe,
                 _ => "O AtendimentoIA não conseguiu responder agora. Tente novamente em instantes."
             };
-            return (resp.StatusCode, null, erro);
+            return (resp.StatusCode, null, erro, false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -158,12 +190,12 @@ public sealed class AtendimentoIaClient
         catch (TaskCanceledException)
         {
             LogHelper.Log($"[ATENDIMENTO-IA] {rotulo} | tempo esgotado");
-            return (null, null, "O AtendimentoIA demorou demais para responder. Tente novamente.");
+            return (null, null, "O AtendimentoIA demorou demais para responder. Tente novamente.", false);
         }
         catch (Exception ex)
         {
             LogHelper.Log($"[ATENDIMENTO-IA] {rotulo} | {ex.GetType().Name}: {ex.Message}");
-            return (null, null, "Não foi possível conectar ao AtendimentoIA. Confira se ele está no ar e o AtendimentoIA:Url.");
+            return (null, null, "Não foi possível conectar ao AtendimentoIA. Confira se ele está no ar e o AtendimentoIA:Url.", false);
         }
     }
 
@@ -211,6 +243,13 @@ public sealed class AtendimentoIaResposta
     public string? AvisoDaImagem { get; set; }
     public List<AtendimentoIaVideo>? Videos { get; set; }
     public string? Continuacao { get; set; }
+
+    /// <summary>Painel do atendente (/assistente): texto pronto para o cliente, quando o atendente pediu.</summary>
+    public string? MensagemCliente { get; set; }
+    /// <summary>Painel do atendente: notas técnicas internas (limitações, divergências, o que conferir).</summary>
+    public string? NotasTecnicas { get; set; }
+    /// <summary>A resposta veio da rota do atendente (false = versão antiga do AtendimentoIA, resposta ao cliente).</summary>
+    [JsonIgnore] public bool ModoAtendente { get; set; }
 
     public static AtendimentoIaResposta Falha(string erro) => new() { Ok = false, Erro = erro };
 }

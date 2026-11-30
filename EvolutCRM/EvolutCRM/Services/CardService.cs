@@ -5,7 +5,10 @@ using Microsoft.Data.SqlClient;
 
 namespace EvolutCRM.Services
 {
-    public class CardService
+    /// <summary>Resultado do "Criar Ticket no Suporte" do card.</summary>
+    public sealed record TicketDoCardResultado(int CodTicket, bool Reaproveitado);
+
+    public partial class CardService
     {
         private readonly string _connection;
         private readonly UserState _userState;
@@ -137,7 +140,7 @@ VALUES
     GETDATE(),
     @DataPrevisaoFechamento,
     CASE 
-        WHEN @Status IN ('CONCLUIDO', 'PERDIDO') 
+        WHEN @Status IN ('CONCLUIDO', 'PERDIDO', 'FINALIZADO') 
         THEN GETDATE() 
         ELSE NULL 
     END,
@@ -182,7 +185,7 @@ UPDATE CRMC SET
     ObservacaoCliente = @ObservacaoCliente,
     DataFinalizacao =
         CASE
-            WHEN @Status IN ('CONCLUIDO', 'PERDIDO')
+            WHEN @Status IN ('CONCLUIDO', 'PERDIDO', 'FINALIZADO')
                  AND DataFinalizacao IS NULL
             THEN GETDATE()
             WHEN @Status = 'ABERTO'
@@ -951,9 +954,13 @@ ORDER BY DataAgendamento DESC, HoraAgendamento DESC";
             using var conn = new SqlConnection(_connection);
             await conn.OpenAsync();
 
-
-
-            var sql = @"SELECT Codigo, DataHora, Anotacao, Funil, EnvioCliente, StatusWhatsApp, CaminhoImagem, NomeImagem, Imagem, Audio, AudioMimeType, Alterado, MensagemExcluida, Usuario,
+            // Não traz os bytes de imagem/áudio: a tela carrega cada arquivo pelo link assinado
+            // (/api/cards/anexo e /api/cards/audio), igual aos tickets. Antes vinha tudo em base64
+            // a cada abertura e a cada atualização de 5s do card.
+            var sql = @"SELECT Codigo, DataHora, Anotacao, Funil, EnvioCliente, StatusWhatsApp, CaminhoImagem, NomeImagem,
+       CASE WHEN Imagem IS NOT NULL THEN 1 ELSE 0 END AS TemImagem,
+       CASE WHEN Audio IS NOT NULL THEN 1 ELSE 0 END AS TemAudio,
+       AudioMimeType, Alterado, MensagemExcluida, Usuario,
        TranscricaoAudio, AudioTranscrito
 FROM CRMAnotacao
 WHERE CodCRMC = @CodCRMC
@@ -965,32 +972,80 @@ ORDER BY Codigo DESC";
             using var rd = await cmd.ExecuteReaderAsync();
             while (await rd.ReadAsync())
             {
+                var codigo = rd.GetInt32(rd.GetOrdinal("Codigo"));
+                var temImagem = Convert.ToInt32(rd["TemImagem"]) == 1;
+                var temAudio = Convert.ToInt32(rd["TemAudio"]) == 1;
+                var nomeImagem = rd["NomeImagem"]?.ToString() ?? "";
+                if (temImagem && string.IsNullOrWhiteSpace(nomeImagem))
+                    nomeImagem = "imagem.jpg";
+
                 list.Add(new AnotacaoModel
                 {
-                    Codigo = rd.GetInt32(rd.GetOrdinal("Codigo")),
+                    Codigo = codigo,
                     DataHora = rd.GetDateTime(rd.GetOrdinal("DataHora")),
                     Texto = rd["Anotacao"]?.ToString() ?? "",
                     Funil = rd["Funil"]?.ToString() ?? "",
                     EnvioCliente = rd["EnvioCliente"]?.ToString() ?? "",
                     StatusWhatsApp = rd["StatusWhatsApp"]?.ToString() ?? "",
-                    NomeImagem = rd["NomeImagem"]?.ToString() ?? "",
-                    Audio = rd["Audio"] == DBNull.Value || rd["Audio"] == null
-    ? ""
-    : $"data:{rd["AudioMimeType"]?.ToString() ?? "audio/ogg"};base64,{Convert.ToBase64String((byte[])rd["Audio"])}",
+                    NomeImagem = nomeImagem,
+                    Audio = temAudio ? AssinaturaHelp.LinkCardAudio(codigo) : "",
                     AudioMimeType = rd["AudioMimeType"]?.ToString() ?? "",
                     Alterado = rd["Alterado"]?.ToString() ?? "N",
                     MensagemExcluida = rd["MensagemExcluida"]?.ToString() ?? "N",
                     Usuario = rd["Usuario"]?.ToString() ?? "",
                     TranscricaoAudio = rd["TranscricaoAudio"] == DBNull.Value ? "" : rd["TranscricaoAudio"]?.ToString() ?? "",
                     AudioTranscrito = rd["AudioTranscrito"] == DBNull.Value ? "N" : rd["AudioTranscrito"]?.ToString() ?? "N",
-                    ImagemBytes = rd["Imagem"] == DBNull.Value ? null : (byte[])rd["Imagem"],
-                    CaminhoImagem = rd["Imagem"] == DBNull.Value
-    ? rd["CaminhoImagem"]?.ToString() ?? ""
-    : $"data:image/jpeg;base64,{Convert.ToBase64String((byte[])rd["Imagem"])}",
+                    TemImagem = temImagem,
+                    ImagemBytes = null,
+                    CaminhoImagem = temImagem
+                        ? AssinaturaHelp.LinkCardAnexo(codigo)
+                        : rd["CaminhoImagem"]?.ToString() ?? "",
                 });
             }
 
             return list;
+        }
+
+        /// <summary>
+        /// "Impressão digital" leve das mensagens do card (sem ler texto longo nem mídia).
+        /// O card aberto consulta isto a cada 5s e só recarrega a conversa quando muda.
+        /// </summary>
+        public async Task<string> ObterAssinaturaAnotacoesAsync(int codCrm)
+        {
+            using var conn = new SqlConnection(_connection);
+            await conn.OpenAsync();
+
+            const string sql = @"
+SELECT COUNT(*),
+       ISNULL(MAX(Codigo), 0),
+       ISNULL(CHECKSUM_AGG(CHECKSUM(Codigo, StatusWhatsApp, Alterado, MensagemExcluida, AudioTranscrito,
+                                    DATALENGTH(Anotacao), DATALENGTH(TranscricaoAudio))), 0)
+FROM CRMAnotacao
+WHERE CodCRMC = @CodCRMC";
+
+            using var cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@CodCRMC", codCrm);
+            using var rd = await cmd.ExecuteReaderAsync();
+            if (!await rd.ReadAsync()) return "0";
+            return $"{rd.GetInt32(0)}:{rd.GetInt32(1)}:{rd.GetInt32(2)}";
+        }
+
+        /// <summary>Carrega os bytes do anexo só quando alguém precisa deles (ex.: mandar o print para a IA).</summary>
+        public async Task<byte[]?> CarregarImagemAnotacaoAsync(AnotacaoModel? anot)
+        {
+            if (anot == null) return null;
+            if (anot.ImagemBytes != null && anot.ImagemBytes.Length > 0) return anot.ImagemBytes;
+            if (!anot.TemImagem || anot.Codigo <= 0) return null;
+
+            using var conn = new SqlConnection(_connection);
+            await conn.OpenAsync();
+            using var cmd = new SqlCommand("SELECT Imagem, ArquivoImagem FROM CRMAnotacao WHERE Codigo = @Codigo AND Imagem IS NOT NULL", conn);
+            cmd.Parameters.AddWithValue("@Codigo", anot.Codigo);
+            using var rd = await cmd.ExecuteReaderAsync();
+            if (!await rd.ReadAsync()) return null;
+            var b = await MidiaArquivo.ResolverAsync(rd[0], rd[1] as string);
+            anot.ImagemBytes = b is { Length: > 0 } ? b : null;
+            return anot.ImagemBytes;
         }
 
         public async Task<List<CardModels>> BuscarCardsAsync(string nome, string telefone, int empresa)
@@ -1281,7 +1336,7 @@ OUTER APPLY
 WHERE c.CodEmp = @Empresa
   -- Só cards em andamento ou mexidos nos últimos 2 dias (antes trazia a base inteira a cada ciclo)
   AND (
-        ISNULL(c.Status, 'ABERTO') NOT IN ('CONCLUIDO', 'PERDIDO', 'CANCELADO')
+        ISNULL(c.Status, 'ABERTO') NOT IN ('CONCLUIDO', 'PERDIDO', 'FINALIZADO', 'CANCELADO')
      OR c.DataHoraUltimaGravacao >= DATEADD(DAY, -2, GETDATE())
   )
 ORDER BY ISNULL(ua.DataHora, c.DataHoraUltimaGravacao) DESC";
@@ -1323,7 +1378,7 @@ ORDER BY ISNULL(ua.DataHora, c.DataHoraUltimaGravacao) DESC";
         SELECT TOP 1
             DataHora, Anotacao, Funil, EnvioCliente,
             StatusWhatsApp, CaminhoImagem, NomeImagem,
-            Audio, AudioMimeType, Alterado, MensagemExcluida, Usuario
+            CASE WHEN Audio IS NOT NULL THEN 'audio' END AS Audio, AudioMimeType, Alterado, MensagemExcluida, Usuario
         FROM CRMAnotacao
         WHERE CodCRMC = @CodCRMC
           AND ISNULL(MensagemExcluida,'N') = 'N'
@@ -1397,7 +1452,7 @@ SELECT
     d.StatusWhatsApp,
     d.CaminhoImagem,
     d.NomeImagem,
-    d.Audio,
+    CASE WHEN d.Audio IS NOT NULL THEN 'audio' END AS Audio,
     d.AudioMimeType,
     d.Alterado,
     d.MensagemExcluida,
@@ -1505,128 +1560,264 @@ WHERE Codigo  = @Codigo
                 throw new Exception("Essa mensagem não pode ser excluída.");
         }
 
-        public async Task<int> CriarTicketAPartirDoCardAsync(
-    int codCard,
-    string usuarioResponsavel,
-    int empresa)
+        /// <summary>
+        /// "Criar Ticket no Suporte" a partir do card do comercial.
+        ///   • Abre o ticket do jeito do suporte: empresa do card, setor Suporte, tipo WhatsApp (ou Chamado
+        ///     se o card não tiver WhatsApp), cliente vinculado e telefone do card.
+        ///   • Se o número já tem ticket aberto, não duplica: o resumo entra nesse ticket.
+        ///   • O resumo do card vai SEMPRE como NOTA INTERNA (Interno = 'S', StatusWhatsApp = 'interno',
+        ///     WhatsAppEnviado = 'S'): aparece só para o atendente e nunca é enviado ao cliente.
+        ///   • Registra no card (nota interna) qual ticket foi aberto.
+        /// </summary>
+        public async Task<TicketDoCardResultado> CriarTicketAPartirDoCardAsync(
+            int codCard,
+            string usuarioResponsavel,
+            int empresa,
+            string? usuarioCriador = null)
         {
             var responsavel = string.IsNullOrWhiteSpace(usuarioResponsavel)
                 ? "NOVO"
                 : usuarioResponsavel.Trim().ToUpper();
+            var criador = string.IsNullOrWhiteSpace(usuarioCriador)
+                ? (_userState.CurrentUser ?? "").Trim().ToUpper()
+                : usuarioCriador.Trim().ToUpper();
+            if (string.IsNullOrWhiteSpace(criador)) criador = responsavel;
 
             try
             {
                 using var conn = new SqlConnection(_connection);
                 await conn.OpenAsync();
+                using var tx = conn.BeginTransaction();
 
-                // -- 1. Lê cabeçalho do card -------------------------------------------
-                string descricao = "", telefone = "", nomeCliente = "";
-                int codCliente = 0;
+                // -- 1. Cabeçalho do card ---------------------------------------------
+                string descricao, telefone, nomeCliente, funil, responsavelCard;
+                int codCliente;
 
                 using (var cmd = new SqlCommand(@"
-    SELECT Descricao, ISNULL(TelefoneWhatsApp, ISNULL(Celular,'')),
-           ISNULL(NomeCliente,''), ISNULL(CodCliente, 0)
-    FROM CRMC
-    WHERE Codigo = @Cod AND CodEmp = @Emp", conn))
+SELECT ISNULL(Descricao, ''),
+       COALESCE(NULLIF(LTRIM(RTRIM(TelefoneWhatsApp)), ''), NULLIF(LTRIM(RTRIM(Celular)), ''), ''),
+       ISNULL(NomeCliente, ''),
+       ISNULL(CodCliente, 0),
+       ISNULL(Funil, ''),
+       ISNULL(UsuarioCard, '')
+FROM CRMC
+WHERE Codigo = @Cod AND CodEmp = @Emp", conn, tx))
                 {
                     cmd.Parameters.AddWithValue("@Cod", codCard);
                     cmd.Parameters.AddWithValue("@Emp", empresa);
                     using var rd = await cmd.ExecuteReaderAsync();
                     if (!await rd.ReadAsync())
                         throw new Exception("Card não encontrado.");
-                    descricao = rd.GetString(0);
+                    descricao = rd.GetString(0).Trim();
                     telefone = rd.GetString(1);
-                    nomeCliente = rd.GetString(2);
+                    nomeCliente = rd.GetString(2).Trim();
                     codCliente = rd.GetInt32(3);
+                    funil = rd.GetString(4).Trim();
+                    responsavelCard = rd.GetString(5).Trim();
                 }
 
-                // -- 2. Lê histórico de anotações (últimas 20, ordem cronológica) ------
-                var linhasHistorico = new List<string>();
+                var digitosTel = new string(telefone.Where(char.IsDigit).ToArray());
+                var temWhatsApp = digitosTel.Length >= 10;
+                if (temWhatsApp) telefone = TelefoneBR.Normalizar(telefone);
+
+                var variantes = temWhatsApp ? TelefoneBR.GerarVariantes(telefone) : new List<string>();
+                var pTel = variantes.Select((_, i) => "@T" + i).ToList();
+                var inTel = string.Join(",", pTel);
+                void AddTel(SqlCommand c) { for (int i = 0; i < variantes.Count; i++) c.Parameters.AddWithValue(pTel[i], variantes[i]); }
+
+                // -- 2. Sem cliente no card: tenta achar pelo telefone no cadastro ----
+                if (codCliente <= 0 && variantes.Count > 0)
+                {
+                    using var cmd = new SqlCommand($@"
+SELECT TOP 1 Codigo FROM Cliente
+WHERE CodEmp = @Emp
+  AND ({CR_LIMPA_CEL} IN ({inTel}) OR {CR_LIMPA_TEL} IN ({inTel}))
+ORDER BY Codigo DESC", conn, tx);
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    AddTel(cmd);
+                    var r = await cmd.ExecuteScalarAsync();
+                    if (r != null && r != DBNull.Value) codCliente = Convert.ToInt32(r);
+                }
+
+                // -- 3. Número já tem ticket aberto no suporte? Usa ele (não duplica) --
+                int codTicket = 0;
+                if (variantes.Count > 0)
+                {
+                    using var cmd = new SqlCommand($@"
+SELECT TOP 1 Codigo FROM TicketChamadoC
+WHERE CodEmp = @Emp
+  AND ISNULL(CodSituacao, 1) <> 3
+  AND ISNULL(ChatInterno, 'N') <> 'S'
+  AND {CR_LIMPA_WA} IN ({inTel})
+ORDER BY Codigo DESC", conn, tx);
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    AddTel(cmd);
+                    var r = await cmd.ExecuteScalarAsync();
+                    if (r != null && r != DBNull.Value) codTicket = Convert.ToInt32(r);
+                }
+                var reaproveitado = codTicket > 0;
+
+                // -- 4. Resumo do card (últimas 30 mensagens, em ordem) ----------------
+                var linhas = new List<string>();
                 using (var cmd = new SqlCommand(@"
-    SELECT TOP 20
-        ISNULL(Usuario,'?') AS Usuario,
-        ISNULL(Anotacao,'') AS Anotacao,
+SELECT X.Usuario, X.Anotacao, X.DataHora, X.EnvioCliente, X.TemImagem, X.TemAudio
+FROM (
+    SELECT TOP 30
+        ISNULL(Usuario, '') AS Usuario,
+        ISNULL(Anotacao, '') AS Anotacao,
         DataHora,
-        ISNULL(EnvioCliente,'N') AS EnvioCliente,
-        ISNULL(MensagemExcluida,'N') AS Excluida
+        ISNULL(EnvioCliente, 'N') AS EnvioCliente,
+        CASE WHEN Imagem IS NOT NULL THEN 1 ELSE 0 END AS TemImagem,
+        CASE WHEN Audio IS NOT NULL THEN 1 ELSE 0 END AS TemAudio,
+        Codigo
     FROM CRMAnotacao
     WHERE CodCRMC = @Cod
-      AND ISNULL(MensagemExcluida,'N') = 'N'
-      AND ISNULL(Anotacao,'') <> ''
-      AND Anotacao NOT LIKE 'WhatsApp visualizado pelo usuário%'
-    ORDER BY DataHora ASC", conn))
+      AND ISNULL(MensagemExcluida, 'N') = 'N'
+      AND ISNULL(StatusWhatsApp, '') <> 'interno'
+      AND ISNULL(Anotacao, '') NOT LIKE 'WhatsApp visualizado pelo usuário%'
+      AND (ISNULL(Anotacao, '') <> '' OR Imagem IS NOT NULL OR Audio IS NOT NULL)
+    ORDER BY DataHora DESC, Codigo DESC
+) X
+ORDER BY X.DataHora ASC, X.Codigo ASC", conn, tx))
                 {
                     cmd.Parameters.AddWithValue("@Cod", codCard);
                     using var rd = await cmd.ExecuteReaderAsync();
                     while (await rd.ReadAsync())
                     {
-                        var origem = rd.GetString(3) == "S" ? "Cliente" : rd.GetString(0);
-                        var texto = rd.GetString(1);
-                        var data = rd.GetDateTime(2).ToString("dd/MM/yyyy HH:mm");
-                        if (texto.Length > 300) texto = texto[..300] + "...";
-                        linhasHistorico.Add($"[{data}] {origem}: {texto}");
+                        var deCliente = rd.GetString(3) == "S";
+                        var origem = deCliente
+                            ? (string.IsNullOrWhiteSpace(descricao) ? "Cliente" : descricao)
+                            : (string.IsNullOrWhiteSpace(rd.GetString(0)) ? "Comercial" : rd.GetString(0).Trim());
+                        var texto = rd.GetString(1).Trim();
+                        if (texto.Length == 0)
+                            texto = rd.GetInt32(5) == 1 ? "[áudio]" : rd.GetInt32(4) == 1 ? "[arquivo/imagem]" : "";
+                        if (texto.Length > 400) texto = texto[..400] + "...";
+                        linhas.Add($"[{rd.GetDateTime(2):dd/MM HH:mm}] {origem}: {texto}");
                     }
                 }
 
-                var resumo = linhasHistorico.Count > 0
-                    ? "📋 Histórico do CRM:\n" + string.Join("\n", linhasHistorico)
-                    : "📋 Card sem histórico de mensagens.";
+                var cab = new System.Text.StringBuilder();
+                cab.AppendLine("🔒 NOTA INTERNA — resumo do comercial (não é enviado ao cliente)");
+                cab.AppendLine($"Card #{codCard}: {(string.IsNullOrWhiteSpace(descricao) ? "(sem nome)" : descricao)}");
+                if (!string.IsNullOrWhiteSpace(nomeCliente) && !nomeCliente.Equals(descricao, StringComparison.OrdinalIgnoreCase))
+                    cab.AppendLine($"Cliente: {nomeCliente}");
+                if (temWhatsApp) cab.AppendLine($"WhatsApp: {telefone}");
+                if (!string.IsNullOrWhiteSpace(funil)) cab.AppendLine($"Funil: {NomeFunilResumo(funil)}");
+                if (!string.IsNullOrWhiteSpace(responsavelCard)) cab.AppendLine($"Responsável no comercial: {responsavelCard}");
+                cab.AppendLine($"Enviado ao suporte por: {criador}");
+                cab.AppendLine();
+                cab.Append(linhas.Count > 0
+                    ? "📋 Conversa no comercial:\n" + string.Join("\n", linhas)
+                    : "📋 Card sem histórico de mensagens.");
+                var resumo = cab.ToString();
 
-                var assunto = $"[CRM] {descricao}";
-                if (assunto.Length > 200) assunto = assunto[..200];
-
-                // -- 3. Insere TicketChamadoC ------------------------------------------
-                int codTicket;
-                using (var cmd = new SqlCommand(@"
-    INSERT INTO TicketChamadoC
-    (
-        Status, CodSetor, CodCategoria,
-        DataAbertura, DataHoraAbertura,
-        Usuario, UsuarioAbertura, UsuarioUltimaGravacao, DataHoraUltimaGravacao,
-        CodCliente, Assunto, CodSituacao, Novo, CodTipo,
-        TelefoneWhatsApp
-    )
-    OUTPUT INSERTED.Codigo
-    VALUES
-    (
-        1, 1, NULL,
-        CAST(GETDATE() AS DATE), GETDATE(),
-        @Usuario, @UsuarioAbertura, @Usuario, GETDATE(),
-        @CodCliente, @Assunto, 1, 'S', 1,
-        @Telefone
-    )", conn))
+                // -- 5. Cria o ticket (quando não havia um aberto) ---------------------
+                if (!reaproveitado)
                 {
+                    var assunto = $"[CRM] {(string.IsNullOrWhiteSpace(descricao) ? telefone : descricao)}";
+                    if (assunto.Length > 150) assunto = assunto[..150];
+
+                    var nomeContato = !string.IsNullOrWhiteSpace(descricao) ? descricao
+                                    : !string.IsNullOrWhiteSpace(nomeCliente) ? nomeCliente
+                                    : telefone;
+                    if (nomeContato.Length > 50) nomeContato = nomeContato[..50];
+
+                    // TicketChamadoC tem trigger (trg_TicketChamadoC_CodEmp): o OUTPUT precisa de INTO
+                    using var cmd = new SqlCommand(@"
+DECLARE @NovoTicket TABLE (Codigo INT);
+
+INSERT INTO TicketChamadoC
+(
+    CodEmp, Status, CodSetor, CodCategoria,
+    DataAbertura, DataHoraAbertura,
+    Usuario, UsuarioUltimaGravacao, DataHoraUltimaGravacao,
+    CodCliente, Assunto, CodSituacao, Novo, CodTipo, Prioridade,
+    UsuarioAbertura, EnvioMassa, TelefoneWhatsApp
+)
+OUTPUT INSERTED.Codigo INTO @NovoTicket (Codigo)
+VALUES
+(
+    @Emp, 1, 1, NULL,
+    CAST(GETDATE() AS DATE), GETDATE(),
+    @Usuario, @Criador, GETDATE(),
+    @CodCliente, @Assunto, 1, 'S', @CodTipo, 2,
+    @UsuarioAbertura, 'N', @Telefone
+);
+
+SELECT Codigo FROM @NovoTicket;", conn, tx);
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
                     cmd.Parameters.AddWithValue("@Usuario", responsavel);
-                    cmd.Parameters.AddWithValue("@UsuarioAbertura",
-                        string.IsNullOrWhiteSpace(nomeCliente) ? descricao : nomeCliente);
+                    cmd.Parameters.AddWithValue("@Criador", criador);
                     cmd.Parameters.Add("@CodCliente", System.Data.SqlDbType.Int).Value =
-                        codCliente > 0 ? codCliente : System.DBNull.Value;
+                        codCliente > 0 ? codCliente : DBNull.Value;
                     cmd.Parameters.AddWithValue("@Assunto", assunto);
+                    cmd.Parameters.AddWithValue("@CodTipo", temWhatsApp ? 5 : 4);   // 5 = WhatsApp, 4 = Chamado
+                    cmd.Parameters.AddWithValue("@UsuarioAbertura", nomeContato);
                     cmd.Parameters.Add("@Telefone", System.Data.SqlDbType.VarChar, 30).Value =
-                        string.IsNullOrWhiteSpace(telefone) ? System.DBNull.Value : (object)telefone;
+                        temWhatsApp ? telefone : DBNull.Value;
 
                     codTicket = Convert.ToInt32(await cmd.ExecuteScalarAsync());
                 }
-
-                // -- 4. Insere anotação inicial com resumo do CRM ----------------------
-                using (var cmd = new SqlCommand(@"
-    INSERT INTO TicketChamadoD
-    (CodTicketChamadoC, Anotacao, DataHora, Usuario, LidoSuporte, EnvioCliente,
-     TelefoneWhatsApp, CodInstancia, StatusWhatsApp, WhatsAppEnviado)
-    VALUES (@Cod, @Texto, GETDATE(), @Usuario, 'S', 'N',
-     NULL, NULL, 'interno', 'S')", conn))
+                else
                 {
+                    // Ticket já aberto: avisa a equipe e vincula o cliente se ainda não tinha
+                    using var cmd = new SqlCommand(@"
+UPDATE TicketChamadoC
+SET Novo = 'S',
+    UsuarioUltimaGravacao = @Criador,
+    DataHoraUltimaGravacao = GETDATE(),
+    CodCliente = CASE WHEN ISNULL(CodCliente, 0) = 0 AND @CodCliente > 0 THEN @CodCliente ELSE CodCliente END
+WHERE Codigo = @Cod AND CodEmp = @Emp", conn, tx);
+                    cmd.Parameters.AddWithValue("@Criador", criador);
+                    cmd.Parameters.AddWithValue("@CodCliente", codCliente);
                     cmd.Parameters.AddWithValue("@Cod", codTicket);
-                    cmd.Parameters.AddWithValue("@Texto", resumo);
-                    cmd.Parameters.AddWithValue("@Usuario", responsavel);
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
                     await cmd.ExecuteNonQueryAsync();
                 }
 
-                _monitor.Log(LogCategory.CRM, LogSeverity.Success,
-                    $"Ticket #{codTicket} criado a partir do card #{codCard}",
-                    $"responsavel={responsavel}");
+                // -- 6. Resumo como NOTA INTERNA (nunca vai para o WhatsApp) -----------
+                using (var cmd = new SqlCommand(@"
+INSERT INTO TicketChamadoD
+(CodEmp, CodTicketChamadoC, Anotacao, DataHora, Usuario,
+ LidoSuporte, EnvioCliente, TelefoneWhatsApp, CodInstancia,
+ StatusWhatsApp, WhatsAppEnviado, Interno, MensagemExcluida)
+VALUES
+(@Emp, @Cod, @Texto, GETDATE(), @Usuario,
+ 'N', 'N', NULL, NULL,
+ 'interno', 'S', 'S', 'N')", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    cmd.Parameters.AddWithValue("@Cod", codTicket);
+                    cmd.Parameters.AddWithValue("@Texto", resumo);
+                    cmd.Parameters.AddWithValue("@Usuario", criador);
+                    await cmd.ExecuteNonQueryAsync();
+                }
 
-                return codTicket;
+                // -- 7. Registra no card (nota interna, também não vai para o cliente) --
+                using (var cmd = new SqlCommand(@"
+INSERT INTO CRMAnotacao
+(CodCRMC, DataHora, Anotacao, Usuario, EnvioCliente, StatusWhatsApp, WhatsAppEnviado, LidoSuporte, Alterado, MensagemExcluida, CodEmp)
+VALUES
+(@Cod, GETDATE(), @Texto, @Usuario, 'N', 'interno', 'S', 'S', 'N', 'N', @Emp)", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@Cod", codCard);
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    cmd.Parameters.AddWithValue("@Usuario", criador);
+                    cmd.Parameters.AddWithValue("@Texto", reaproveitado
+                        ? $"🎫 Resumo enviado para o ticket #{codTicket} (já estava aberto no suporte)."
+                        : $"🎫 Ticket #{codTicket} criado no suporte (responsável: {responsavel}).");
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                tx.Commit();
+
+                _monitor.Log(LogCategory.CRM, LogSeverity.Success,
+                    reaproveitado
+                        ? $"Resumo do card #{codCard} adicionado ao ticket aberto #{codTicket}"
+                        : $"Ticket #{codTicket} criado a partir do card #{codCard}",
+                    $"responsavel={responsavel} criador={criador}");
+
+                return new TicketDoCardResultado(codTicket, reaproveitado);
             }
             catch (Exception ex)
             {
@@ -1635,5 +1826,18 @@ WHERE Codigo  = @Codigo
                 throw; // repropaga para o Card.razor tratar e exibir a mensagem de erro
             }
         }
+
+        private static string NomeFunilResumo(string funil) => funil.Trim().ToUpperInvariant() switch
+        {
+            "RA" => "Novo Lead",
+            "EP" => "Contato Feito",
+            "FU" => "Qualificado",
+            "NO" => "Nutrição",
+            "PF" => "Pendente Fechamento",
+            "IM" => "Implantação",
+            "CC" => "Conversa Cliente",
+            "SC" => "Sem Contato",
+            var f => f
+        };
     }
 }

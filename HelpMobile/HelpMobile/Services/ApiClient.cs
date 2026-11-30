@@ -119,6 +119,21 @@ namespace HelpMobile.Services
         public async Task<MobileNovoTicketResponse> CriarTicketAsync(MobileNovoTicketRequest req) =>
             await PostJsonAsync<MobileNovoTicketResponse>("api/mobile/tickets", req) ?? new();
 
+        /// <summary>Computadores do cliente do ticket no acesso remoto (KHelpdesk), com quem está online.</summary>
+        public Task<AcessosRemotosDto?> AcessosRemotosAsync(int id) =>
+            GetAsync<AcessosRemotosDto>($"api/mobile/tickets/{id}/acessos-remotos");
+
+        // ── Tela "Acesso remoto" (buscar qualquer cliente) ──
+        public async Task<List<MobileClienteDto>> AcessoRemotoClientesAsync(string termo) =>
+            await GetAsync<List<MobileClienteDto>>($"api/mobile/acesso-remoto/clientes?busca={Uri.EscapeDataString(termo ?? "")}") ?? new();
+
+        public Task<AcessosRemotosDto?> AcessoRemotoClienteAsync(int codCliente) =>
+            GetAsync<AcessosRemotosDto>($"api/mobile/acesso-remoto/clientes/{codCliente}");
+
+        /// <summary>Registra no log de acesso remoto do HELP que o código foi copiado no celular.</summary>
+        public Task AcessoRemotoCopiadoAsync(int codCliente, string codigo) =>
+            PostAsync("api/mobile/acesso-remoto/copiado", new { codCliente, codigo });
+
         public Task MarcarLidoAsync(int id) => PostAsync($"api/mobile/tickets/{id}/lido", new { });
 
         public Task EnviarAsync(int id, MobileEnviarRequest req) => PostAsync($"api/mobile/tickets/{id}/mensagens", req);
@@ -147,6 +162,59 @@ namespace HelpMobile.Services
             using var req = new HttpRequestMessage(HttpMethod.Post, $"api/mobile/tickets/{id}/audio") { Content = form };
             using var _ = await EnviarRequisicaoAsync(req);
         }
+
+        // ───────────────────────── Chat da equipe ─────────────────────────
+        // Mesmas conversas da tela Chat Interno do HELP
+
+        /// <summary>Última lista do chat: ao voltar de uma conversa a lista aparece na hora.</summary>
+        public List<ChatConversaDto>? UltimasConversasChat { get; set; }
+
+        public async Task<List<ChatConversaDto>> ChatConversasAsync() =>
+            await GetAsync<List<ChatConversaDto>>("api/mobile/chat/conversas") ?? new();
+
+        public async Task<List<ChatUsuarioDto>> ChatUsuariosAsync() =>
+            await GetAsync<List<ChatUsuarioDto>>("api/mobile/chat/usuarios") ?? new();
+
+        public async Task<int> ChatNaoLidasAsync() =>
+            (await GetAsync<ChatResumoDto>("api/mobile/chat/resumo"))?.NaoLidas ?? 0;
+
+        public async Task<int> ChatIniciarAsync(string usuario) =>
+            (await PostJsonAsync<ChatCodigoDto>("api/mobile/chat/conversas", new { usuario }))?.Codigo ?? 0;
+
+        public async Task<int> ChatCriarGrupoAsync(string nome, List<string> usuarios) =>
+            (await PostJsonAsync<ChatCodigoDto>("api/mobile/chat/grupos", new { nome, usuarios }))?.Codigo ?? 0;
+
+        public Task<ChatAbrirDto?> ChatAbrirAsync(int id, int limite) =>
+            GetAsync<ChatAbrirDto>($"api/mobile/chat/conversas/{id}/abrir?limite={limite}");
+
+        public async Task<List<ChatMensagemDto>> ChatAnterioresAsync(int id, int antes, int limite) =>
+            await GetAsync<List<ChatMensagemDto>>($"api/mobile/chat/conversas/{id}/mensagens?antes={antes}&limite={limite}") ?? new();
+
+        public Task<ChatAtualizacaoDto?> ChatAtualizacoesAsync(int id, int desde) =>
+            GetAsync<ChatAtualizacaoDto>($"api/mobile/chat/conversas/{id}/atualizacoes?desde={desde}");
+
+        public Task ChatLidoAsync(int id) => PostAsync($"api/mobile/chat/conversas/{id}/lido", new { });
+
+        public Task ChatDigitandoAsync(int id, bool digitando) =>
+            PostAsync($"api/mobile/chat/conversas/{id}/digitando", new { digitando });
+
+        public async Task<int> ChatEnviarAsync(int id, string texto, int? respostaCodigo) =>
+            (await PostJsonAsync<ChatCodigoDto>($"api/mobile/chat/conversas/{id}/mensagens", new { texto, respostaCodigo }))?.Codigo ?? 0;
+
+        public async Task ChatEnviarArquivoAsync(int id, byte[] conteudo, string nome, string contentType)
+        {
+            using var form = new MultipartFormDataContent();
+            var arquivo = new ByteArrayContent(conteudo);
+            arquivo.Headers.ContentType = new MediaTypeHeaderValue(string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+            form.Add(arquivo, "arquivo", nome);
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"api/mobile/chat/conversas/{id}/arquivo") { Content = form };
+            using var _ = await EnviarRequisicaoAsync(req);
+        }
+
+        public Task ChatExcluirAsync(int codMensagem) => PostAsync($"api/mobile/chat/mensagens/{codMensagem}/excluir", new { });
+
+        public Task ChatReagirAsync(int codMensagem, string emoji) =>
+            PostAsync($"api/mobile/chat/mensagens/{codMensagem}/reagir", new { emoji });
 
         // ───────────────────────── Financeiro ─────────────────────────
 

@@ -1,0 +1,753 @@
+@page "/chat/{Id:int}"
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject MenuState Menu
+
+@* Conversa do chat interno da equipe (mesma do HELP no computador) *@
+
+<PageTitle>@(conversa?.Titulo ?? "Chat") · HELP</PageTitle>
+
+<div class="mb-conversa">
+    <header class="mb-topo mb-topo-conversa">
+        <button class="mb-icone-botao" aria-label="Voltar" @onclick="Voltar"><Icone Nome="voltar" /></button>
+        @if (conversa?.Grupo == true)
+        {
+            <div class="mb-avatar mb-avatar-p mb-avatar-iniciais mb-chat-grupo" style="background:@Formato.Cor(conversa.Titulo)"><Icone Nome="grupo" /></div>
+        }
+        else
+        {
+            <Avatar Nome="@(conversa?.Titulo ?? itemLista?.Titulo)" Classe="mb-avatar-p" />
+        }
+        <div class="mb-topo-info">
+            <strong>@(conversa?.Titulo ?? itemLista?.Titulo ?? "Carregando...")</strong>
+            <span class="@(digitando.Count > 0 ? "mb-chat-digitando" : "")">@Subtitulo()</span>
+        </div>
+    </header>
+
+    <div class="mb-mensagens" @ref="_area">
+        @if (carregando)
+        {
+            <div class="mb-carregando"><span></span><span></span><span></span></div>
+        }
+        else if (!string.IsNullOrEmpty(erro) && mensagens.Count == 0)
+        {
+            <div class="mb-vazio">
+                <p>@erro</p>
+                <button class="mb-botao mb-botao-sec" @onclick="CarregarAsync">Tentar de novo</button>
+            </div>
+        }
+        else
+        {
+            @if (temMais)
+            {
+                <div class="mb-anteriores">
+                    @if (carregandoAnteriores) { <span class="mb-girando"></span> }
+                    else { <span>Role para ver mensagens anteriores</span> }
+                </div>
+            }
+            @if (mensagens.Count == 0)
+            {
+                <div class="mb-sistema"><span>Nenhuma mensagem ainda. Diga um oi! 👋</span></div>
+            }
+
+            DateTime? diaAnterior = null;
+            ChatMensagemDto? anterior = null;
+            @foreach (var m in mensagens)
+            {
+                if (diaAnterior != m.DataHora.Date)
+                {
+                    diaAnterior = m.DataHora.Date;
+                    anterior = null;
+                    <div class="mb-dia"><span>@Formato.DiaConversa(m.DataHora)</span></div>
+                }
+
+                var seguida = anterior != null && anterior.Usuario.Equals(m.Usuario, StringComparison.OrdinalIgnoreCase)
+                              && (m.DataHora - anterior.DataHora).TotalMinutes < 5;
+                var mostrarAutor = conversa?.Grupo == true && !m.Minha && !seguida;
+                anterior = m;
+
+                <div class="mb-msg-linha @(m.Minha ? "dir" : "esq") @(seguida ? "seguida" : "")" id="cm-@m.Codigo" @key="m.Codigo">
+                    <div class="mb-balao @(m.Minha ? "nossa" : "cliente") @(selecionada == m.Codigo ? "selecionada" : "")" @onclick="() => Selecionar(m)">
+                        @if (mostrarAutor)
+                        {
+                            <div class="mb-balao-autor" style="color:@Formato.Cor(m.Usuario)">@Formato.Primeiro(m.Usuario)</div>
+                        }
+
+                        @if (m.RespostaCodigo.HasValue && !string.IsNullOrWhiteSpace(m.RespostaTexto))
+                        {
+                            <button class="mb-citacao" @onclick:stopPropagation="true" @onclick="() => IrParaAsync(m.RespostaCodigo!.Value)">
+                                <strong>@(string.IsNullOrWhiteSpace(m.RespostaUsuario) ? "Mensagem" : Formato.Primeiro(m.RespostaUsuario))</strong>
+                                <span>@m.RespostaTexto</span>
+                            </button>
+                        }
+
+                        @if (m.Excluida)
+                        {
+                            <div class="mb-balao-texto mb-apagada">🚫 Mensagem apagada</div>
+                        }
+                        else
+                        {
+                            @if (m.Tipo == "IMAGE" && !string.IsNullOrWhiteSpace(m.ArquivoUrl))
+                            {
+                                <img class="mb-imagem" src="@Api.Url(m.ArquivoUrl)" alt="Imagem" loading="lazy" decoding="async"
+                                     @onclick:stopPropagation="true" @onclick="() => imagemAberta = Api.Url(m.ArquivoUrl)" />
+                            }
+                            else if (m.Tipo == "FILE" && !string.IsNullOrWhiteSpace(m.ArquivoUrl))
+                            {
+                                <a class="mb-arquivo" href="@Api.Url(m.ArquivoUrl)" target="_blank" rel="noopener" @onclick:stopPropagation="true">
+                                    <Icone Nome="arquivo" />
+                                    <span>@(m.ArquivoNome ?? "Arquivo")@(m.ArquivoTamanho is > 0 ? " · " + Tamanho(m.ArquivoTamanho.Value) : "")</span>
+                                </a>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(m.Texto))
+                            {
+                                <div class="mb-balao-texto">@m.Texto</div>
+                            }
+                        }
+
+                        <div class="mb-balao-rodape">
+                            <span>@m.DataHora.ToString("HH:mm")</span>
+                            @if (m.Minha && !m.Excluida)
+                            {
+                                @if (m.Falhou) { <span class="mb-entrega erro" title="Não enviada"><Icone Nome="erro" /></span> }
+                                else if (m.Enviando) { <span class="mb-entrega" title="Enviando"><Icone Nome="relogio" /></span> }
+                                else if (m.Lida) { <span class="mb-entrega lido" title="Lida"><Icone Nome="check2" /></span> }
+                                else { <span class="mb-entrega" title="Enviada"><Icone Nome="check" /></span> }
+                            }
+                        </div>
+                    </div>
+
+                    @if (m.Reacoes.Count > 0 && !m.Excluida)
+                    {
+                        <div class="mb-chat-reacoes">
+                            @foreach (var (emoji, quem) in m.Reacoes)
+                            {
+                                var minha = quem.Any(q => q.Equals(Auth.Usuario, StringComparison.OrdinalIgnoreCase));
+                                <button class="mb-chat-reacao @(minha ? "minha" : "")" title="@(string.Join(", ", quem.Select(q => Formato.Primeiro(q))))"
+                                        @onclick="() => ReagirAsync(m, emoji)">@emoji @(quem.Count > 1 ? quem.Count.ToString() : "")</button>
+                            }
+                        </div>
+                    }
+
+                    @if (m.Falhou)
+                    {
+                        <div class="mb-falha-envio">
+                            <span>Não enviada</span>
+                            <button @onclick="() => ReenviarAsync(m)">Tentar de novo</button>
+                            <button @onclick="() => Descartar(m)">Descartar</button>
+                        </div>
+                    }
+                    else if (selecionada == m.Codigo && m.Codigo > 0 && !m.Excluida)
+                    {
+                        <div class="mb-chat-acoes">
+                            @foreach (var e in Emojis)
+                            {
+                                <button class="mb-chat-emoji" aria-label="Reagir @e" @onclick="() => ReagirAsync(m, e)">@e</button>
+                            }
+                            <button class="mb-chat-acao" @onclick="() => Responder(m)"><Icone Nome="responder" /> Responder</button>
+                            @if (m.Minha)
+                            {
+                                <button class="mb-chat-acao perigo" @onclick="() => ExcluirAsync(m)"><Icone Nome="lixeira" /> @(confirmarExclusao == m.Codigo ? "Confirmar" : "Apagar")</button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+
+    @if (temNovasAbaixo)
+    {
+        <button class="mb-novas" @onclick="IrParaFimAsync" aria-label="Ir para as mensagens novas"><Icone Nome="abaixo" /></button>
+    }
+
+    <footer class="mb-rodape">
+        @if (!ativa)
+        {
+            <div class="mb-bloqueio">Esta conversa foi encerrada no HELP.</div>
+        }
+        else
+        {
+            @if (respondendo != null)
+            {
+                <div class="mb-respondendo">
+                    <div>
+                        <strong>Respondendo @(respondendo.Minha ? "você" : Formato.Primeiro(respondendo.Usuario))</strong>
+                        <span>@Resumo(respondendo)</span>
+                    </div>
+                    <button class="mb-icone-botao" aria-label="Cancelar resposta" @onclick="() => respondendo = null"><Icone Nome="fechar" /></button>
+                </div>
+            }
+
+            @if (!string.IsNullOrEmpty(erroEnvio))
+            {
+                <div class="mb-erro mb-erro-envio" role="alert">@erroEnvio</div>
+            }
+
+            <div class="mb-escrever">
+                <label class="mb-icone-botao mb-anexar" aria-label="Enviar imagem ou arquivo">
+                    <Icone Nome="anexo" />
+                    <InputFile OnChange="EscolheuArquivoAsync" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip" />
+                </label>
+                <textarea @ref="_caixa" rows="1" data-auto-altura autocapitalize="sentences" autocorrect="on" spellcheck="true"
+                          placeholder="Mensagem" maxlength="4000"
+                          @bind="texto" @bind:event="oninput" @bind:after="AoDigitarAsync"></textarea>
+                <button class="mb-enviar" aria-label="Enviar" disabled="@string.IsNullOrWhiteSpace(texto)" @onclick="EnviarAsync">
+                    <Icone Nome="enviar" />
+                </button>
+            </div>
+        }
+    </footer>
+
+    @* Prévia do arquivo antes de enviar *@
+    @if (arquivoBytes != null)
+    {
+        <div class="mb-folha-fundo">
+            <div class="mb-folha">
+                <div class="mb-folha-topo">
+                    <button class="mb-icone-botao" aria-label="Cancelar" disabled="@enviandoArquivo" @onclick="CancelarArquivo"><Icone Nome="fechar" /></button>
+                    <strong>Enviar para @(conversa?.Titulo)</strong>
+                </div>
+                <div class="mb-folha-previa">
+                    @if (!string.IsNullOrEmpty(arquivoPrevia))
+                    {
+                        <img src="@arquivoPrevia" alt="Prévia" />
+                    }
+                    else
+                    {
+                        <div class="mb-arquivo grande"><Icone Nome="arquivo" /><span>@arquivoNome</span></div>
+                    }
+                </div>
+                <div class="mb-escrever">
+                    <input class="mb-legenda" autocapitalize="sentences" placeholder="Mensagem junto (opcional)" @bind="legenda" @bind:event="oninput" />
+                    <button class="mb-enviar" aria-label="Enviar arquivo" disabled="@enviandoArquivo" @onclick="EnviarArquivoAsync">
+                        @if (enviandoArquivo) { <span class="mb-girando"></span> } else { <Icone Nome="enviar" /> }
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (imagemAberta != null)
+    {
+        <div class="mb-visualizador" @onclick="() => imagemAberta = null">
+            <button class="mb-icone-botao" aria-label="Fechar"><Icone Nome="fechar" /></button>
+            <img src="@imagemAberta" alt="Imagem" />
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private const int PorPagina = 60;
+    private static readonly string[] Emojis = { "👍", "❤️", "😂", "😮", "😢", "🙏" };
+
+    private ChatConversaDto? conversa;
+    private ChatConversaDto? itemLista;
+    private List<ChatMensagemDto> mensagens = new();
+    private List<string> digitando = new();
+    private bool ativa = true;
+    private bool carregando = true;
+    private string erro = "";
+    private bool temMais;
+    private bool carregandoAnteriores;
+
+    private string texto = "";
+    private string erroEnvio = "";
+    private ChatMensagemDto? respondendo;
+    private int? selecionada;
+    private int? confirmarExclusao;
+    private string? imagemAberta;
+    private bool temNovasAbaixo;
+
+    private byte[]? arquivoBytes;
+    private string arquivoNome = "";
+    private string arquivoTipo = "";
+    private string? arquivoPrevia;
+    private string legenda = "";
+    private bool enviandoArquivo;
+
+    // Envio em fila: aparece na hora (relógio) e vai para o servidor na ordem
+    private readonly Queue<int> _fila = new();
+    private readonly Dictionary<int, (string Texto, int? Resposta)> _pedidos = new();
+    private bool _processandoFila;
+    private int _tempId = -1;
+
+    private DateTime _ultimoDigitando = DateTime.MinValue;
+    private ElementReference _area;
+    private ElementReference _caixa;
+    private DotNetObjectReference<ChatConversa>? _ref;
+    private CancellationTokenSource _cts = new();
+    private bool _visivel = true;
+    private bool _atualizando;
+    private bool _pertoDoFim = true;
+    private bool _rolarFim;
+    private double? _alturaAntes;
+    private int? _irPara;
+    private int _idCarregado;
+    private string ChavePagina => $"chat-{Id}";
+
+    private int PrimeiroCodigo => mensagens.Where(m => m.Codigo > 0).Select(m => m.Codigo).DefaultIfEmpty(0).Min();
+
+    private string Subtitulo()
+    {
+        if (digitando.Count > 0)
+            return conversa?.Grupo == true ? $"{string.Join(", ", digitando.Select(Formato.Primeiro))} digitando…" : "digitando…";
+        if (conversa == null) return "";
+        if (conversa.Grupo) return string.Join(", ", conversa.Participantes.Select(p =>
+            p.Equals(Auth.Usuario, StringComparison.OrdinalIgnoreCase) ? "Você" : Formato.Primeiro(p)));
+        return conversa.Online ? "com o HELP aberto" : "";
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Tocou numa notificação de outra conversa com esta aberta
+        if (_idCarregado == Id) return;
+        _idCarregado = Id;
+        _cts.Cancel();
+        _cts = new CancellationTokenSource();
+
+        conversa = null;
+        mensagens = new();
+        digitando = new();
+        _fila.Clear();
+        _pedidos.Clear();
+        ativa = true;
+        temMais = false;
+        respondendo = null;
+        selecionada = null;
+        texto = "";
+        erro = "";
+        erroEnvio = "";
+        carregando = true;
+        itemLista = Api.UltimasConversasChat?.FirstOrDefault(c => c.Codigo == Id);
+
+        await CarregarAsync();
+        _ = LoopAsync(_cts.Token);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ref = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("helpMobile.observarRolagem", _area, _ref);
+        }
+        if (_ref != null) await JS.InvokeVoidAsync("helpMobile.registrarPagina", ChavePagina, _ref);
+
+        if (_alturaAntes.HasValue)
+        {
+            var antes = _alturaAntes.Value;
+            _alturaAntes = null;
+            await JS.InvokeVoidAsync("helpMobile.manterPosicao", _area, antes);
+        }
+        if (_rolarFim)
+        {
+            _rolarFim = false;
+            await JS.InvokeVoidAsync("helpMobile.rolarFim", _area, false);
+        }
+        if (_irPara.HasValue)
+        {
+            var cod = _irPara.Value;
+            _irPara = null;
+            await JS.InvokeVoidAsync("helpMobile.rolarAte", $"cm-{cod}");
+        }
+    }
+
+    private async Task CarregarAsync()
+    {
+        carregando = mensagens.Count == 0;
+        erro = "";
+        try
+        {
+            var r = await Api.ChatAbrirAsync(Id, PorPagina);
+            if (r == null) { erro = "Conversa não encontrada ou encerrada."; return; }
+            conversa = r.Conversa;
+            mensagens = r.Mensagens;
+            temMais = r.TemMais;
+            _rolarFim = true;
+            Api.UltimasConversasChat = null; // a lista volta sem o contador desta conversa
+            _ = AtualizarContadorAsync();
+        }
+        catch (ApiException ex) { erro = ex.Message; }
+        catch (Exception) { erro = "Não foi possível abrir a conversa."; }
+        finally
+        {
+            carregando = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AtualizarContadorAsync()
+    {
+        try { Menu.DefinirChatNaoLidas(await Api.ChatNaoLidasAsync()); } catch { }
+    }
+
+    /// <summary>Mensagens novas, leitura, reações e "digitando" a cada 3s com a conversa aberta.</summary>
+    private async Task LoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+                if (_visivel && conversa != null && ativa) await AtualizarAsync();
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task AtualizarAsync()
+    {
+        if (_atualizando || conversa == null) return;
+        _atualizando = true;
+        try
+        {
+            var desde = PrimeiroCodigo;
+            var r = await Api.ChatAtualizacoesAsync(Id, desde);
+            if (r == null) return;
+            if (!r.Ativa) { ativa = false; StateHasChanged(); return; }
+
+            var mudou = false;
+            var novasDosOutros = false;
+            var porCodigo = mensagens.Where(m => m.Codigo > 0).ToDictionary(m => m.Codigo);
+
+            foreach (var n in r.Mensagens)
+            {
+                if (porCodigo.TryGetValue(n.Codigo, out var atual))
+                {
+                    // Já está na tela: atualiza leitura, reações e exclusão
+                    if (atual.Lida != n.Lida || atual.Excluida != n.Excluida || !MesmasReacoes(atual.Reacoes, n.Reacoes))
+                    {
+                        atual.Lida = n.Lida;
+                        atual.Excluida = n.Excluida;
+                        atual.Reacoes = n.Reacoes;
+                        if (n.Excluida) { atual.Texto = ""; atual.ArquivoUrl = null; }
+                        mudou = true;
+                    }
+                }
+                else if (!n.Excluida && (desde == 0 || n.Codigo > desde))
+                {
+                    if (n.Minha) RemoverProvisoria(n);
+                    else novasDosOutros = true;
+                    mensagens.Add(n);
+                    mudou = true;
+                }
+            }
+
+            if (mudou) mensagens = mensagens.OrderBy(m => m.Codigo > 0 ? 0 : 1).ThenBy(m => m.Codigo > 0 ? m.Codigo : -m.Codigo).ToList();
+
+            if (novasDosOutros)
+            {
+                if (_pertoDoFim) _rolarFim = true; else temNovasAbaixo = true;
+                _ = Api.ChatLidoAsync(Id);
+                if (!_pertoDoFim) await JS.InvokeVoidAsync("helpMobile.vibrar");
+            }
+
+            if (!digitando.SequenceEqual(r.Digitando)) { digitando = r.Digitando; mudou = true; }
+            if (mudou) StateHasChanged();
+        }
+        catch (Exception) { /* sem conexão: tenta no próximo ciclo */ }
+        finally { _atualizando = false; }
+    }
+
+    private static bool MesmasReacoes(Dictionary<string, List<string>> a, Dictionary<string, List<string>> b) =>
+        a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var l) && l.Count == kv.Value.Count);
+
+    private void RemoverProvisoria(ChatMensagemDto chegou)
+    {
+        var prov = mensagens.FirstOrDefault(m => m.Codigo < 0 && !m.Falhou && m.Texto.Trim() == chegou.Texto.Trim());
+        if (prov == null) return;
+        mensagens.Remove(prov);
+        _pedidos.Remove(prov.Codigo);
+    }
+
+    private async Task CarregarAnterioresAsync()
+    {
+        if (!temMais || carregandoAnteriores || carregando) return;
+        var antes = PrimeiroCodigo;
+        if (antes <= 0) { temMais = false; return; }
+        carregandoAnteriores = true;
+        StateHasChanged();
+        try
+        {
+            var anteriores = await Api.ChatAnterioresAsync(Id, antes, PorPagina);
+            temMais = anteriores.Count >= PorPagina;
+            var existentes = mensagens.Select(m => m.Codigo).ToHashSet();
+            var novas = anteriores.Where(a => !existentes.Contains(a.Codigo)).ToList();
+            if (novas.Count > 0)
+            {
+                _alturaAntes = await JS.InvokeAsync<double>("helpMobile.alturaRolagem", _area);
+                mensagens.InsertRange(0, novas);
+            }
+        }
+        catch (Exception) { }
+        finally
+        {
+            carregandoAnteriores = false;
+            StateHasChanged();
+        }
+    }
+
+    [JSInvokable]
+    public async Task MudouVisibilidade(bool visivel)
+    {
+        _visivel = visivel;
+        if (visivel && conversa != null)
+        {
+            await AtualizarAsync();
+            _ = Api.ChatLidoAsync(Id);
+        }
+    }
+
+    [JSInvokable]
+    public Task ChegouPush(int _) => AtualizarAsync();
+
+    [JSInvokable]
+    public void RolagemPertoDoFim(bool perto)
+    {
+        _pertoDoFim = perto;
+        if (perto && temNovasAbaixo) { temNovasAbaixo = false; StateHasChanged(); }
+    }
+
+    [JSInvokable]
+    public Task RolagemNoTopo() => CarregarAnterioresAsync();
+
+    // ───────────── Escrever / enviar ─────────────
+
+    // "digitando" para os outros: no máximo um aviso a cada 3s (o HELP considera 5s)
+    private async Task AoDigitarAsync()
+    {
+        if (string.IsNullOrWhiteSpace(texto) || (DateTime.Now - _ultimoDigitando).TotalSeconds < 3) return;
+        _ultimoDigitando = DateTime.Now;
+        try { await Api.ChatDigitandoAsync(Id, true); } catch { }
+    }
+
+    private async Task EnviarAsync()
+    {
+        var conteudo = texto.Trim();
+        if (conteudo.Length == 0 || conversa == null) return;
+        erroEnvio = "";
+        var resp = respondendo;
+
+        var prov = new ChatMensagemDto
+        {
+            Codigo = _tempId--,
+            Usuario = Auth.Usuario,
+            Minha = true,
+            Texto = conteudo,
+            DataHora = DateTime.Now,
+            Enviando = true,
+            RespostaCodigo = resp?.Codigo,
+            RespostaUsuario = resp?.Usuario,
+            RespostaTexto = resp == null ? null : Resumo(resp)
+        };
+        mensagens.Add(prov);
+        _pedidos[prov.Codigo] = (conteudo, resp?.Codigo);
+
+        texto = "";
+        respondendo = null;
+        selecionada = null;
+        _ultimoDigitando = DateTime.MinValue;
+        _rolarFim = true;
+        await JS.InvokeVoidAsync("helpMobile.limpar", _caixa);
+        StateHasChanged();
+
+        _fila.Enqueue(prov.Codigo);
+        if (!_processandoFila) _ = ProcessarFilaAsync();
+    }
+
+    private async Task ProcessarFilaAsync()
+    {
+        _processandoFila = true;
+        try
+        {
+            while (_fila.Count > 0)
+            {
+                var cod = _fila.Dequeue();
+                var prov = mensagens.FirstOrDefault(m => m.Codigo == cod);
+                if (prov == null || !_pedidos.TryGetValue(cod, out var pedido)) continue;
+                try
+                {
+                    await Api.ChatEnviarAsync(Id, pedido.Texto, pedido.Resposta);
+                    await AtualizarAsync();
+                }
+                catch (ApiException ex)
+                {
+                    prov.Enviando = false;
+                    prov.Falhou = true;
+                    erroEnvio = ex.Message;
+                    StateHasChanged();
+                }
+            }
+        }
+        finally { _processandoFila = false; }
+    }
+
+    private void ReenviarAsync(ChatMensagemDto m)
+    {
+        if (!_pedidos.ContainsKey(m.Codigo)) return;
+        erroEnvio = "";
+        m.Falhou = false;
+        m.Enviando = true;
+        _fila.Enqueue(m.Codigo);
+        if (!_processandoFila) _ = ProcessarFilaAsync();
+    }
+
+    private void Descartar(ChatMensagemDto m)
+    {
+        if (string.IsNullOrWhiteSpace(texto)) texto = m.Texto;
+        mensagens.Remove(m);
+        _pedidos.Remove(m.Codigo);
+        if (!mensagens.Any(x => x.Falhou)) erroEnvio = "";
+    }
+
+    private async Task EscolheuArquivoAsync(InputFileChangeEventArgs e)
+    {
+        erroEnvio = "";
+        var f = e.File;
+        const long limite = 10 * 1024 * 1024;
+        try
+        {
+            // Foto do celular: reduz antes de enviar (fica rápido no 4G)
+            if (f.ContentType.StartsWith("image/") && f.ContentType != "image/gif")
+            {
+                f = await f.RequestImageFileAsync("image/jpeg", 1600, 1600);
+                arquivoNome = Path.ChangeExtension(e.File.Name, ".jpg");
+                arquivoTipo = "image/jpeg";
+            }
+            else
+            {
+                arquivoNome = f.Name;
+                arquivoTipo = f.ContentType;
+            }
+            if (f.Size > limite) { erroEnvio = "Arquivo maior que 10 MB."; return; }
+
+            using var ms = new MemoryStream();
+            await f.OpenReadStream(limite).CopyToAsync(ms);
+            arquivoBytes = ms.ToArray();
+            arquivoPrevia = arquivoTipo.StartsWith("image/") ? $"data:{arquivoTipo};base64,{Convert.ToBase64String(arquivoBytes)}" : null;
+            legenda = texto.Trim();
+        }
+        catch (Exception)
+        {
+            erroEnvio = "Não foi possível abrir o arquivo.";
+            CancelarArquivo();
+        }
+    }
+
+    private void CancelarArquivo()
+    {
+        arquivoBytes = null;
+        arquivoPrevia = null;
+        arquivoNome = "";
+        legenda = "";
+    }
+
+    private async Task EnviarArquivoAsync()
+    {
+        if (arquivoBytes == null || enviandoArquivo) return;
+        enviandoArquivo = true;
+        erroEnvio = "";
+        try
+        {
+            await Api.ChatEnviarArquivoAsync(Id, arquivoBytes, arquivoNome, arquivoTipo);
+            // O chat do HELP não tem legenda no arquivo: o texto vai como mensagem logo depois
+            var junto = legenda.Trim();
+            if (junto.Length > 0)
+            {
+                await Api.ChatEnviarAsync(Id, junto, null);
+                if (junto == texto.Trim()) texto = "";
+            }
+            CancelarArquivo();
+            _rolarFim = true;
+            await AtualizarAsync();
+        }
+        catch (ApiException ex)
+        {
+            erroEnvio = ex.Message;
+            CancelarArquivo();
+        }
+        finally { enviandoArquivo = false; }
+    }
+
+    // ───────────── Ações na mensagem ─────────────
+
+    private void Selecionar(ChatMensagemDto m)
+    {
+        confirmarExclusao = null;
+        selecionada = selecionada == m.Codigo ? null : m.Codigo;
+    }
+
+    private async Task Responder(ChatMensagemDto m)
+    {
+        respondendo = m;
+        selecionada = null;
+        await JS.InvokeVoidAsync("helpMobile.focar", _caixa);
+    }
+
+    private async Task ReagirAsync(ChatMensagemDto m, string emoji)
+    {
+        if (m.Codigo <= 0) return;
+        selecionada = null;
+        // Mostra na hora; o servidor confirma na próxima atualização
+        if (!m.Reacoes.TryGetValue(emoji, out var quem)) m.Reacoes[emoji] = quem = new();
+        if (quem.RemoveAll(q => q.Equals(Auth.Usuario, StringComparison.OrdinalIgnoreCase)) == 0) quem.Add(Auth.Usuario);
+        if (quem.Count == 0) m.Reacoes.Remove(emoji);
+        try { await Api.ChatReagirAsync(m.Codigo, emoji); }
+        catch (ApiException ex) { erroEnvio = ex.Message; }
+    }
+
+    private async Task ExcluirAsync(ChatMensagemDto m)
+    {
+        if (confirmarExclusao != m.Codigo) { confirmarExclusao = m.Codigo; return; }
+        confirmarExclusao = null;
+        selecionada = null;
+        try
+        {
+            await Api.ChatExcluirAsync(m.Codigo);
+            m.Excluida = true;
+            m.Texto = "";
+            m.ArquivoUrl = null;
+        }
+        catch (ApiException ex) { erroEnvio = ex.Message; }
+    }
+
+    private async Task IrParaAsync(int codigo)
+    {
+        if (await JS.InvokeAsync<bool>("helpMobile.rolarAte", $"cm-{codigo}")) return;
+        for (var i = 0; i < 10 && temMais && !mensagens.Any(m => m.Codigo == codigo); i++)
+            await CarregarAnterioresAsync();
+        if (mensagens.Any(m => m.Codigo == codigo)) { _irPara = codigo; StateHasChanged(); }
+    }
+
+    private async Task IrParaFimAsync()
+    {
+        temNovasAbaixo = false;
+        await JS.InvokeVoidAsync("helpMobile.rolarFim", _area, true);
+    }
+
+    private static string Resumo(ChatMensagemDto m)
+    {
+        if (m.Tipo == "IMAGE") return "📷 Imagem";
+        if (m.Tipo == "FILE") return "📎 " + (m.ArquivoNome ?? "Arquivo");
+        return m.Texto.Length > 120 ? m.Texto[..120] + "…" : m.Texto;
+    }
+
+    private static string Tamanho(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.0} MB" : $"{Math.Max(1, bytes / 1024)} KB";
+
+    private void Voltar() => Nav.NavigateTo("chat");
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        if (!string.IsNullOrWhiteSpace(texto))
+            try { await Api.ChatDigitandoAsync(Id, false); } catch { }
+        try { await JS.InvokeVoidAsync("helpMobile.pararRolagem", _area); } catch { }
+        try { await JS.InvokeVoidAsync("helpMobile.liberarPagina", ChavePagina); } catch { }
+        _ref?.Dispose();
+    }
+}

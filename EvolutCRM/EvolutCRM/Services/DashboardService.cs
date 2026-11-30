@@ -1,4 +1,4 @@
-using EvolutCRM.Models;
+﻿using EvolutCRM.Models;
 using Microsoft.Data.SqlClient;
 using System.Data;
 
@@ -58,33 +58,33 @@ namespace EvolutCRM.Services
             var empresa = CodEmpAtual;
 
             var sql = @"
-                -- Total de leads
-                SELECT COUNT(*) FROM CRMC WHERE CodEmp = @Empresa;
+                -- Total de leads (Conversa finalizada e Conversa Cliente não são leads: ficam fora de todos os números do comercial)
+                SELECT COUNT(*) FROM CRMC WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC';
                 
                 -- Leads abertos
                 SELECT COUNT(*) FROM CRMC 
-                WHERE CodEmp = @Empresa 
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC' 
                 AND ISNULL(Status, 'ABERTO') NOT IN ('FECHADO', 'PERDIDO', 'CONCLUIDO', 'CANCELADO');
                 
                 -- Leads fechados
                 SELECT COUNT(*) FROM CRMC 
-                WHERE CodEmp = @Empresa 
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC' 
                 AND Status IN ('FECHADO', 'CONCLUIDO');
                 
                 -- Leads perdidos
                 SELECT COUNT(*) FROM CRMC 
-                WHERE CodEmp = @Empresa 
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC' 
                 AND Status IN ('PERDIDO', 'CANCELADO');
                 
                 -- Leads este mês
                 SELECT COUNT(*) FROM CRMC 
-                WHERE CodEmp = @Empresa 
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC' 
                 AND MONTH(DataCriacao) = MONTH(GETDATE()) 
                 AND YEAR(DataCriacao) = YEAR(GETDATE());
                 
                 -- Leads mês anterior
                 SELECT COUNT(*) FROM CRMC 
-                WHERE CodEmp = @Empresa 
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC' 
                 AND MONTH(DataCriacao) = MONTH(DATEADD(MONTH, -1, GETDATE())) 
                 AND YEAR(DataCriacao) = YEAR(DATEADD(MONTH, -1, GETDATE()));
             ";
@@ -145,7 +145,7 @@ namespace EvolutCRM.Services
                     ISNULL(FaixaLead, 'SEM CLASSIFICAÇÃO') as Temperatura,
                     COUNT(*) as Quantidade
                 FROM CRMC
-                WHERE CodEmp = @Empresa
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC'
                 GROUP BY FaixaLead
                 ORDER BY 
                     CASE FaixaLead
@@ -209,7 +209,7 @@ namespace EvolutCRM.Services
                     ISNULL(Status, 'SEM STATUS') as Status,
                     COUNT(*) as Quantidade
                 FROM CRMC
-                WHERE CodEmp = @Empresa
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC'
                 GROUP BY Status
                 ORDER BY Quantidade DESC
             ";
@@ -263,7 +263,7 @@ WITH MesesBase AS (
             THEN 1 ELSE 0 
         END) AS LeadsEmAberto
     FROM CRMC C
-    WHERE C.CodEmp = @Empresa
+    WHERE C.CodEmp = @Empresa AND ISNULL(C.Status,'') <> 'FINALIZADO' AND ISNULL(C.Funil,'') <> 'CC'
       AND C.DataCriacao IS NOT NULL
       AND C.DataCriacao >= DATEADD(MONTH, -12, GETDATE())
     GROUP BY 
@@ -278,7 +278,7 @@ FinalizadosMes AS (
         SUM(CASE WHEN C.Status = 'CONCLUIDO' THEN 1 ELSE 0 END) AS LeadsFechados,
         SUM(CASE WHEN C.Status = 'PERDIDO' THEN 1 ELSE 0 END) AS LeadsPerdidos
     FROM CRMC C
-    WHERE C.CodEmp = @Empresa
+    WHERE C.CodEmp = @Empresa AND ISNULL(C.Status,'') <> 'FINALIZADO' AND ISNULL(C.Funil,'') <> 'CC'
       AND C.DataFinalizacao IS NOT NULL
       AND C.DataFinalizacao >= DATEADD(MONTH, -12, GETDATE())
       AND C.Status IN ('CONCLUIDO', 'PERDIDO')
@@ -349,7 +349,7 @@ ORDER BY M.Ano, M.NumMes;
                     COUNT(*) as LeadsAtivos,
                     SUM(CASE WHEN Status IN ('FECHADO', 'CONCLUIDO') THEN 1 ELSE 0 END) as LeadsFechados
                 FROM CRMC
-                WHERE CodEmp = @Empresa
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC'
                 AND UsuarioCard IS NOT NULL
                 AND UsuarioCard <> ''
                 GROUP BY UsuarioCard
@@ -397,7 +397,7 @@ ORDER BY M.Ano, M.NumMes;
                     Funil,
                     FaixaLead
                 FROM CRMC
-                WHERE CodEmp = @Empresa
+                WHERE CodEmp = @Empresa AND ISNULL(Status,'') <> 'FINALIZADO' AND ISNULL(Funil,'') <> 'CC'
                 ORDER BY DataHoraUltimaGravacao DESC
             ";
 

@@ -1534,12 +1534,15 @@ textoImagens:
                 foreach (var cod in codigos.Distinct().TakeLast(2))
                 {
                     await using var cmd = new SqlCommand(@"
-                        SELECT Imagem FROM TicketChamadoD
+                        SELECT Imagem, ArquivoImagem FROM TicketChamadoD
                         WHERE Codigo = @Cod AND CodTicketChamadoC = @Ticket AND Imagem IS NOT NULL", conn);
                     cmd.Parameters.AddWithValue("@Cod", cod);
                     cmd.Parameters.AddWithValue("@Ticket", codTicket);
 
-                    if (await cmd.ExecuteScalarAsync(ct) is not byte[] bytes || bytes.Length == 0)
+                    byte[]? bytes = null;
+                    await using (var rdImg = await cmd.ExecuteReaderAsync(ct))
+                        if (await rdImg.ReadAsync(ct)) bytes = await MidiaArquivo.ResolverAsync(rdImg[0], rdImg[1] as string, ct);
+                    if (bytes == null || bytes.Length == 0)
                         continue;
 
                     // não é imagem (PDF, planilha...) → null, segue sem ela

@@ -27,10 +27,10 @@
         <div class="bi-filters">
             <label>Vencimento inicial<InputDate @bind-Value="Inicio" disabled="@Ocupado" /></label>
             <label>Vencimento final<InputDate @bind-Value="Fim" disabled="@Ocupado" /></label>
-            <label>Cliente ou título<input @bind="Busca" placeholder="Nome ou código do título" disabled="@Ocupado" /></label>
+            <label>Cliente ou título<input @bind="Busca" @bind:event="oninput" @onkeydown="AoTeclarBusca"
+                placeholder="Nome, CPF/CNPJ ou código" disabled="@Ocupado" /></label>
             <label>Situação<select @bind="Situacao" disabled="@Ocupado">
-                <option value="abertos">Em aberto</option><option value="todos">Todos</option>
-                <option value="pdf-pendente">PDF pendente / conferir emissão</option>
+                <option value="abertos">Em aberto</option><option value="pagos">Pagos</option><option value="todos">Todos</option>
             </select></label>
             <button @onclick="BuscarAsync" disabled="@Ocupado">Buscar títulos</button>
         </div>
@@ -41,12 +41,251 @@
             </select></label>
             <small>Para recuperar um boleto existente, será usada a configuração vinculada ao título.</small>
         </div>
+
+        @* ── Emissão e envio automático (lote): roda no servidor, 1 título por minuto ── *@
+        <div class="bi-lote">
+            @if (LoteMostrado is { } lote)
+            {
+                var visiveis = lote.Itens.Where(i => FiltroLote == "" || GrupoItem(i.Status) == FiltroLote).ToList();
+                <div class="bi-lote-cabeca">
+                    <div class="bi-lote-titulo">
+                        <span class="@($"bi-badge lote-{lote.Status.ToLowerInvariant()}")">@StatusLote(lote.Status)</span>
+                        <strong>Envio automático · lote #@lote.Codigo</strong>
+                        <small>Vencimentos @lote.Inicio.ToString("dd/MM") a @lote.Fim.ToString("dd/MM/yyyy") · WhatsApp @lote.Instancia · iniciado por @lote.Usuario às @lote.CriadoEm.ToString("HH:mm") de @lote.CriadoEm.ToString("dd/MM")</small>
+                    </div>
+                    <div class="bi-actions">
+                        @if (CancelandoLote)
+                        {
+                            <span class="bi-lote-confirma">Cancelar? Os que estão na fila não serão enviados.</span>
+                            <button class="bi-perigo-cheio" disabled="@Ocupado" @onclick="() => AlterarLoteAsync(lote, cancelar: true)">Sim, cancelar</button>
+                            <button class="bi-secondary" disabled="@Ocupado" @onclick="() => CancelandoLote = false">Voltar</button>
+                        }
+                        else
+                        {
+                            @if (lote.Status == "ATIVO") { <button class="bi-secondary" disabled="@Ocupado" @onclick="() => AlterarLoteAsync(lote, pausar: true)">⏸ Pausar</button> }
+                            @if (lote.Status == "PAUSADO") { <button disabled="@Ocupado" @onclick="() => AlterarLoteAsync(lote, continuar: true)">▶ Continuar</button> }
+                            @if (lote.Status is "ATIVO" or "PAUSADO")
+                            {
+                                <button class="bi-secondary bi-perigo" disabled="@Ocupado" @onclick="() => CancelandoLote = true">Cancelar lote</button>
+                            }
+                            else
+                            {
+                                <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharResumoLote">Fechar</button>
+                            }
+                        }
+                    </div>
+                </div>
+
+                <div class="bi-lote-progresso">
+                    <div class="bi-lote-barra"><span style="width:@(lote.Total == 0 ? 0 : lote.Feitos * 100 / lote.Total)%"></span></div>
+                    <span><strong>@lote.Feitos</strong> de @lote.Total</span>
+                </div>
+                <p class="bi-lote-agora">@AgoraLote(lote)</p>
+                @if (lote.Motivo.Length > 0 && lote.Status == "PAUSADO") { <p class="bi-warning">@lote.Motivo</p> }
+
+                <div class="bi-chips">
+                    @foreach (var (chave, nome) in GruposItem)
+                    {
+                        var qtd = chave == "" ? lote.Itens.Count : lote.Itens.Count(i => GrupoItem(i.Status) == chave);
+                        if (chave != "" && qtd == 0) continue;
+                        <button class="@($"bi-chip chip-{(chave == "" ? "todos" : chave)} {(FiltroLote == chave ? "ativo" : "")}")"
+                            @onclick="() => { FiltroLote = chave; MostrarListaLote = true; }">@nome <b>@qtd</b></button>
+                    }
+                    <button class="bi-link" @onclick="() => MostrarListaLote = !MostrarListaLote">@(MostrarListaLote ? "Esconder títulos ▴" : "Ver títulos ▾")</button>
+                </div>
+
+                @if (MostrarListaLote)
+                {
+                    <div class="bi-lote-lista">
+                        @foreach (var i in visiveis)
+                        {
+                            <div class="bi-lote-linha" @key="i.CodTitulo">
+                                <span class="@($"bi-ponto ponto-{GrupoItem(i.Status)}")"></span>
+                                <div class="bi-lote-quem"><strong>#@i.CodTitulo · @i.Cliente</strong>
+                                    <small>@AcaoLote(i.Acao) · @i.Telefone</small></div>
+                                <div class="bi-lote-sit"><strong>@StatusItem(i.Status)</strong>
+                                    @if (i.Mensagem.Length > 0) { <small>@i.Mensagem</small> }
+                                    @if (i.ProcessadoEm is { } em && i.Processado) { <small>@em.ToString("dd/MM HH:mm")</small> }
+                                </div>
+                            </div>
+                        }
+                        @if (visiveis.Count == 0) { <p class="bi-vazio">Nenhum título nesta situação.</p> }
+                    </div>
+                }
+            }
+            else if (Previa is not null)
+            {
+                var entram = Previa.Where(p => p.Acao != "PULAR").ToList();
+                var marcados = entram.Where(p => !Desmarcados.Contains(p.Codigo)).ToList();
+                var emitir = marcados.Count(p => p.Acao == "EMITIR");
+                var visiveis = Previa.Where(p => FiltroPrevia == "" || p.Acao == FiltroPrevia).ToList();
+                var nomeInstancia = Instancias.FirstOrDefault(i => i.Codigo == InstanciaLote)?.Nome;
+                var bloqueio = marcados.Count == 0 ? "Marque pelo menos um título."
+                    : InstanciaLote <= 0 ? "Escolha por qual WhatsApp enviar."
+                    : emitir > 0 && Configuracao <= 0 ? "Escolha a configuração do Banco Inter (campo acima) para emitir os boletos novos."
+                    : "";
+
+                <div class="bi-lote-cabeca">
+                    <div class="bi-lote-titulo">
+                        <strong>Envio automático · prévia</strong>
+                        <small>Vencimentos de @Inicio.ToString("dd/MM/yyyy") a @Fim.ToString("dd/MM/yyyy") · @Previa.Count títulos em aberto</small>
+                    </div>
+                    <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharPrevia">Fechar</button>
+                </div>
+
+                <div class="bi-lote-passos">
+                    <label>Enviar pelo WhatsApp<select @bind="InstanciaLote" disabled="@(Ocupado || ConfirmandoLote)">
+                        <option value="0">Escolha a instância…</option>
+                        @foreach (var i in Instancias) { <option value="@i.Codigo">@i.Nome</option> }
+                    </select></label>
+                    <div class="bi-lote-total">
+                        <strong>@marcados.Count</strong> boletos
+                        <small>@(emitir > 0 ? $"{emitir} serão emitidos agora · " : "")cerca de @TempoEstimado(marcados.Count), 1 por minuto (seg–sex, 08h–18h)</small>
+                    </div>
+                    @if (ConfirmandoLote)
+                    {
+                        <div class="bi-lote-confirmar">
+                            <span>Emitir <strong>@emitir</strong> boletos novos no Inter e enviar <strong>@marcados.Count</strong> pelo WhatsApp <strong>@nomeInstancia</strong>?</span>
+                            <div class="bi-actions">
+                                <button disabled="@Ocupado" @onclick="IniciarLoteAsync">Sim, iniciar</button>
+                                <button class="bi-secondary" disabled="@Ocupado" @onclick="() => ConfirmandoLote = false">Voltar</button>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <button class="bi-iniciar" disabled="@(Ocupado || bloqueio.Length > 0)" title="@bloqueio"
+                            @onclick="() => ConfirmandoLote = true">▶ Iniciar envio automático</button>
+                    }
+                </div>
+                @if (bloqueio.Length > 0 && !ConfirmandoLote) { <p class="bi-lote-dica">@bloqueio</p> }
+
+                @* Clientes que nunca entram no automático: fica gravado e aparece em todos os próximos lotes *@
+                <div class="bi-fora">
+                    <div class="bi-fora-topo">
+                        <div><strong>Clientes fora do automático (@ClientesFora.Count)</strong>
+                            <small>Não emite nem envia boleto para eles em nenhum lote, até você tirar da lista.</small></div>
+                        <div class="bi-fora-busca">
+                            <input value="@BuscaFora" @oninput="AoDigitarFora" disabled="@ConfirmandoLote"
+                                placeholder="Buscar cliente para colocar na lista (nome, código ou CPF/CNPJ)" />
+                            @if (ResultadosFora.Count > 0)
+                            {
+                                <div class="bi-fora-resultados">
+                                    @foreach (var c in ResultadosFora)
+                                    {
+                                        var jaEsta = ClientesFora.Any(x => x.CodCliente == c.Codigo);
+                                        <button class="bi-fora-opcao" disabled="@(Ocupado || jaEsta)" @onclick="() => ColocarForaAsync(c.Codigo)">
+                                            <span><strong>@c.Nome</strong><small>#@c.Codigo@(c.Documento.Length > 0 ? " · " + c.Documento : "")</small></span>
+                                            <em>@(jaEsta ? "já está na lista" : "+ não enviar")</em>
+                                        </button>
+                                    }
+                                </div>
+                            }
+                            else if (BuscaFora.Trim().Length >= 2 && !BuscandoFora)
+                            {
+                                <div class="bi-fora-resultados"><p class="bi-vazio">Nenhum cliente que emite boleto com esse nome.</p></div>
+                            }
+                        </div>
+                    </div>
+                    @if (ClientesFora.Count > 0)
+                    {
+                        <div class="bi-fora-tags">
+                            @foreach (var c in ClientesFora)
+                            {
+                                <span class="bi-fora-tag" title="Incluído por @c.Usuario em @c.CriadoEm.ToString("dd/MM/yyyy")">
+                                    @c.Nome
+                                    <button disabled="@(Ocupado || ConfirmandoLote)" title="Tirar da lista (volta a emitir e enviar)"
+                                        @onclick="() => TirarDeForaAsync(c.CodCliente)">✕</button>
+                                </span>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <div class="bi-chips">
+                    @foreach (var (chave, nome) in GruposPrevia)
+                    {
+                        var qtd = chave == "" ? Previa.Count : Previa.Count(p => p.Acao == chave);
+                        if (chave != "" && qtd == 0) continue;
+                        <button class="@($"bi-chip chip-{(chave == "" ? "todos" : chave.ToLowerInvariant())} {(FiltroPrevia == chave ? "ativo" : "")}")"
+                            @onclick="() => { FiltroPrevia = chave; MostrarListaPrevia = true; }">@nome <b>@qtd</b></button>
+                    }
+                    <button class="bi-link" @onclick="() => MostrarListaPrevia = !MostrarListaPrevia">@(MostrarListaPrevia ? "Esconder títulos ▴" : "Ver e escolher títulos ▾")</button>
+                </div>
+
+                @if (MostrarListaPrevia)
+                {
+                    <div class="bi-lote-lista">
+                        @if (visiveis.Any(p => p.Acao != "PULAR"))
+                        {
+                            <div class="bi-lote-marcar">
+                                <button class="bi-link" @onclick="() => MarcarTodos(visiveis, true)">Marcar todos</button>
+                                <button class="bi-link" @onclick="() => MarcarTodos(visiveis, false)">Desmarcar todos</button>
+                            </div>
+                        }
+                        @foreach (var p in visiveis)
+                        {
+                            var entra = p.Acao != "PULAR";
+                            <div class="@($"bi-lote-linha com-acao {(entra ? "" : "pula")} {(entra && Desmarcados.Contains(p.Codigo) ? "fora" : "")}")" @key="p.Codigo">
+                                @if (entra)
+                                {
+                                    <input type="checkbox" checked="@(!Desmarcados.Contains(p.Codigo))" disabled="@ConfirmandoLote"
+                                        title="Desmarque para não enviar só desta vez" @onchange="e => Marcar(p.Codigo, e.Value is true)" />
+                                }
+                                else { <span class="bi-ponto ponto-pulado"></span> }
+                                <div class="bi-lote-quem"><strong>#@p.Codigo · @p.Cliente</strong>
+                                    <small>Vence @p.Vencimento?.ToString("dd/MM/yyyy") · @p.Valor.ToString("C", Br)@(p.Telefone.Length > 0 ? " · " + p.Telefone : "")</small></div>
+                                <div class="bi-lote-sit"><strong>@AcaoLote(p.Acao)</strong>
+                                    @if (p.Motivo.Length > 0) { <small>@p.Motivo</small> }</div>
+                                <div>
+                                    @if (p.ClienteNaLista)
+                                    {
+                                        <button class="bi-link" disabled="@(Ocupado || ConfirmandoLote)" @onclick="() => TirarDeForaAsync(p.CodCliente)">Voltar a enviar</button>
+                                    }
+                                    else if (p.CodCliente > 0)
+                                    {
+                                        <button class="bi-link bi-link-fraco" disabled="@(Ocupado || ConfirmandoLote)" title="Coloca o cliente na lista: não emite nem envia nos próximos lotes"
+                                            @onclick="() => ColocarForaAsync(p.CodCliente)">Nunca enviar</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        @if (visiveis.Count == 0) { <p class="bi-vazio">Nenhum título em aberto neste período.</p> }
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="bi-lote-cabeca">
+                    <div class="bi-lote-titulo">
+                        <strong>Envio automático</strong>
+                        <small>Emite e envia por WhatsApp os boletos do período acima, 1 por minuto (seg–sex, 08h–18h). Continua mesmo com a tela fechada.
+                            @if (ClientesFora.Count > 0) { <span> @ClientesFora.Count cliente(s) ficam fora (lista de não enviar).</span> }</small>
+                    </div>
+                    <button disabled="@Ocupado" @onclick="VerPreviaAsync">Montar lote do período</button>
+                </div>
+            }
+        </div>
+
         @if (Ocupado) { <p role="status">Processando… Aguarde a resposta antes de repetir a operação.</p> }
+        @* Filtro rápido da lista (sem ir ao banco): clique para ver só aquele grupo *@
+        <div class="bi-lista-topo">
+            <span class="bi-lista-rotulo">Mostrar</span>
+            <div class="bi-segmentos" role="tablist">
+                @foreach (var (chave, nome, dica) in GruposLista)
+                {
+                    var qtd = chave == "todas" ? Titulos.Count : Titulos.Count(t => Grupo(t.Etapa) == chave);
+                    if (chave == "pdf-pendente" && qtd == 0 && Etapa != chave) continue;   // só aparece quando tem
+                    <button role="tab" aria-selected="@(Etapa == chave)" class="@($"bi-seg seg-{chave} {(Etapa == chave ? "ativo" : "")}")" title="@dica"
+                        @onclick="() => FiltrarGrupo(chave)">@nome <b>@qtd</b></button>
+                }
+            </div>
+        </div>
         <div class="bi-table-wrap">
             <table>
                 <thead><tr><th>Título / cliente</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Ações</th></tr></thead>
                 <tbody>
-                    @foreach (var t in Titulos)
+                    @foreach (var t in TitulosVisiveis)
                     {
                         <tr @key="t.Codigo">
                             <td><strong>#@t.Codigo · @t.Cliente</strong>
@@ -56,7 +295,7 @@
                             <td>@t.Vencimento?.ToString("dd/MM/yyyy")</td>
                             <td>@t.Valor.ToString("C", Br)</td>
                             <td><span class="bi-badge @(t.Pago ? "pago" : "aberto")">@(t.Pago ? "Pago no receber" : "Em aberto")</span>
-                                <small>@EstadoTexto(t)</small>
+                                <small class="@($"bi-etapa etapa-{Grupo(t.Etapa)}")">@EstadoTexto(t)</small>
                                 @if (t.SituacaoBanco.Length > 0) { <small>Inter: @t.SituacaoBanco</small> }
                                 @if (t.Erro.Length > 0) { <small class="bi-warning">@t.Erro</small> }
                             </td>
@@ -82,7 +321,7 @@
                             </div></td>
                         </tr>
                     }
-                    @if (Titulos.Count == 0) { <tr><td colspan="5">Nenhum título encontrado neste filtro.</td></tr> }
+                    @if (!TitulosVisiveis.Any()) { <tr><td colspan="5">Nenhum título encontrado neste filtro.</td></tr> }
                 </tbody>
             </table>
         </div>
@@ -92,10 +331,14 @@
     @if (Selecionado is not null)
     {
         <div class="bi-overlay"><section class="bi-dialog" role="dialog" aria-modal="true" aria-label="Operação do boleto">
-            <h2>@(Modo == "emitir" ? "Emitir boleto" : Modo == "vincular" ? "Vincular cobrança existente" : "Enviar PDF por WhatsApp")</h2>
+            <h2>@(Modo == "pronto" ? "Boleto pronto" : Modo == "emitir" ? "Emitir boleto" : Modo == "vincular" ? "Vincular cobrança existente" : "Enviar PDF por WhatsApp")</h2>
             <p>Título <strong>#@Selecionado.Codigo</strong> · @Selecionado.Cliente</p>
             <p>@Selecionado.Valor.ToString("C", Br) · vencimento @Selecionado.Vencimento?.ToString("dd/MM/yyyy")</p>
-            @if (Modo == "emitir")
+            @if (Modo == "pronto")
+            {
+                <p><strong>@TextoPronto</strong> O que deseja fazer agora?</p>
+            }
+            else if (Modo == "emitir")
             {
                 <p>Configuração: <strong>@Configuracoes.FirstOrDefault(x => x.Codigo == Configuracao)?.Descricao</strong></p>
                 <p>A confirmação registrará uma nova cobrança no Banco Inter.</p>
@@ -115,10 +358,22 @@
                 <label>Telefone de destino<input @bind="Telefone" placeholder="55 + DDD + telefone" disabled="@Ocupado" /></label>
                 <p>Confira o destinatário. O PDF salvo será enviado como documento.</p>
             }
-            <div class="bi-actions">
-                <button disabled="@Ocupado" @onclick="ConfirmarAsync">@(Modo == "whatsapp" ? "Enviar PDF" : Modo == "vincular" ? "Conferir e salvar PDF" : "Confirmar emissão")</button>
-                <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharDialogo">Cancelar</button>
-            </div>
+            @if (Modo == "pronto")
+            {
+                <div class="bi-actions">
+                    <button disabled="@Ocupado" @onclick="() => AcaoPronto(PrepararWhatsAppAsync)">Enviar por WhatsApp</button>
+                    <button class="bi-secondary" disabled="@Ocupado" @onclick="() => AcaoPronto(AbrirPdfAsync)">Abrir / imprimir</button>
+                    <button class="bi-secondary" disabled="@Ocupado" @onclick="() => AcaoPronto(BaixarAsync)">Baixar PDF</button>
+                    <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharDialogo">Fechar</button>
+                </div>
+            }
+            else
+            {
+                <div class="bi-actions">
+                    <button disabled="@Ocupado" @onclick="ConfirmarAsync">@(Modo == "whatsapp" ? "Enviar PDF" : Modo == "vincular" ? "Conferir e salvar PDF" : "Confirmar emissão")</button>
+                    <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharDialogo">Cancelar</button>
+                </div>
+            }
         </section></div>
     }
 
@@ -136,7 +391,7 @@
     private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
     private DateTime Inicio = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime Fim = DateTime.Today.AddMonths(1);
-    private string Busca = "", Situacao = "abertos", Mensagem = "Carregando usuário…";
+    private string Busca = "", Situacao = "abertos", Etapa = "todas", Mensagem = "Carregando usuário…";
     private bool Liberado, Ocupado, Encerrado;
     private int EmpresaTela, Configuracao, Instancia;
     private string UsuarioTela = "", Modo = "", CodigoInformado = "", Telefone = "";
@@ -152,7 +407,195 @@
         UserState.OnChange += UsuarioAlterado;
         for (int n = 0; !UserState.IsReady && n < 100 && !Encerrado; n++) await Task.Delay(50);
         await CarregarAsync();
+        _ = AcompanharLoteAsync(_fimAcompanhamento.Token);
     }
+
+    // ── Lote (emissão e envio automático) ──
+    private BoletoLote? Lote;
+    private List<BoletoLotePrevia>? Previa;
+    private int InstanciaLote, LoteDispensado;
+    private bool ConfirmandoLote, CancelandoLote, _atualizandoLote, MostrarListaLote, MostrarListaPrevia;
+    private string FiltroLote = "", FiltroPrevia = "";
+    private readonly HashSet<int> Desmarcados = new();   // títulos que a pessoa tirou da prévia
+
+    private static readonly (string Chave, string Nome)[] GruposPrevia =
+        { ("", "Todos"), ("EMITIR", "Emitir e enviar"), ("RECUPERAR", "Recuperar e enviar"), ("ENVIAR", "Só enviar"), ("PULAR", "Ficam de fora") };
+    private static readonly (string Chave, string Nome)[] GruposItem =
+        { ("", "Todos"), ("fila", "Na fila"), ("enviado", "Enviados"), ("erro", "Com erro"), ("pulado", "Pulados") };
+
+    private static string GrupoItem(string status) => status switch
+    {
+        "ENVIADO" => "enviado", "ERRO" => "erro", "PULADO" or "CANCELADO" => "pulado", _ => "fila"
+    };
+
+    private void Marcar(int codigo, bool marcado) { if (marcado) Desmarcados.Remove(codigo); else Desmarcados.Add(codigo); }
+
+    private void MarcarTodos(IEnumerable<BoletoLotePrevia> itens, bool marcado)
+    {
+        foreach (var p in itens.Where(p => p.Acao != "PULAR")) Marcar(p.Codigo, marcado);
+    }
+
+    private void FecharPrevia() { Previa = null; ConfirmandoLote = false; Desmarcados.Clear(); BuscaFora = ""; ResultadosFora.Clear(); }
+
+    // ── Clientes fora do automático (lista permanente) ──
+    private List<BoletoClienteExcluido> ClientesFora = new();
+    private List<BoletoClienteBusca> ResultadosFora = new();
+    private string BuscaFora = "";
+    private bool BuscandoFora;
+    private CancellationTokenSource? _buscaForaCts;
+
+    // Busca enquanto digita (espera a pessoa parar de digitar por 350 ms)
+    private async Task AoDigitarFora(ChangeEventArgs e)
+    {
+        BuscaFora = e.Value?.ToString() ?? "";
+        _buscaForaCts?.Cancel();
+        var cts = _buscaForaCts = new CancellationTokenSource();
+        if (BuscaFora.Trim().Length < 2) { ResultadosFora.Clear(); return; }
+        BuscandoFora = true;
+        try
+        {
+            await Task.Delay(350, cts.Token);
+            var achados = await Boletos.BuscarClientesAsync(BuscaFora);
+            if (!cts.IsCancellationRequested) ResultadosFora = achados;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { TratarErro(ex); }
+        finally { if (_buscaForaCts == cts) BuscandoFora = false; }
+    }
+
+    private Task ColocarForaAsync(int codCliente) => ExecutarAsync(async () =>
+    {
+        await Boletos.AdicionarClienteForaAsync(codCliente);
+        BuscaFora = ""; ResultadosFora.Clear();
+        await RecarregarForaEPreviaAsync();
+        Mensagem = "Cliente colocado na lista: não emite nem envia boleto automático para ele, neste e nos próximos lotes.";
+    });
+
+    private Task TirarDeForaAsync(int codCliente) => ExecutarAsync(async () =>
+    {
+        await Boletos.RemoverClienteForaAsync(codCliente);
+        await RecarregarForaEPreviaAsync();
+        Mensagem = "Cliente tirado da lista: volta a entrar na emissão e no envio automático.";
+    });
+
+    // Recalcula a prévia mantendo o que a pessoa já desmarcou
+    private async Task RecarregarForaEPreviaAsync()
+    {
+        ClientesFora = await Boletos.ListarClientesForaAsync();
+        if (Previa is not null) Previa = await Boletos.PreverLoteAsync(Inicio, Fim);
+        VerificarContexto();
+    }
+
+    // Uma frase dizendo o que está acontecendo agora
+    private static string AgoraLote(BoletoLote l)
+    {
+        var atual = l.Itens.FirstOrDefault(i => i.Status == "PROCESSANDO");
+        return l.Status switch
+        {
+            "CONCLUIDO" => $"Concluído: {l.Enviados} enviados" + (l.Erros > 0 ? $", {l.Erros} com erro (veja abaixo e envie pela lista)." : "."),
+            "CANCELADO" => $"Cancelado. {l.Enviados} chegaram a ser enviados.",
+            "PAUSADO" => "Pausado: nenhum boleto sai até clicar em Continuar.",
+            _ when atual is not null => $"Agora: #{atual.CodTitulo} · {atual.Cliente}…",
+            _ when !BoletoInterService.HorarioDoLote(DateTime.Now) => "Fora do horário (seg–sex, 08h–18h): continua sozinho no próximo horário.",
+            _ when l.ProximoEm is { } p && p > DateTime.Now => $"Próximo boleto às {p:HH:mm}. Faltam {l.Pendentes} (cerca de {TempoEstimado(l.Pendentes)}).",
+            _ => $"Enviando o próximo… Faltam {l.Pendentes}."
+        };
+    }
+    private readonly CancellationTokenSource _fimAcompanhamento = new();
+
+    // O último lote fica na tela até clicar em "Fechar resumo" (o que está em andamento, sempre)
+    private BoletoLote? LoteMostrado => Lote is { } l && (l.Status is "ATIVO" or "PAUSADO" || l.Codigo != LoteDispensado) ? l : null;
+
+    private void FecharResumoLote() { if (Lote is not null) LoteDispensado = Lote.Codigo; }
+
+    private async Task AtualizarLoteAsync()
+    {
+        var anterior = Lote?.Itens.ToDictionary(i => i.CodTitulo, i => i.Status) ?? new();
+        var atual = await Boletos.ObterLoteAtualAsync();
+        VerificarContexto();
+        Lote = atual;
+        if (Lote is { Status: "ATIVO" or "PAUSADO" }) Previa = null;
+        // Títulos que o lote acabou de emitir/enviar: atualiza a linha da lista, no mesmo lugar
+        foreach (var i in Lote?.Itens ?? new())
+            if (anterior.TryGetValue(i.CodTitulo, out var antes) && antes != i.Status && Titulos.Any(t => t.Codigo == i.CodTitulo))
+                await AtualizarTituloAsync(i.CodTitulo);
+    }
+
+    // Enquanto a tela está aberta, acompanha o lote a cada 15 segundos (o lote roda no servidor de qualquer jeito)
+    private async Task AcompanharLoteAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+            while (await timer.WaitForNextTickAsync(ct))
+                await InvokeAsync(AtualizarLoteSilenciosoAsync);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task AtualizarLoteSilenciosoAsync()
+    {
+        if (Encerrado || Ocupado || !Liberado || _atualizandoLote || !MesmoContexto) return;
+        _atualizandoLote = true;
+        try { await AtualizarLoteAsync(); StateHasChanged(); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Falha ao atualizar o lote de boletos."); }
+        finally { _atualizandoLote = false; }
+    }
+
+    private Task VerPreviaAsync() => ExecutarAsync(async () =>
+    {
+        ConfirmandoLote = false;
+        var previa = await Boletos.PreverLoteAsync(Inicio, Fim);
+        VerificarContexto();
+        if (Instancias.Count == 0) Instancias = await Boletos.ListarInstanciasAsync();
+        if (Instancias.Count == 0) throw new InvalidOperationException("Não há instância WhatsApp conectada para esta empresa.");
+        if (InstanciaLote == 0 && Instancias.Count == 1) InstanciaLote = Instancias[0].Codigo;
+        ClientesFora = await Boletos.ListarClientesForaAsync();
+        Previa = previa; Desmarcados.Clear(); FiltroPrevia = ""; MostrarListaPrevia = false;
+    });
+
+    private Task IniciarLoteAsync() => ExecutarAsync(async () =>
+    {
+        ConfirmandoLote = false;
+        var marcados = (Previa ?? new()).Where(p => p.Acao != "PULAR" && !Desmarcados.Contains(p.Codigo))
+            .Select(p => p.Codigo).ToList();
+        var codigo = await Boletos.IniciarLoteAsync(Inicio, Fim, Configuracao, InstanciaLote, marcados);
+        FecharPrevia(); FiltroLote = ""; MostrarListaLote = false;
+        await AtualizarLoteAsync();
+        Mensagem = $"Lote #{codigo} iniciado. O primeiro boleto sai em instantes; depois, 1 por minuto.";
+    });
+
+    private Task AlterarLoteAsync(BoletoLote lote, bool pausar = false, bool continuar = false, bool cancelar = false)
+    {
+        return ExecutarAsync(async () =>
+        {
+            CancelandoLote = false;
+            if (pausar) { await Boletos.PausarLoteAsync(lote.Codigo); Mensagem = "Lote pausado. Nenhum boleto novo sai até clicar em Continuar."; }
+            else if (continuar) { await Boletos.ContinuarLoteAsync(lote.Codigo); Mensagem = "Lote continuado."; }
+            else if (cancelar) { await Boletos.CancelarLoteAsync(lote.Codigo); Mensagem = "Lote cancelado. O que já foi enviado continua registrado."; }
+            await AtualizarLoteAsync();
+        });
+    }
+
+    private static string TempoEstimado(int itens) =>
+        itens <= 1 ? "1 min" : itens < 60 ? $"{itens} min" : $"{itens / 60}h{(itens % 60 > 0 ? $"{itens % 60:00}" : "")}";
+
+    private static string StatusLote(string s) => s switch
+    {
+        "ATIVO" => "Em andamento", "PAUSADO" => "Pausado", "CONCLUIDO" => "Concluído", "CANCELADO" => "Cancelado", _ => s
+    };
+
+    private static string AcaoLote(string a) => a switch
+    {
+        "EMITIR" => "Emitir e enviar", "RECUPERAR" => "Recuperar PDF e enviar", "ENVIAR" => "Só enviar", "PULAR" => "Fica de fora", _ => a
+    };
+
+    private static string StatusItem(string s) => s switch
+    {
+        "PENDENTE" => "Na fila", "PROCESSANDO" => "Processando…", "AGUARDANDO_PDF" => "Aguardando PDF",
+        "ENVIADO" => "Enviado", "PULADO" => "Pulado", "ERRO" => "Erro", "CANCELADO" => "Cancelado", _ => s
+    };
 
     private bool MesmoContexto => UserState.IsReady && EmpresaTela == UserState.CurrentCompanyId
         && UsuarioTela == UserState.CurrentUser;
@@ -162,6 +605,7 @@
         if (!MesmoContexto && !Encerrado) _ = InvokeAsync(async () =>
         {
             Liberado = false; Selecionado = null; Titulos.Clear(); Configuracoes.Clear();
+            Lote = null; Previa = null; Instancias.Clear(); InstanciaLote = 0; ClientesFora.Clear();
             await FecharPdfAsync();
             if (!Ocupado) await CarregarAsync();
             StateHasChanged();
@@ -183,8 +627,10 @@
             Configuracoes = await Boletos.ListarConfiguracoesAsync();
             VerificarContexto();
             Configuracao = Configuracoes.Count == 1 ? Configuracoes[0].Codigo : 0;
-            Titulos = await Boletos.ListarTitulosAsync(Inicio, Fim, Busca, Situacao);
+            Titulos = await Boletos.ListarTitulosAsync(Inicio, Fim, Busca, Situacao, "todas");
             VerificarContexto(); Liberado = true;
+            try { Lote = await Boletos.ObterLoteAtualAsync(); ClientesFora = await Boletos.ListarClientesForaAsync(); VerificarContexto(); }
+            catch (Exception ex) { Lote = null; Logger.LogWarning(ex, "Lote de boletos indisponível."); }
             Mensagem = Configuracoes.Count == 0 ? "Nenhuma configuração ativa do Banco Inter encontrada para esta empresa." : "";
         }
         catch (Exception ex) { TratarErro(ex); }
@@ -206,7 +652,8 @@
 
     private void TratarErro(Exception ex)
     {
-        Logger.LogWarning("Operação de boleto não concluída: {Tipo}.", ex.GetType().Name);
+        // Registra o erro completo no log do servidor (antes só o tipo, sem a mensagem)
+        Logger.LogWarning(ex, "Operação de boleto não concluída: {Tipo}.", ex.GetType().Name);
         Mensagem = ex is InvalidOperationException or UnauthorizedAccessException ? ex.Message
             : ex is HttpRequestException or TaskCanceledException
                 ? "Não houve confirmação da integração. Confira o Inter ou a conversa no WhatsApp antes de repetir a operação."
@@ -215,27 +662,104 @@
 
     private async Task AtualizarListaAsync()
     {
-        var lista = await Boletos.ListarTitulosAsync(Inicio, Fim, Busca, Situacao);
-        VerificarContexto(); Titulos = lista;
+        var lista = await Boletos.ListarTitulosAsync(Inicio, Fim, Busca, Situacao, "todas");
+        VerificarContexto(); Titulos = lista; Fixados.Clear();
     }
 
     private Task BuscarAsync() => ExecutarAsync(AtualizarListaAsync);
+
+    // ── Grupos da lista (antes eram 8 etapas; agora 4 que dizem o que fazer) ──
+    private static readonly (string Chave, string Nome, string Dica)[] GruposLista =
+    {
+        ("todas", "Todos", "Todos os títulos da busca"),
+        ("emitir", "Para emitir", "Ainda não têm boleto no Inter"),
+        ("enviar", "PDF salvo, não enviado", "Boleto emitido e PDF salvo: falta só enviar ao cliente"),
+        ("pdf-pendente", "PDF pendente", "Cobrança registrada no Inter, mas o PDF ainda não foi salvo (use Recuperar PDF)"),
+        ("enviado", "Enviados", "PDF já enviado por WhatsApp"),
+        ("atencao", "Atenção", "Conferir emissão no Inter, boleto do ERP (formato antigo) ou outro vínculo financeiro")
+    };
+
+    private static string Grupo(string etapa) => etapa switch
+    {
+        "nao-emitido" => "emitir",
+        "pdf-salvo" => "enviar",
+        "pdf-pendente" => "pdf-pendente",
+        "enviado" => "enviado",
+        _ => "atencao"
+    };
+
+    // Títulos mexidos agora ficam na lista mesmo que mudem de grupo (até a próxima busca ou troca de filtro)
+    private readonly HashSet<int> Fixados = new();
+    private IEnumerable<BoletoInterTitulo> TitulosVisiveis =>
+        Titulos.Where(t => Etapa == "todas" || Grupo(t.Etapa) == Etapa || Fixados.Contains(t.Codigo));
+
+    private void FiltrarGrupo(string chave) { Etapa = chave; Fixados.Clear(); }
+
+    // Enter no campo de busca já pesquisa
+    private async Task AoTeclarBusca(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter") await BuscarAsync();
+    }
+
+    // Depois de emitir, recuperar ou enviar: atualiza só a linha daquele título, no mesmo lugar.
+    // A lista (filtro e ordem) só é refeita ao clicar em "Buscar títulos" — antes a linha sumia
+    // ou mudava de lugar a cada ação, porque deixava de combinar com o filtro escolhido.
+    private async Task AtualizarTituloAsync(int codigo)
+    {
+        var atual = (await Boletos.ListarTitulosAsync(Inicio, Fim, codigo.ToString(), "todos", "todas"))
+            .FirstOrDefault(x => x.Codigo == codigo);
+        VerificarContexto();
+        var pos = Titulos.FindIndex(x => x.Codigo == codigo);
+        Fixados.Add(codigo);
+        if (atual is not null && pos >= 0) Titulos[pos] = atual;
+    }
     private void PrepararEmissao(BoletoInterTitulo t) { Selecionado = t; Modo = "emitir"; }
     private void PrepararVinculo(BoletoInterTitulo t) { Selecionado = t; Modo = "vincular"; CodigoInformado = ""; }
     private void FecharDialogo() => Selecionado = null;
 
     private Task RecuperarAsync(BoletoInterTitulo t) => ExecutarAsync(async () =>
     {
+        var tinhaPdf = t.TemPdf;
         var result = await Boletos.RecuperarAsync(t.Codigo, Configuracao);
-        Mensagem = result.Mensagem; await AtualizarListaAsync();
+        Mensagem = result.Mensagem; await AtualizarTituloAsync(t.Codigo);
+        // PDF acabou de chegar: pergunta o que fazer (no "Atualizar no Inter" de quem já tinha PDF, não)
+        if (result.PdfDisponivel && !tinhaPdf) MostrarPronto(t.Codigo, "PDF recuperado e salvo.");
     });
+
+    // ── Janela "Boleto pronto": depois de emitir/recuperar, já oferece WhatsApp, abrir e baixar ──
+    private string TextoPronto = "";
+
+    private void MostrarPronto(int codigo, string texto)
+    {
+        var linha = Titulos.FirstOrDefault(x => x.Codigo == codigo);
+        if (linha is null || !linha.TemPdf) return;
+        Selecionado = linha; Modo = "pronto"; TextoPronto = texto;
+    }
+
+    private async Task AcaoPronto(Func<BoletoInterTitulo, Task> acao)
+    {
+        var t = Selecionado;
+        Selecionado = null;
+        if (t is not null) await acao(t);
+    }
+
+    // O campo já vem no formato que o WhatsApp usa: 55 + DDD + número, e o 9 conforme o DDD
+    // (DDD 11–30 com o 9, DDD 31–99 sem o 9 — mesma regra dos tickets). Ex.: 68999505165 -> 556899505165.
+    private static string ComDdi(string? telefone)
+    {
+        var numero = new string((telefone ?? "").Where(char.IsDigit).ToArray());
+        if (numero.Length is 10 or 11) numero = "55" + numero;
+        return numero.StartsWith("55") && numero.Length is 12 or 13
+            ? EvolutCRM.Helpers.TelefoneBR.Normalizar(numero)
+            : numero;
+    }
 
     private Task PrepararWhatsAppAsync(BoletoInterTitulo t) => ExecutarAsync(async () =>
     {
         Instancias = await Boletos.ListarInstanciasAsync();
         if (Instancias.Count == 0) throw new InvalidOperationException("Não há instância WhatsApp conectada para esta empresa.");
         VerificarContexto(); Instancia = Instancias.Count == 1 ? Instancias[0].Codigo : 0;
-        Telefone = t.Telefone; Selecionado = t; Modo = "whatsapp";
+        Telefone = ComDdi(t.Telefone); Selecionado = t; Modo = "whatsapp";
     });
 
     private Task ConfirmarAsync() => ExecutarAsync(async () =>
@@ -245,22 +769,28 @@
         {
             await Boletos.EnviarWhatsAppAsync(t.Codigo, Instancia, Telefone);
             Mensagem = "PDF enviado por WhatsApp.";
+            Selecionado = null;
+            if (MesmoContexto) await AtualizarTituloAsync(t.Codigo);   // já aparece como "Enviado"
+            return;
         }
-        else
+
+        var emitindo = Modo == "emitir";
+        BoletoInterResultado? result = null;
+        try
         {
-            try
-            {
-                var result = Modo == "emitir" ? await Boletos.EmitirAsync(t.Codigo, Configuracao)
-                    : await Boletos.RecuperarAsync(t.Codigo, Configuracao, CodigoInformado);
-                Mensagem = result.Mensagem;
-            }
-            finally
-            {
-                Selecionado = null;
-                if (MesmoContexto) await AtualizarListaAsync();
-            }
+            result = emitindo ? await Boletos.EmitirAsync(t.Codigo, Configuracao)
+                : await Boletos.RecuperarAsync(t.Codigo, Configuracao, CodigoInformado);
+            Mensagem = result.Mensagem;
         }
-        Selecionado = null;
+        finally
+        {
+            Selecionado = null;
+            if (MesmoContexto) await AtualizarTituloAsync(t.Codigo);
+        }
+
+        // PDF salvo: já pergunta o que fazer (WhatsApp, abrir, baixar)
+        if (result.PdfDisponivel)
+            MostrarPronto(t.Codigo, emitindo ? "Boleto emitido e PDF salvo." : "Cobrança vinculada e PDF salvo.");
     });
 
     private async Task<IJSObjectReference> JsAsync() => Modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/boletos-inter.js");
@@ -296,7 +826,9 @@
         }
     }
 
-    private static string EstadoTexto(BoletoInterTitulo t) => t.TemPdf ? "PDF salvo no banco"
+    private static string EstadoTexto(BoletoInterTitulo t) =>
+        t.TemPdf && t.UltimoEnvio is { } enviado ? $"Enviado por WhatsApp em {enviado:dd/MM/yyyy HH:mm}"
+        : t.TemPdf ? "PDF salvo, não enviado"
         : t.Estado == "EMISSAO_INCERTA" ? "Conferir emissão no Inter"
         : t.CodigoSolicitacao.Length > 0 && !Guid.TryParse(t.CodigoSolicitacao, out _) ? "Boleto emitido pelo ERP (formato antigo)"
         : t.CodigoSolicitacao.Length > 0 ? "PDF pendente"
@@ -305,6 +837,7 @@
     public async ValueTask DisposeAsync()
     {
         Encerrado = true; UserState.OnChange -= UsuarioAlterado;
+        _fimAcompanhamento.Cancel(); _fimAcompanhamento.Dispose(); _buscaForaCts?.Cancel();
         await FecharPdfAsync();
         if (Modulo is not null)
         {

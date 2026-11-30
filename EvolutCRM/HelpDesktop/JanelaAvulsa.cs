@@ -63,8 +63,8 @@ namespace HelpDesktop
         }
 
         private const string ScriptJanelaAvulsa = @"
-window.__helpJanelaAvulsa = true;
-(function () {
+    window.__helpJanelaAvulsa = true;
+    (function () {
     var css =
         'html.help-janela-avulsa .layout{display:block!important;height:100vh}' +
         'html.help-janela-avulsa .layout>nav,html.help-janela-avulsa .notif-panel,html.help-janela-avulsa .aba-topo,' +

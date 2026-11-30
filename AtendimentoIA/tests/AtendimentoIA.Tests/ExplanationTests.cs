@@ -10,7 +10,10 @@ internal static class ExplanationTests
         var first=new SimulationRequest("Como informar quantidade no PDV?",SimulationMode.CustomerSupport);
         Check(ExplanationPolicy.Format(first)==ExplanationFormat.Text);
         var flow=first with {Question="Não entendi",History=[new(first.Question,"Texto inicial.",ExplanationFormat.Text,first.Question)]};
-        Check(ExplanationPolicy.Format(flow)==ExplanationFormat.Flow);
+        // "não entendi" já vai direto para a imagem (com os passos), sem a etapa intermediária só de fluxo
+        Check(ExplanationPolicy.Format(flow)==ExplanationFormat.Image);
+        Check(ExplanationPolicy.Format(first with {Question="Manda a imagem da tela de quantidade no PDV"})==ExplanationFormat.Image);
+        Check(ExplanationPolicy.Format(first with {Question="Onde fica a opção de quantidade no PDV?"})==ExplanationFormat.Image);
         var image=flow with {Question="Ainda não entendi",History=[..flow.History!,new(flow.Question,"Passos",ExplanationFormat.Flow,ExplanationPolicy.Topic(flow))]};
         Check(ExplanationPolicy.Format(image)==ExplanationFormat.Image);
         Check(ExplanationPolicy.Topic(image)==first.Question&&KnowledgeSearch.ModuleOf(KnowledgeSearch.RetrievalQuestion(image))=="PDV");

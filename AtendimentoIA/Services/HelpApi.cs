@@ -37,6 +37,8 @@ public static class HelpApi
         tickets.MapGet("/contexto", GetContextAsync);
         // Até 2 prints de 4 MB (em base64) + pergunta e continuação.
         tickets.MapPost("/respostas", AnswerAsync).WithMetadata(new RequestSizeLimitAttribute(12_000_000));
+        // Painel da IA dentro do ticket: quem pergunta é o ATENDENTE (conversa interna, nunca vai ao cliente).
+        tickets.MapPost("/assistente", AttendantAsync).WithMetadata(new RequestSizeLimitAttribute(12_000_000));
 
         // Cards do CRM (comercial): mesma resposta, no modo Comercial (funcionalidades e condições, sem preços inventados).
         var cards = app.MapGroup("/api/v1/help/cards/{cardId:int:min(1)}")
@@ -65,14 +67,22 @@ public static class HelpApi
         [FromServices] CustomerImageReader imageReader, IDataProtectionProvider protection, ILoggerFactory loggers, CancellationToken token) =>
         RespondAsync(chamadoId, SimulationMode.CustomerSupport, input, simulation, imageReader, protection, loggers, token);
 
+    private static Task<IResult> AttendantAsync(int chamadoId, HelpQuestion input, SimulationService simulation,
+        [FromServices] CustomerImageReader imageReader, IDataProtectionProvider protection, ILoggerFactory loggers, CancellationToken token) =>
+        RespondAsync(chamadoId, SimulationMode.Technician, input, simulation, imageReader, protection, loggers, token, forAttendant: true);
+
     private static Task<IResult> CardAnswerAsync(int cardId, HelpQuestion input, SimulationService simulation,
         [FromServices] CustomerImageReader imageReader, IDataProtectionProvider protection, ILoggerFactory loggers, CancellationToken token) =>
         RespondAsync(cardId, SimulationMode.Commercial, input, simulation, imageReader, protection, loggers, token);
 
     private static async Task<IResult> RespondAsync(int chamadoId, SimulationMode mode, HelpQuestion input, SimulationService simulation,
-        CustomerImageReader imageReader, IDataProtectionProvider protection, ILoggerFactory loggers, CancellationToken token)
+        CustomerImageReader imageReader, IDataProtectionProvider protection, ILoggerFactory loggers, CancellationToken token,
+        bool forAttendant = false)
     {
         var commercial = mode == SimulationMode.Commercial;
+        var conversation = forAttendant ? (input.Conversa ?? "").Trim() : "";
+        if (conversation.Length > 12_000)
+            return Results.BadRequest(new { erro = "A conversa do chamado enviada passou de 12.000 caracteres." });
         var images = new List<string>();
         try
         {
@@ -90,7 +100,8 @@ public static class HelpApi
             return Results.BadRequest(new { erro = "Informe uma pergunta de até 2.000 caracteres." });
 
         // Conversa de card e de chamado nunca se misturam (propósitos diferentes na proteção).
-        var protector = protection.CreateProtector(commercial ? "AtendimentoIA.HelpCardConversation.v1" : "AtendimentoIA.HelpConversation.v1",
+        var protector = protection.CreateProtector(commercial ? "AtendimentoIA.HelpCardConversation.v1"
+                : forAttendant ? "AtendimentoIA.HelpAttendantConversation.v1" : "AtendimentoIA.HelpConversation.v1",
             chamadoId.ToString(CultureInfo.InvariantCulture)).ToTimeLimitedDataProtector();
         SimulationTurn[] history = [];
         if (!string.IsNullOrEmpty(input.Continuacao))
@@ -123,7 +134,8 @@ public static class HelpApi
             }
             var request = new SimulationRequest(question, mode,
                 TicketId: commercial ? null : chamadoId, CrmId: commercial ? chamadoId : null, History: history, CustomerImages: images,
-                ImageSummary: reading.Summary, ImageSearchText: reading.SearchText);
+                ImageSummary: reading.Summary, ImageSearchText: reading.SearchText,
+                ForAttendant: forAttendant, TicketConversation: conversation);
             var answer = await simulation.AskAsync(request, token);
             var previousAnswer = ExternalText.Clean(answer.Answer, 1250) + "\n" + ExternalText.Clean(answer.FollowUp, 500);
             // A próxima pergunta ("e agora?") continua sabendo o que estava no print, sem reenviar a imagem.
@@ -146,6 +158,9 @@ public static class HelpApi
                 imagem = answer.ScreenImage,
                 avisoDaImagem = answer.ScreenNotice,
                 videos = answer.Videos?.Select(video => new { titulo = video.Title, url = video.Url }),
+                // Só no painel do atendente: texto pronto para o cliente e as notas técnicas (internas).
+                mensagemCliente = forAttendant ? answer.CustomerMessage : null,
+                notasTecnicas = forAttendant ? answer.TechnicalNotes : null,
                 continuacao = continuation
             });
         }
@@ -167,7 +182,9 @@ public static class HelpApi
         Results.BadRequest(new { erro = "Continuação inválida ou expirada. Inicie uma nova conversa para este chamado." });
 }
 
-public sealed record HelpQuestion(string? Pergunta, string? Continuacao, IReadOnlyList<string>? Imagens = null);
+public sealed record HelpQuestion(string? Pergunta, string? Continuacao, IReadOnlyList<string>? Imagens = null,
+    // Só em /assistente: conversa do chamado montada pelo HELP (cliente e atendentes, mais antiga primeiro).
+    string? Conversa = null);
 
 internal sealed class HelpApiAuthentication(
     IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder,

@@ -59,6 +59,8 @@
         public string StatusWhatsApp { get; set; }
         public string CaminhoImagem { get; set; }
         public byte[]? ImagemBytes { get; set; }
+        // Tem anexo gravado no banco (os bytes só são carregados quando precisa, ex.: IA)
+        public bool TemImagem { get; set; }
         public string NomeImagem { get; set; }
         public string Audio { get; set; }
         public string AudioMimeType { get; set; }

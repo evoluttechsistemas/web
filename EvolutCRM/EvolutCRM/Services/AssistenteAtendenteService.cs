@@ -361,16 +361,16 @@ public sealed class AssistenteAtendenteService
             res.CodMensagemAtendente = await GravarMensagemAsync(ticket, "atendente", texto, null, false, null,
                 imagens.Select(i => (i.Img.Origem, i.Img.CodTicketChamadoD, i.DataUrl)).ToList());
 
-            // A API não lê a conversa do ticket: no começo da conversa o HELP manda o assunto e
-            // o que o cliente escreveu por último, para "não funciona" virar uma pergunta completa.
-            var novaConversa = !_atendimentoIa.TemConversa(ticket.CodTicket, ticket.Usuario);
-            var enviada = novaConversa ? MontarPerguntaAtendimentoIa(texto, ticket) : texto;
+            // Quem pergunta é o ATENDENTE. A conversa do ticket vai à parte (como dado), em toda pergunta,
+            // para a IA saber o que já aconteceu sem confundir o atendente com o cliente.
+            var enviada = Cortar(texto, 2000);
+            var conversaTicket = MontarConversaParaAtendimentoIa(ticket);
 
             await onStatus(imagens.Count > 0
                 ? "Lendo o print e consultando o AtendimentoIA (docs, casos, parâmetros e código do ERP)..."
                 : "Consultando o AtendimentoIA (docs, casos, parâmetros e código do ERP)...");
             var r = await _atendimentoIa.PerguntarAsync(ticket.CodTicket, ticket.Usuario, enviada, ct,
-                imagens.Select(i => i.DataUrl).ToList());
+                imagens.Select(i => i.DataUrl).ToList(), conversaTicket);
             relogio.Stop();
             res.DuracaoMs = (int)relogio.ElapsedMilliseconds;
 
@@ -381,11 +381,15 @@ public sealed class AssistenteAtendenteService
                 return res;
             }
 
-            var final = FormatarRespostaAtendimentoIa(r);
+            var final = r.ModoAtendente ? FormatarRespostaParaAtendente(r) : FormatarRespostaAtendimentoIa(r);
+            // Tela do ERP que o AtendimentoIA montou (cadastrada ou reconstruída do Designer): aparece no painel
+            if (!string.IsNullOrWhiteSpace(r.Imagem) && r.Imagem!.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+                res.Imagens.Add(r.Imagem);
             await onTexto(final);
             res.Texto = final;
             res.Ok = true;
-            res.CodMensagemIA = await GravarMensagemAsync(ticket, "ia", final, res.Fontes, false, res, null);
+            res.CodMensagemIA = await GravarMensagemAsync(ticket, "ia", final, res.Fontes, false, res,
+                res.Imagens.Select(i => ("ia", 0, i)).ToList());
 
             LogHelper.Log($"[ASSISTENTE] Ticket #{ticket.CodTicket} | {ticket.Usuario} | AtendimentoIA | {res.DuracaoMs}ms " +
                           $"| evidencias={(r.EvidenciasSuficientes ? "ok" : "insuficientes")} | formato={r.Formato}");
@@ -473,6 +477,73 @@ public sealed class AssistenteAtendenteService
         var cabeca = pergunta + "\n\n";
         var sobra = 2000 - cabeca.Length;
         return sobra < 80 ? pergunta : cabeca + Cortar(extra.ToString(), sobra);
+    }
+
+    /// <summary>Dados do ticket + conversa (mais antiga primeiro) para o AtendimentoIA. Corta o começo se passar do limite.</summary>
+    private static string MontarConversaParaAtendimentoIa(AssistenteContextoTicket t)
+    {
+        var cab = new StringBuilder();
+        cab.Append("Ticket #").Append(t.CodTicket).Append('\n');
+        if (!string.IsNullOrWhiteSpace(t.Cliente)) cab.Append("Cliente: ").Append(t.Cliente!.Trim()).Append('\n');
+        if (!string.IsNullOrWhiteSpace(t.Assunto)) cab.Append("Assunto: ").Append(t.Assunto!.Trim()).Append('\n');
+        if (!string.IsNullOrWhiteSpace(t.Versao)) cab.Append("Versão do sistema do cliente: ").Append(t.Versao!.Trim()).Append('\n');
+        if (!string.IsNullOrWhiteSpace(t.Situacao)) cab.Append("Situação: ").Append(t.Situacao!.Trim()).Append('\n');
+        if (!string.IsNullOrWhiteSpace(t.Detalhes)) cab.Append(Cortar(t.Detalhes!.Trim(), 1500)).Append('\n');
+        cab.Append("Atendente que está perguntando: ").Append(t.Usuario).Append('\n');
+        cab.Append("\nCONVERSA DO TICKET (mais antiga primeiro):\n");
+
+        var conversa = string.IsNullOrWhiteSpace(t.Conversa) ? "(sem mensagens)" : t.Conversa.Trim();
+        var sobra = AtendimentoIaClient.MaxConversa - cab.Length;
+        if (sobra < 500) sobra = 500;
+        if (conversa.Length > sobra) conversa = "…(início da conversa omitido)…\n" + conversa[^(sobra - 40)..];
+        return cab.ToString() + conversa;
+    }
+
+    /// <summary>
+    /// Painel do atendente: a resposta é PARA ELE (fica fora das marcas). Só a mensagem pronta para o cliente,
+    /// quando a IA mandou, vai em &lt;resposta_cliente&gt; (botão "Usar na resposta").
+    /// </summary>
+    private static string FormatarRespostaParaAtendente(AtendimentoIaResposta r)
+    {
+        var sb = new StringBuilder();
+        if (!r.EvidenciasSuficientes)
+            sb.Append("⚠️ **Não achei fonte do ERP que confirme isto.** Use como orientação e confira antes de passar ao cliente.\n\n");
+        else if (r.BaseadoEmCasoAnterior)
+            sb.Append("📌 **Baseado em atendimento anterior resolvido.** Confira se vale para a versão deste cliente.\n\n");
+
+        sb.Append((r.Resposta ?? "").Trim());
+        var passos = (r.Passos ?? new()).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        if (passos.Count > 0)
+        {
+            sb.Append("\n\n");
+            for (int i = 0; i < passos.Count; i++) sb.Append(i + 1).Append(". ").Append(passos[i].Trim()).Append('\n');
+        }
+        if (!string.IsNullOrWhiteSpace(r.PerguntaDeAcompanhamento))
+            sb.Append("\n\n**Para confirmar:** ").Append(r.PerguntaDeAcompanhamento!.Trim());
+
+        var videos = (r.Videos ?? new()).Where(v => !string.IsNullOrWhiteSpace(v.Url)).Take(3).ToList();
+        if (videos.Count > 0)
+        {
+            sb.Append("\n\n**Vídeos que podem ajudar:**\n");
+            foreach (var v in videos) sb.Append("- ").Append((v.Titulo ?? "Vídeo").Trim()).Append(": ").Append(v.Url!.Trim()).Append('\n');
+        }
+
+        if (!string.IsNullOrWhiteSpace(r.MensagemCliente))
+        {
+            sb.Append("\n\n<resposta_cliente>\n");
+            sb.Append(r.MensagemCliente!.Trim());
+            sb.Append("\n</resposta_cliente>");
+        }
+
+        if (!string.IsNullOrWhiteSpace(r.NotasTecnicas))
+            sb.Append("\n\n_Notas técnicas: ").Append(Cortar(r.NotasTecnicas!.Trim().Replace("\n", " "), 800)).Append('_');
+
+        var rodape = new List<string>();
+        if (!string.IsNullOrWhiteSpace(r.AvisoDaImagem)) rodape.Add(r.AvisoDaImagem!.Trim());
+        if (!string.IsNullOrWhiteSpace(r.VersaoErp)) rodape.Add($"Versão do ERP do cliente: {r.VersaoErp}");
+        if (!string.IsNullOrWhiteSpace(r.Segmento)) rodape.Add($"Segmento: {r.Segmento}");
+        if (rodape.Count > 0) sb.Append("\n\n_").Append(string.Join(" · ", rodape)).Append('_');
+        return sb.ToString();
     }
 
     /// <summary>Monta o texto do painel. O que vai para o cliente fica em &lt;resposta_cliente&gt; (botão "Usar na resposta").</summary>
@@ -953,7 +1024,7 @@ public sealed class AssistenteAtendenteService
     private static readonly Dictionary<string, string> NomesFunil = new(StringComparer.OrdinalIgnoreCase)
     {
         ["RA"] = "Novo Lead", ["EP"] = "Contato Feito", ["FU"] = "Qualificado", ["NO"] = "Nutrição",
-        ["PF"] = "Pendente Fechamento", ["IM"] = "Implantação", ["CONCLUIDO"] = "Concluído", ["PERDIDO"] = "Perdido"
+        ["PF"] = "Pendente Fechamento", ["IM"] = "Implantação", ["CC"] = "Conversa Cliente", ["CONCLUIDO"] = "Concluído", ["PERDIDO"] = "Perdido", ["FINALIZADO"] = "Conversa finalizada"
     };
 
     /// <summary>Contexto do card do comercial (Card.razor): dados do lead, produtos e a conversa.</summary>
@@ -1040,7 +1111,7 @@ public sealed class AssistenteAtendenteService
     /// <summary>Imagem de mensagem do card que a IA consegue ler (os bytes já vêm carregados no card).</summary>
     public static bool EhImagemDoCard(AnotacaoModel x)
     {
-        if (x.ImagemBytes == null || x.ImagemBytes.Length == 0) return false;
+        if (!x.TemImagem && (x.ImagemBytes == null || x.ImagemBytes.Length == 0)) return false;
         var nome = !string.IsNullOrWhiteSpace(x.NomeImagem) ? x.NomeImagem : "imagem.jpg";
         return ImagemIA.PareceImagem(nome);
     }
@@ -1231,8 +1302,8 @@ SELECT TOP 60 CodTicketAssistenteIA, Papel, Usuario, Mensagem, Fontes, Pesquisou
             }
             lista.Reverse();
 
-            // Miniaturas das imagens das perguntas
-            var codigos = lista.Where(m => !m.EhIA).Select(m => m.Codigo).ToList();
+            // Miniaturas das imagens das perguntas e telas que a IA devolveu (essas em tamanho de leitura)
+            var codigos = lista.Select(m => m.Codigo).Where(c => c > 0).ToList();
             if (codigos.Count > 0)
             {
                 await using var cmdA = new SqlCommand($@"
@@ -1245,8 +1316,9 @@ SELECT CodTicketAssistenteIA, Imagem FROM dbo.TicketAssistenteIAAnexo
                 {
                     var codMsg = rd.GetInt64(0);
                     var bytes = (byte[])rd[1];
-                    var mini = await ImagemIA.ParaDataUrlAsync(bytes, 360, ct);
-                    if (mini != null && porMsg.TryGetValue(codMsg, out var msg)) msg.Miniaturas.Add(mini);
+                    if (!porMsg.TryGetValue(codMsg, out var msg)) continue;
+                    var mini = await ImagemIA.ParaDataUrlAsync(bytes, msg.EhIA ? 1600 : 360, ct);
+                    if (mini != null) msg.Miniaturas.Add(mini);
                 }
             }
         }
@@ -1358,11 +1430,14 @@ VALUES (@c, @o, @d, @i);", conn);
             await using var conn = new SqlConnection(ConnStr);
             await conn.OpenAsync(ct);
             await using var cmd = new SqlCommand(@"
-SELECT Imagem FROM TicketChamadoD
+SELECT Imagem, ArquivoImagem FROM TicketChamadoD
  WHERE Codigo = @c AND CodTicketChamadoC = @t AND Imagem IS NOT NULL", conn);
             cmd.Parameters.AddWithValue("@c", codD);
             cmd.Parameters.AddWithValue("@t", codTicket);
-            if (await cmd.ExecuteScalarAsync(ct) is not byte[] bytes || bytes.Length == 0) return null;
+            byte[]? bytes = null;
+            await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                if (await rd.ReadAsync(ct)) bytes = await MidiaArquivo.ResolverAsync(rd[0], rd[1] as string, ct);
+            if (bytes == null || bytes.Length == 0) return null;
             return await ImagemIA.ParaDataUrlAsync(bytes, max, ct);
         }
         catch (Exception ex)

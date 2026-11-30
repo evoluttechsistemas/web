@@ -15,6 +15,10 @@
         <h1>HELP</h1>
         <span>@Auth.Empresa</span>
     </div>
+    <a class="mb-icone-botao mb-topo-chat" href="chat" aria-label="Chat da equipe">
+        <Icone Nome="chat" />
+        @if (Menu.ChatNaoLidas > 0) { <span class="mb-topo-badge">@(Menu.ChatNaoLidas > 99 ? "99+" : Menu.ChatNaoLidas.ToString())</span> }
+    </a>
 </header>
 
 <EquipeTopo />
@@ -248,6 +252,8 @@
             conversas = lista;
             Api.UltimasConversas = conversas;
             erro = "";
+            // Chat da equipe: só a contagem (falha aqui não atrapalha a lista de tickets)
+            try { Menu.DefinirChatNaoLidas(await Api.ChatNaoLidasAsync()); } catch { }
             await AtualizarBadgeAsync();
         }
         catch (ApiException ex) { erro = ex.Message; }
@@ -347,7 +353,8 @@
 
     private async Task AtualizarBadgeAsync()
     {
-        var pendentes = conversas.Count(t => t.NaoLidas > 0 && (EhMeu(t) || Formato.UsuarioAutomatico(t.Responsavel)));
+        var pendentes = conversas.Count(t => t.NaoLidas > 0 && (EhMeu(t) || Formato.UsuarioAutomatico(t.Responsavel)))
+                        + (Menu.ChatNaoLidas > 0 ? 1 : 0);
         try { await JS.InvokeVoidAsync("helpMobile.badge", pendentes); } catch { }
     }
 

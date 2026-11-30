@@ -1,4 +1,4 @@
-using EvolutCRM.Models;
+﻿using EvolutCRM.Models;
 using Microsoft.Data.SqlClient;
 using System.Security.Cryptography;
 using EvolutCRM.Helpers;
@@ -288,7 +288,7 @@ public sealed class IndicacaoService
             SELECT TOP 1 Codigo FROM CRMC
             WHERE CodEmp = @E
               AND ({LIMPA_WA} IN ({inTel}) OR {LIMPA_CEL} IN ({inTel}))
-              AND UPPER(ISNULL(Status,'')) NOT IN ('FECHADO','CONCLUIDO','PERDIDO')
+              AND UPPER(ISNULL(Status,'')) NOT IN ('FECHADO','CONCLUIDO','PERDIDO','FINALIZADO')
             ORDER BY Codigo DESC", conn))
         {
             cmd.Parameters.AddWithValue("@E", codEmp);

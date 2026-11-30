@@ -30,6 +30,9 @@ namespace EvolutCRM.Mobile
 
         /// <summary>TICKETS_ALTERAR_STATUS (finalizar ticket), igual à tela Ticket do HELP.</summary>
         public bool PodeAlterarStatus { get; set; }
+
+        /// <summary>Tela "Acesso remoto" (buscar qualquer cliente): ADMIN_ACESSAR + ADMIN_ACESSO_REMOTO, igual ao HELP.</summary>
+        public bool PodeAcessoRemoto { get; set; }
     }
 
     /// <summary>Um item da lista de conversas (estilo WhatsApp).</summary>

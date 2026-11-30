@@ -1,0 +1,1334 @@
+﻿@inject EvolutCRM.Services.CardService CardSvc
+@inject EvolutCRM.Services.HealthMonitorService HealthMonitor
+@inject UserState UserState
+@inject IJSRuntime JS
+@using EvolutCRM.Models
+@using EvolutCRM.Helpers
+@using EvolutCRM.Services
+@using Microsoft.AspNetCore.Components.Forms
+@using SixLabors.ImageSharp
+@using SixLabors.ImageSharp.Processing
+@using SixLabors.ImageSharp.Formats.Jpeg
+
+@* Conversa rápida do comercial (botão WhatsApp do funil) — mesmo jeito do "WhatsApp" rápido dos tickets:
+   digita o número (ou o nome), escreve a primeira mensagem e já abre a conversa.
+   Se o número já tem card ativo, a mensagem vai para ele; se não tem, cria o lead na hora. *@
+
+<style>
+    .modal-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0,0,0,.45);
+        z-index: 1050;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .modal-rapido {
+        background: var(--surface, #fff);
+        border-radius: 12px;
+        width: 560px;
+        max-width: 95vw;
+        max-height: 92vh;
+        overflow-y: auto;
+        box-shadow: 0 8px 32px rgba(0,0,0,.2);
+        display: flex;
+        flex-direction: column;
+    }
+
+    .modal-rapido-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 20px;
+        background: var(--primary, #1a56db);
+        color: #fff;
+        font-weight: 600;
+        font-size: 15px;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+    }
+
+    .btn-fechar {
+        background: none;
+        border: none;
+        color: #fff;
+        font-size: 18px;
+        cursor: pointer;
+        line-height: 1;
+        opacity: .8;
+    }
+
+        .btn-fechar:hover {
+            opacity: 1;
+        }
+
+    .modal-rapido-body {
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .campo-grupo {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        position: relative;
+    }
+
+        .campo-grupo label {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary, #555);
+        }
+
+    .input-campo {
+        border: 1px solid var(--border, #d1d5db);
+        border-radius: 8px;
+        padding: 9px 12px;
+        font-size: 14px;
+        outline: none;
+        transition: border-color .15s;
+        width: 100%;
+        box-sizing: border-box;
+        background: var(--surface, #fff);
+        color: var(--text, #111);
+    }
+
+        .input-campo:focus {
+            border-color: var(--primary, #1a56db);
+        }
+
+    .input-selecionado {
+        border-color: #22c55e !important;
+        background: #f0fdf4;
+    }
+
+    .textarea-mensagem {
+        resize: vertical;
+        min-height: 100px;
+        font-family: inherit;
+    }
+
+    .dropdown-sugestoes {
+        position: absolute;
+        top: calc(100% + 2px);
+        left: 0;
+        right: 0;
+        background: var(--surface, #fff);
+        border: 1px solid var(--border, #d1d5db);
+        border-radius: 8px;
+        box-shadow: 0 4px 16px rgba(0,0,0,.12);
+        z-index: 200;
+        max-height: 200px;
+        overflow-y: auto;
+    }
+
+    .sugestao-item {
+        padding: 9px 14px;
+        font-size: 14px;
+        cursor: pointer;
+        color: var(--text, #111);
+        transition: background .1s;
+    }
+
+        .sugestao-item:hover {
+            background: var(--hover, #f3f4f6);
+        }
+
+    .sugestao-novo {
+        color: var(--primary, #1a56db);
+        font-style: italic;
+    }
+
+    .hint-novo {
+        font-size: 12px;
+        color: #f59e0b;
+        margin-top: 2px;
+    }
+
+    .erro-msg {
+        font-size: 13px;
+        color: #ef4444;
+        background: #fef2f2;
+        border-radius: 6px;
+        padding: 8px 12px;
+    }
+
+    .modal-rapido-footer {
+        display: flex;
+        gap: 10px;
+        justify-content: flex-end;
+        padding: 14px 20px;
+        border-top: 1px solid var(--border, #e5e7eb);
+        position: sticky;
+        bottom: 0;
+        background: #fff;
+        z-index: 2;
+    }
+
+    .btn-cancelar {
+        background: none;
+        border: 1px solid var(--border, #d1d5db);
+        border-radius: 8px;
+        padding: 8px 18px;
+        font-size: 14px;
+        cursor: pointer;
+        color: var(--text, #333);
+    }
+
+        .btn-cancelar:hover {
+            background: var(--hover, #f3f4f6);
+        }
+
+    .btn-criar {
+        background: var(--primary, #1a56db);
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 8px 22px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity .15s;
+    }
+
+        .btn-criar:hover {
+            opacity: .9;
+        }
+
+        .btn-criar:disabled, .btn-cancelar:disabled {
+            opacity: .5;
+            cursor: not-allowed;
+        }
+
+    /* Contatos */
+    .contatos-lista {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        border: 1px solid var(--border, #d1d5db);
+        border-radius: 8px;
+        overflow: hidden;
+    }
+
+    .contato-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 7px 12px;
+        font-size: 13px;
+        border-bottom: 1px solid var(--border, #f3f4f6);
+    }
+
+        .contato-item:last-child {
+            border-bottom: none;
+        }
+
+    .contato-nome {
+        font-weight: 600;
+        color: var(--text, #111);
+    }
+
+    .contato-fone {
+        font-size: 12px;
+        color: var(--text-secondary, #555);
+        font-family: monospace;
+    }
+
+    /* Caixa de anexos / mídia */
+    .anexo-box {
+        border: 1px solid var(--border, #d1d5db);
+        border-radius: 8px;
+        padding: 12px;
+        background: #f8fbff;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .ferramentas-midia {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    .tool-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1e40af;
+        font-size: 14px;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        transition: .13s ease;
+    }
+
+        .tool-btn:hover {
+            background: #dbeafe;
+            transform: translateY(-1px);
+        }
+
+        .tool-btn.gravando {
+            background: #fee2e2 !important;
+            border-color: #fecaca !important;
+            color: #991b1b !important;
+            animation: pulseRecModal 1s infinite;
+        }
+
+    @@keyframes pulseRecModal {
+        0% {
+            box-shadow: 0 0 0 rgba(220,38,38,0);
+        }
+
+        50% {
+            box-shadow: 0 0 0 5px rgba(220,38,38,.20);
+        }
+
+        100% {
+            box-shadow: 0 0 0 rgba(220,38,38,0);
+        }
+    }
+
+    .label-ferramenta {
+        font-size: 11px;
+        color: #64748b;
+        font-weight: 700;
+    }
+
+    .audio-mini-container {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(255,255,255,.72);
+        border: 1px solid rgba(203,213,225,.7);
+        border-radius: 999px;
+        padding: 5px 7px;
+        width: fit-content;
+        max-width: 100%;
+    }
+
+    .audio-mini-player {
+        height: 28px;
+        width: 200px;
+        min-width: 140px;
+        max-width: 100%;
+    }
+
+    .btn-remover-midia {
+        border: none;
+        background: #fee2e2;
+        color: #991b1b;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+        padding: 4px 10px;
+        cursor: pointer;
+    }
+
+    .preview-img {
+        max-width: 100%;
+        max-height: 120px;
+        border-radius: 8px;
+        border: 1px solid #90caf9;
+        margin-top: 4px;
+    }
+
+    .info-arquivo {
+        font-size: 11px;
+        color: #0d47a1;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    .contato-selecionado {
+        background: #f0fdf4 !important;
+        border-left: 3px solid #22c55e;
+    }
+
+    .contato-item:hover {
+        background: var(--hover, #f3f4f6);
+    }
+</style>
+
+@if (Visivel)
+{
+    <div class="modal-overlay">
+        <div class="modal-rapido">
+
+            <div class="modal-rapido-header">
+                <span>⚡ Nova Conversa Rápida</span>
+                <button class="btn-fechar" @onclick="Fechar">✕</button>
+            </div>
+
+            <div class="modal-rapido-body">
+
+                <!-- Campo Contato -->
+                <div class="campo-grupo">
+                    <label>Contato</label>
+                    <input value="@_termo"
+                           @oninput="OnTermoChange"
+                           placeholder="Telefone, nome do lead ou do cliente..."
+                           class="input-campo @(_cardSelecionado != null || _forcarNovo ? "input-selecionado" : "")"
+                           autocomplete="off" />
+
+                    @if (MostrarLista)
+                    {
+                        <div class="dropdown-sugestoes">
+                            @* Sempre dá para abrir uma conversa nova, mesmo com card ativo ou perdido *@
+                            <div class="sugestao-item sugestao-novo" @onclick="NovaConversa">
+                                @if (TermoEhTelefone)
+                                {
+                                    <text>➕ Iniciar nova conversa com <strong>@TelefoneFormatado(TelefoneBR.Normalizar(_telefoneDigitado))</strong></text>
+                                }
+                                else
+                                {
+                                    <text>➕ Novo contato "<strong>@_termo.Trim()</strong>"</text>
+                                }
+                            </div>
+
+                            @foreach (var c in _sugestoes)
+                            {
+                                <div class="sugestao-item" @key="c.Codigo" @onclick="() => SelecionarCard(c)">
+                                    <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
+                                        <strong style="font-weight:600;">@NomeCard(c)</strong>
+                                        @if (c.Ativa)
+                                        {
+                                            <span style="font-size:10.5px; font-weight:700; color:#166534; background:#dcfce7; border-radius:999px; padding:1px 8px; white-space:nowrap;">conversa ativa</span>
+                                        }
+                                        else
+                                        {
+                                            <span style="font-size:10.5px; font-weight:700; color:#64748b; background:#f1f5f9; border-radius:999px; padding:1px 8px; white-space:nowrap;">@TextoStatus(c)</span>
+                                        }
+                                    </div>
+                                    <div style="font-size:11.5px; color:#64748b; margin-top:2px;">
+                                        @(string.IsNullOrWhiteSpace(c.Telefone) ? "sem WhatsApp" : TelefoneFormatado(c.Telefone))
+                                        · @TextoFunil(c.Funil)
+                                        @if (!string.IsNullOrWhiteSpace(c.Responsavel))
+                                        {
+                                            <text> · @c.Responsavel</text>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (_cardSelecionado != null)
+                    {
+                        @if (_cardSelecionado.Ativa)
+                        {
+                            <div class="hint-novo" style="color:#166534; background:#f0fdf4; border-color:#bbf7d0;">
+                                💬 Conversa existente — card <strong>#@_cardSelecionado.Codigo</strong>
+                                (@TextoFunil(_cardSelecionado.Funil)@(string.IsNullOrWhiteSpace(_cardSelecionado.Responsavel) ? "" : " · " + _cardSelecionado.Responsavel)).
+                                A mensagem vai para esse card.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="hint-novo">
+                                Esse card está <strong>@TextoStatus(_cardSelecionado).ToLowerInvariant()</strong>.
+                                Será aberto um <strong>novo card</strong> para @TelefoneFormatado(_cardSelecionado.Telefone), igual quando o cliente volta a escrever.
+                            </div>
+                        }
+                        <span style="font-size:11px; color:#64748b; cursor:pointer; margin-top:2px;" @onclick="LimparSelecao">
+                            ✕ Trocar contato
+                        </span>
+                    }
+                    else if (_forcarNovo)
+                    {
+                        <div class="hint-novo" style="color:#166534; background:#f0fdf4; border-color:#bbf7d0;">
+                            ➕ <strong>Nova conversa</strong>
+                            @if (TermoEhTelefone)
+                            {
+                                <text> com <strong>@TelefoneFormatado(TelefoneBR.Normalizar(_telefoneDigitado))</strong></text>
+                            }
+                            — um card novo será criado ao iniciar.
+                        </div>
+                        @if (CardAtivoDoNovo != null)
+                        {
+                            <div class="hint-novo">
+                                O card <strong>#@CardAtivoDoNovo.Codigo</strong> (@NomeCard(CardAtivoDoNovo)) continua aberto.
+                                As próximas respostas do cliente vão cair no card novo.
+                            </div>
+                        }
+                        <span style="font-size:11px; color:#64748b; cursor:pointer; margin-top:2px;" @onclick="LimparSelecao">
+                            ✕ Trocar contato
+                        </span>
+                    }
+                    else if (TermoEhTelefone)
+                    {
+                        @if (_cardAtivoDoNumero != null)
+                        {
+                            <div class="hint-novo" style="color:#166534; background:#f0fdf4; border-color:#bbf7d0;">
+                                💬 Esse número já tem conversa ativa: <strong>@NomeCard(_cardAtivoDoNumero)</strong> (card #@_cardAtivoDoNumero.Codigo).
+                                Se não escolher na lista, a mensagem vai para esse card — para abrir outra, use <strong>Iniciar nova conversa</strong>.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="hint-novo" style="color:#166534; background:#f0fdf4; border-color:#bbf7d0;">
+                                📱 Será aberta uma conversa no <strong>WhatsApp</strong> com <strong>@TelefoneFormatado(TelefoneBR.Normalizar(_telefoneDigitado))</strong>
+                                — o card será criado ao iniciar.
+                            </div>
+                        }
+                    }
+                    else if (!string.IsNullOrWhiteSpace(_termo) && _termo.Trim().Length >= 2 && !_buscando && !_sugestoes.Any())
+                    {
+                        <div class="hint-novo">
+                            Nenhum card encontrado — informe o WhatsApp abaixo para criar o contato "<strong>@_termo.Trim()</strong>".
+                        </div>
+                    }
+                </div>
+
+                <!-- WhatsApp do contato novo (quando digitou um nome) -->
+                @if (PrecisaTelefone)
+                {
+                    <div class="campo-grupo">
+                        <label>WhatsApp do contato</label>
+                        <input value="@_telefoneExtra"
+                               @oninput="OnTelefoneExtraChange"
+                               placeholder="(73) 99999-9999"
+                               class="input-campo"
+                               inputmode="tel" />
+                        @if (_cardAtivoDoNumero != null && !_forcarNovo)
+                        {
+                            <div class="hint-novo" style="color:#166534; background:#f0fdf4; border-color:#bbf7d0;">
+                                💬 Esse número já tem conversa ativa: <strong>@NomeCard(_cardAtivoDoNumero)</strong> (card #@_cardAtivoDoNumero.Codigo).
+                                A mensagem vai para esse card.
+                            </div>
+                        }
+                    </div>
+                }
+
+                <!-- Nome do contato novo (quando digitou só o número) -->
+                @if (PrecisaNome)
+                {
+                    <div class="campo-grupo">
+                        <label>Nome do contato <span style="font-weight:400; color:#94a3b8;">(opcional)</span></label>
+                        <input @bind="_nomeNovo"
+                               placeholder="Ex.: Gabriel — se ficar vazio, usa o número"
+                               class="input-campo"
+                               maxlength="150" />
+                    </div>
+                }
+
+                <!-- Funil do card novo -->
+                @if (MostrarFunil)
+                {
+                    <div class="campo-grupo">
+                        <label>Funil</label>
+                        <select class="input-campo" value="@_funil" @onchange="OnFunilChange">
+                            @foreach (var (codigo, nome) in FunisConversa)
+                            {
+                                <option value="@codigo">@nome</option>
+                            }
+                        </select>
+                        @if (_funil == "CC")
+                        {
+                            <span style="font-size:11px; color:#64748b;">Conversa com cliente (cobrança, boleto, ligação...) — não conta como lead no Dashboard.</span>
+                        }
+                    </div>
+                }
+
+                <!-- Campo Mensagem -->
+                <div class="campo-grupo">
+                    <label>Primeira mensagem @(VaiParaCardExistente ? "(opcional — vazio só abre a conversa)" : "")</label>
+                    <textarea id="modalCrmRapidoMensagem"
+                              @bind="_mensagem"
+                              placeholder="Escreva a mensagem que vai para o WhatsApp do contato..."
+                              class="input-campo textarea-mensagem"
+                              rows="4" />
+                </div>
+
+                <!-- Anexos / Mídia -->
+                <div class="campo-grupo">
+                    <label>Anexos e mídia</label>
+                    <div class="anexo-box">
+
+                        <div class="ferramentas-midia">
+                            <label for="inputAnexoModalCrm" class="tool-btn" title="Anexar arquivo" style="cursor:pointer;">
+                                📎
+                            </label>
+                            <InputFile id="inputAnexoModalCrm"
+                                       OnChange="OnArquivoSelecionado"
+                                       accept=".pdf,.txt,.csv,.xml,.json,.jpg,.jpeg,.png,.gif,.webp,.bmp,.doc,.docx,.xls,.xlsx,.zip,.rar,.apk,.pfx,.p12"
+                                       style="display:none;" />
+
+                            @if (!_gravandoAudio)
+                            {
+                                <button type="button" class="tool-btn" title="Gravar áudio" @onclick="AlternarGravacaoAudio">🎤</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="tool-btn gravando" title="Parar áudio" @onclick="AlternarGravacaoAudio">⏹</button>
+                            }
+
+                            @if (!_gravandoTela)
+                            {
+                                <button type="button" class="tool-btn" title="Gravar tela" @onclick="IniciarGravacaoTela">🎥</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="tool-btn gravando" title="Parar gravação" @onclick="PararGravacaoTela">⏹</button>
+                            }
+
+                            <span class="label-ferramenta">
+                                @if (_gravandoAudio)
+                                {
+                                    <text>Gravando áudio...</text>
+                                }
+                                else if (_gravandoTela)
+                                {
+                                    <text>Gravando tela...</text>
+                                }
+                                else
+                                {
+                                    <text>Áudio / Tela / Arquivo</text>
+                                }
+                            </span>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_previewAudio))
+                        {
+                            <div class="audio-mini-container">
+                                <span>🎧</span>
+                                <audio controls class="audio-mini-player" src="@_previewAudio"></audio>
+                                <button type="button" class="btn-remover-midia" @onclick="RemoverAudio">Remover</button>
+                            </div>
+                        }
+
+                        @if (_videoGravado != null)
+                        {
+                            <div class="info-arquivo">
+                                🎥 @_videoGravadoNome
+                                <button type="button" class="btn-remover-midia" @onclick="RemoverVideo">✕</button>
+                            </div>
+                        }
+
+                        @if (_arquivoBytes != null)
+                        {
+                            <div class="info-arquivo">
+                                📎 @_arquivoNome
+                                <button type="button" class="btn-remover-midia" @onclick="RemoverArquivo">✕</button>
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(_previewArquivo))
+                            {
+                                <img src="@_previewArquivo" class="preview-img" />
+                            }
+                        }
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_erro))
+                {
+                    <div class="erro-msg">@_erro</div>
+                }
+            </div>
+
+            <div class="modal-rapido-footer">
+                <button class="btn-cancelar" @onclick="Fechar" disabled="@_salvando">Cancelar</button>
+                <button class="btn-criar" @onclick="Iniciar" disabled="@_salvando">
+                    @if (_salvando)
+                    {
+                        <span>Abrindo...</span>
+                    }
+                    else if (VaiParaCardExistente && !TemConteudo)
+                    {
+                        <span>💬 Abrir conversa</span>
+                    }
+                    else
+                    {
+                        <span>⚡ Iniciar conversa</span>
+                    }
+                </button>
+            </div>
+
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visivel { get; set; }
+    [Parameter] public EventCallback AoFechar { get; set; }
+    /// <summary>Card onde a conversa ficou (existente ou recém-criado).</summary>
+    [Parameter] public EventCallback<int> AoAbrir { get; set; }
+
+    // ── Contato ──────────────────────────────────────────────────────────
+    private string _termo = "";
+    private string _telefoneDigitado = "";          // número digitado no campo Contato (só dígitos)
+    private bool TermoEhTelefone => _telefoneDigitado.Length >= 10;
+    private string _telefoneExtra = "";             // WhatsApp informado quando o contato é um nome
+    private string _nomeNovo = "";
+    private bool _buscando;
+    private List<ConversaRapidaCard> _sugestoes = new();
+    private ConversaRapidaCard? _cardSelecionado;
+    private ConversaRapidaCard? _cardAtivoDoNumero; // card ativo achado pelo número digitado
+    private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _ctsTelefone;
+    private bool _forcarNovo;                       // "Iniciar nova conversa" mesmo com card ativo ou perdido
+    private string _funil = "RA";                   // funil do card novo
+    private bool _funilManual;                      // usuário escolheu o funil: não sobrescreve com a sugestão
+
+    private static readonly (string Codigo, string Nome)[] FunisConversa =
+    {
+        ("CC", "Conversa Cliente"),
+        ("RA", "Novo Lead"),
+        ("EP", "Contato Feito"),
+        ("FU", "Qualificado"),
+        ("NO", "Nutrição"),
+        ("PF", "Pendente Fechamento"),
+        ("IM", "Implantação")
+    };
+
+    // ── Mensagem / mídia ─────────────────────────────────────────────────
+    private string _mensagem = "";
+    private string _erro = "";
+    private bool _salvando;
+
+    private byte[]? _arquivoBytes;
+    private string _arquivoNome = "";
+    private string? _previewArquivo;
+
+    private bool _gravandoAudio;
+    private byte[]? _audioGravado;
+    private string _audioMimeType = "";
+    private string _previewAudio = "";
+
+    private bool _gravandoTela;
+    private byte[]? _videoGravado;
+    private string _videoGravadoNome = "";
+
+    private DotNetObjectReference<ModalConversaRapidaCard>? _pasteRef;
+    private bool _pasteJsInicializado;
+
+    private const long MaxAnexoBytes = 15 * 1024 * 1024; // mesmo limite do card
+
+    // ── Estado derivado ──────────────────────────────────────────────────
+    private bool TemConteudo =>
+        !string.IsNullOrWhiteSpace(_mensagem)
+        || _arquivoBytes != null
+        || (_audioGravado != null && _audioGravado.Length > 0)
+        || _videoGravado != null;
+
+    /// <summary>A mensagem vai para um card que já existe (escolhido na lista ou achado pelo número)?</summary>
+    private bool VaiParaCardExistente =>
+        !_forcarNovo
+        && ((_cardSelecionado?.Ativa ?? false) || (_cardSelecionado == null && _cardAtivoDoNumero != null));
+
+    /// <summary>Vai criar card com o número digitado: pode dar nome ao contato.</summary>
+    private bool PrecisaNome =>
+        _cardSelecionado == null && TermoEhTelefone && (_forcarNovo || _cardAtivoDoNumero == null);
+
+    /// <summary>Digitou um nome (sem card na lista, ou pediu contato novo): precisa do WhatsApp.</summary>
+    private bool PrecisaTelefone =>
+        _cardSelecionado == null && !TermoEhTelefone && !_buscando
+        && _termo.Trim().Length >= 2 && (_forcarNovo || !_sugestoes.Any());
+
+    /// <summary>Lista de escolha: "Iniciar nova conversa" + cards que batem com o que digitou.</summary>
+    private bool MostrarLista =>
+        _cardSelecionado == null && !_forcarNovo && _termo.Trim().Length >= 2
+        && (_sugestoes.Any() || TermoEhTelefone);
+
+    /// <summary>Vai criar um card: escolhe o funil (Conversa Cliente, Novo Lead, Contato Feito...).</summary>
+    private bool MostrarFunil =>
+        !VaiParaCardExistente && (_cardSelecionado != null || TermoEhTelefone || PrecisaTelefone);
+
+    /// <summary>Pediu conversa nova, mas o número tem card ativo (fica aberto, só avisa).</summary>
+    private ConversaRapidaCard? CardAtivoDoNovo => _forcarNovo ? _cardAtivoDoNumero : null;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Visivel && !_pasteJsInicializado)
+        {
+            _pasteJsInicializado = true;
+            _pasteRef ??= DotNetObjectReference.Create(this);
+            try { await JS.InvokeVoidAsync("enablePasteImage", "modalCrmRapidoMensagem", _pasteRef); } catch { }
+        }
+        else if (!Visivel && _pasteJsInicializado)
+        {
+            _pasteJsInicializado = false;
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Contato — busca enquanto digita
+    // ─────────────────────────────────────────────────────────────────────
+
+    private async Task OnTermoChange(ChangeEventArgs e)
+    {
+        _termo = e.Value?.ToString() ?? "";
+        _telefoneDigitado = ExtrairTelefone(_termo);
+        _cardSelecionado = null;
+        _cardAtivoDoNumero = null;
+        _forcarNovo = false;
+        _erro = "";
+
+        _cts?.Cancel();
+        var cts = _cts = new CancellationTokenSource();
+
+        if (_termo.Trim().Length < 2)
+        {
+            _sugestoes = new();
+            _buscando = false;
+            return;
+        }
+
+        _buscando = true;
+        try
+        {
+            await Task.Delay(250, cts.Token);
+            var lista = await CardSvc.BuscarConversasRapidasAsync(_termo, UserState.CurrentCompanyId);
+            if (cts.IsCancellationRequested) return;
+
+            _sugestoes = lista;
+            if (TermoEhTelefone)
+            {
+                _cardAtivoDoNumero = await CardSvc.BuscarConversaAtivaPorTelefoneAsync(_telefoneDigitado, UserState.CurrentCompanyId);
+                await SugerirFunilAsync(_telefoneDigitado);
+            }
+        }
+        catch (TaskCanceledException) { return; }
+        catch (Exception ex) { _erro = "Erro ao buscar: " + ex.Message; }
+
+        if (!cts.IsCancellationRequested)
+        {
+            _buscando = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnTelefoneExtraChange(ChangeEventArgs e)
+    {
+        _telefoneExtra = e.Value?.ToString() ?? "";
+        _cardAtivoDoNumero = null;
+
+        _ctsTelefone?.Cancel();
+        var cts = _ctsTelefone = new CancellationTokenSource();
+
+        var digitos = SoDigitos(_telefoneExtra);
+        if (digitos.Length < 10) return;
+
+        try
+        {
+            await Task.Delay(300, cts.Token);
+            var ativo = await CardSvc.BuscarConversaAtivaPorTelefoneAsync(digitos, UserState.CurrentCompanyId);
+            if (cts.IsCancellationRequested) return;
+            _cardAtivoDoNumero = ativo;
+            await SugerirFunilAsync(digitos);
+            StateHasChanged();
+        }
+        catch (TaskCanceledException) { }
+        catch { }
+    }
+
+    private async Task SelecionarCard(ConversaRapidaCard c)
+    {
+        _cardSelecionado = c;
+        _termo = NomeCard(c);
+        _sugestoes = new();
+        _cardAtivoDoNumero = null;
+        _forcarNovo = false;
+        _erro = "";
+
+        // Card perdido/finalizado: vai abrir um novo, já sugere o funil
+        if (!c.Ativa && !string.IsNullOrWhiteSpace(c.Telefone))
+            await SugerirFunilAsync(c.Telefone);
+    }
+
+    /// <summary>"Iniciar nova conversa": cria card novo mesmo que o número já tenha conversa ativa ou perdida.</summary>
+    private void NovaConversa()
+    {
+        _forcarNovo = true;
+        _erro = "";
+    }
+
+    private void OnFunilChange(ChangeEventArgs e)
+    {
+        _funil = e.Value?.ToString() ?? "RA";
+        _funilManual = true;
+    }
+
+    /// <summary>Sugere o funil pelo número: cliente cadastrado → Conversa Cliente; senão, a regra do WhatsApp.</summary>
+    private async Task SugerirFunilAsync(string telefone)
+    {
+        if (_funilManual) return;
+        try
+        {
+            var sugerido = await CardSvc.SugerirFunilConversaRapidaAsync(telefone, UserState.CurrentCompanyId);
+            if (!_funilManual && FunisConversa.Any(f => f.Codigo == sugerido))
+                _funil = sugerido;
+        }
+        catch { }
+    }
+
+    private void LimparSelecao()
+    {
+        _forcarNovo = false;
+        _cardSelecionado = null;
+        _termo = "";
+        _telefoneDigitado = "";
+        _sugestoes = new();
+        _cardAtivoDoNumero = null;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Iniciar conversa
+    // ─────────────────────────────────────────────────────────────────────
+
+    private async Task Iniciar()
+    {
+        _erro = "";
+
+        if (string.IsNullOrWhiteSpace(_termo) && _cardSelecionado == null)
+        {
+            _erro = "Informe o telefone ou o nome do contato.";
+            return;
+        }
+
+        _salvando = true;
+        try
+        {
+            var empresa = UserState.CurrentCompanyId;
+            var usuario = (UserState.CurrentUser ?? "").Trim();
+
+            // 1) Para qual card vai a conversa?
+            ConversaRapidaCard? destino = null;
+            string telefone;
+            string nome;
+
+            if (_cardSelecionado != null)
+            {
+                telefone = _cardSelecionado.Telefone;
+                nome = _cardSelecionado.Descricao;
+                if (_cardSelecionado.Ativa) destino = _cardSelecionado;
+            }
+            else
+            {
+                telefone = TermoEhTelefone ? _telefoneDigitado : SoDigitos(_telefoneExtra);
+                nome = TermoEhTelefone ? (_nomeNovo ?? "").Trim() : _termo.Trim();
+            }
+
+            if (destino == null)
+            {
+                if (SoDigitos(telefone).Length < 10)
+                {
+                    _erro = "Informe o WhatsApp do contato com DDD.";
+                    return;
+                }
+
+                // Confere de novo na hora de gravar: alguém pode ter aberto o card neste meio tempo.
+                // Se pediu "Iniciar nova conversa", cria o card novo de qualquer jeito.
+                if (!_forcarNovo)
+                    destino = await CardSvc.BuscarConversaAtivaPorTelefoneAsync(telefone, empresa);
+            }
+
+            if (destino == null && !TemConteudo)
+            {
+                _erro = "Escreva a primeira mensagem (ou anexe um arquivo) para iniciar a conversa.";
+                return;
+            }
+
+            int codCard;
+            string funil;
+            var cardNovo = destino == null;
+
+            if (destino != null)
+            {
+                codCard = destino.Codigo;
+                funil = destino.Funil;
+            }
+            else
+            {
+                // 2) Número sem conversa ativa: cria o lead (mesmos dados do "Novo Lead" do card)
+                var telefoneCanonico = TelefoneBR.Normalizar(telefone);
+                funil = FunisConversa.Any(f => f.Codigo == _funil)
+                    ? _funil
+                    : await CardSvc.DefinirFunilConversaRapidaAsync(telefoneCanonico, empresa);
+
+                if (string.IsNullOrWhiteSpace(nome))
+                    nome = TelefoneFormatado(telefoneCanonico);
+                if (nome.Length > 150)
+                    nome = nome[..150];
+
+                codCard = await CardSvc.SaveCardAsync(new CardModels
+                {
+                    Descricao = nome,
+                    TelefoneWhatsApp = telefoneCanonico,
+                    Celular = telefoneCanonico,
+                    WhatsApp = true,
+                    Usuario = usuario,
+                    Status = "ABERTO",
+                    Funil = funil,
+                    CodEmp = empresa,
+                    Anotacoes = new List<AnotacaoModel>()
+                });
+            }
+
+            // 3) Mensagem e mídia (mesmo fluxo do envio dentro do card)
+            var novas = MontarAnotacoes(funil);
+            if (novas.Count > 0)
+            {
+                // Instância 0: o envio usa a do próprio card (ou a Comercial padrão), igual ao card
+                await CardSvc.SalvarAnotacoesAsync(codCard, novas, usuario, empresa, 0);
+            }
+
+            HealthMonitor.Log(LogCategory.CRM, LogSeverity.Info,
+                cardNovo
+                    ? $"Conversa rápida: card #{codCard} criado por {usuario}"
+                    : $"Conversa rápida: mensagem no card #{codCard} por {usuario}",
+                $"mensagens={novas.Count}");
+
+            Limpar();
+            await AoAbrir.InvokeAsync(codCard);
+        }
+        catch (Exception ex)
+        {
+            _erro = "Erro ao iniciar conversa: " + ex.Message;
+            HealthMonitor.LogException(LogCategory.CRM, ex, $"Conversa rápida usuário {UserState.CurrentUser}");
+        }
+        finally
+        {
+            _salvando = false;
+        }
+    }
+
+    private List<AnotacaoModel> MontarAnotacoes(string funil)
+    {
+        var novas = new List<AnotacaoModel>();
+        var texto = (_mensagem ?? "").Trim();
+
+        // Texto + arquivo na mesma mensagem
+        if (!string.IsNullOrWhiteSpace(texto) || _arquivoBytes != null)
+        {
+            var principal = NovaAnotacao(texto, funil);
+            if (_arquivoBytes != null)
+            {
+                principal.ImagemBytes = _arquivoBytes;
+                principal.NomeImagem = _arquivoNome;
+            }
+            novas.Add(principal);
+        }
+
+        // Áudio em mensagem própria (o WhatsApp manda um tipo de mídia por mensagem)
+        if (_audioGravado != null && _audioGravado.Length > 0)
+        {
+            var msgAudio = NovaAnotacao("", funil);
+            msgAudio.Audio = "data:" + _audioMimeType + ";base64," + Convert.ToBase64String(_audioGravado);
+            msgAudio.AudioMimeType = _audioMimeType;
+            novas.Add(msgAudio);
+        }
+
+        // Gravação de tela vai como arquivo de vídeo
+        if (_videoGravado != null)
+        {
+            var msgVideo = NovaAnotacao("", funil);
+            msgVideo.ImagemBytes = _videoGravado;
+            msgVideo.NomeImagem = _videoGravadoNome;
+            novas.Add(msgVideo);
+        }
+
+        return novas;
+    }
+
+    private AnotacaoModel NovaAnotacao(string texto, string funil) => new()
+    {
+        DataHora = DateTime.Now,
+        Texto = texto ?? "",
+        Funil = funil,
+        Usuario = UserState.CurrentUser,
+        EnvioCliente = "N",
+        MensagemExcluida = "N",
+        Alterado = "N",
+        StatusWhatsApp = "",
+        IsNova = true
+    };
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Arquivo / imagem colada
+    // ─────────────────────────────────────────────────────────────────────
+
+    private async Task OnArquivoSelecionado(InputFileChangeEventArgs e)
+    {
+        _erro = "";
+        _previewArquivo = null;
+        var arquivo = e.File;
+        if (arquivo == null) return;
+
+        try
+        {
+            if (arquivo.Size > MaxAnexoBytes)
+            {
+                _erro = "Arquivo muito grande. Máximo: 15 MB.";
+                return;
+            }
+
+            using var stream = arquivo.OpenReadStream(MaxAnexoBytes);
+            using var ms = new System.IO.MemoryStream();
+            await stream.CopyToAsync(ms);
+            _arquivoBytes = ms.ToArray();
+            _arquivoNome = arquivo.Name;
+
+            if (arquivo.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                _previewArquivo = $"data:{arquivo.ContentType};base64,{Convert.ToBase64String(_arquivoBytes)}";
+        }
+        catch (Exception ex)
+        {
+            _erro = "Erro ao carregar arquivo: " + ex.Message;
+            _arquivoBytes = null;
+            _arquivoNome = "";
+        }
+    }
+
+    /// <summary>Chamado pelo JS quando cola uma imagem na mensagem.</summary>
+    [JSInvokable]
+    public async Task OnImagemColada(string base64, string contentType)
+    {
+        try
+        {
+            var bytes = Convert.FromBase64String(base64.Split(',')[1]);
+            if (bytes.Length > 10 * 1024 * 1024)
+            {
+                _erro = "Imagem muito grande. Máximo: 10 MB.";
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+
+            var redimensionado = await RedimensionarImagemAsync(new System.IO.MemoryStream(bytes));
+            _arquivoBytes = redimensionado;
+            _arquivoNome = "clipboard.jpg";
+            _previewArquivo = $"data:image/jpeg;base64,{Convert.ToBase64String(redimensionado)}";
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            _erro = "Erro ao processar imagem colada: " + ex.Message;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private static async Task<byte[]> RedimensionarImagemAsync(System.IO.Stream input)
+    {
+        using var image = await Image.LoadAsync(input);
+        const int maxW = 1920, maxH = 1080;
+
+        if (image.Width > maxW || image.Height > maxH)
+            image.Mutate(x => x.Resize(new ResizeOptions { Size = new Size(maxW, maxH), Mode = ResizeMode.Max }));
+
+        using var output = new System.IO.MemoryStream();
+        await image.SaveAsJpegAsync(output, new JpegEncoder { Quality = 85 });
+        return output.ToArray();
+    }
+
+    private void RemoverArquivo()
+    {
+        _arquivoBytes = null;
+        _arquivoNome = "";
+        _previewArquivo = null;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Áudio
+    // ─────────────────────────────────────────────────────────────────────
+
+    private async Task AlternarGravacaoAudio()
+    {
+        try
+        {
+            if (!_gravandoAudio)
+            {
+                _gravandoAudio = true;
+                await JS.InvokeVoidAsync("ticketAudio.start");
+            }
+            else
+            {
+                _gravandoAudio = false;
+                var retorno = await JS.InvokeAsync<AudioResult>("ticketAudio.stop");
+                _audioGravado = Convert.FromBase64String(retorno.base64);
+                _audioMimeType = retorno.mimeType;
+                _previewAudio = $"data:{retorno.mimeType};base64,{retorno.base64}";
+            }
+        }
+        catch (Exception ex)
+        {
+            _gravandoAudio = false;
+            _erro = "Erro na gravação de áudio: " + ex.Message;
+        }
+    }
+
+    private void RemoverAudio()
+    {
+        _audioGravado = null;
+        _audioMimeType = "";
+        _previewAudio = "";
+        _gravandoAudio = false;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Vídeo / gravação de tela
+    // ─────────────────────────────────────────────────────────────────────
+
+    private async Task IniciarGravacaoTela()
+    {
+        try
+        {
+            await JS.InvokeAsync<bool>("evolutScreenRecorder.iniciar");
+            _gravandoTela = true;
+            await JS.InvokeVoidAsync("crmToast", "🎥 Gravação iniciada.", "success");
+        }
+        catch (Exception ex)
+        {
+            await JS.InvokeVoidAsync("crmToast", "Erro ao iniciar gravação: " + ex.Message, "danger");
+        }
+    }
+
+    private async Task PararGravacaoTela()
+    {
+        try
+        {
+            var retorno = await JS.InvokeAsync<ScreenRecordResult>("evolutScreenRecorder.parar");
+            _videoGravado = Convert.FromBase64String(retorno.Base64);
+            _videoGravadoNome = retorno.FileName;
+            _gravandoTela = false;
+            await JS.InvokeVoidAsync("crmToast", "✅ Vídeo anexado.", "success");
+        }
+        catch (Exception ex)
+        {
+            _gravandoTela = false;
+            await JS.InvokeVoidAsync("crmToast", "Erro ao parar gravação: " + ex.Message, "danger");
+        }
+    }
+
+    private void RemoverVideo()
+    {
+        _videoGravado = null;
+        _videoGravadoNome = "";
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Fechar / limpar
+    // ─────────────────────────────────────────────────────────────────────
+
+    private async Task Fechar()
+    {
+        Limpar();
+        await AoFechar.InvokeAsync();
+    }
+
+    private void Limpar()
+    {
+        _cts?.Cancel();
+        _ctsTelefone?.Cancel();
+        _termo = "";
+        _telefoneDigitado = "";
+        _telefoneExtra = "";
+        _nomeNovo = "";
+        _buscando = false;
+        _sugestoes = new();
+        _cardSelecionado = null;
+        _cardAtivoDoNumero = null;
+        _forcarNovo = false;
+        _funil = "RA";
+        _funilManual = false;
+        _mensagem = "";
+        _erro = "";
+        _arquivoBytes = null;
+        _arquivoNome = "";
+        _previewArquivo = null;
+        _audioGravado = null;
+        _audioMimeType = "";
+        _previewAudio = "";
+        _gravandoAudio = false;
+        _videoGravado = null;
+        _videoGravadoNome = "";
+        _gravandoTela = false;
+        _pasteJsInicializado = false;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Helpers
+    // ─────────────────────────────────────────────────────────────────────
+
+    /// <summary>Se o texto é um telefone (só dígitos e sinais de telefone, 10+ dígitos), devolve os dígitos.</summary>
+    private static string ExtrairTelefone(string? texto)
+    {
+        var t = (texto ?? "").Trim();
+        if (t.Length == 0) return "";
+        if (t.Any(ch => !(char.IsDigit(ch) || " ()+-./".Contains(ch)))) return "";
+        var digitos = SoDigitos(t);
+        return digitos.Length >= 10 ? digitos : "";
+    }
+
+    private static string SoDigitos(string? s) => new string((s ?? "").Where(char.IsDigit).ToArray());
+
+    /// <summary>Exibição: 557399902958 → +55 (73) 9990-2958</summary>
+    private static string TelefoneFormatado(string? numero)
+    {
+        var d = SoDigitos(numero);
+        if (d.StartsWith("55") && d.Length >= 12)
+        {
+            var ddd = d.Substring(2, 2);
+            var local = d.Substring(4);
+            var meio = local.Length - 4;
+            return $"+55 ({ddd}) {local[..meio]}-{local[meio..]}";
+        }
+        return d;
+    }
+
+    private static string NomeCard(ConversaRapidaCard c)
+    {
+        var nome = string.IsNullOrWhiteSpace(c.Descricao) ? TelefoneFormatado(c.Telefone) : c.Descricao.Trim();
+        return !string.IsNullOrWhiteSpace(c.NomeCliente)
+               && !c.NomeCliente.Trim().Equals(nome, StringComparison.OrdinalIgnoreCase)
+            ? $"{nome} — {c.NomeCliente.Trim()}"
+            : nome;
+    }
+
+    private static string TextoStatus(ConversaRapidaCard c) => (c.Status ?? "").Trim().ToUpperInvariant() switch
+    {
+        "CONCLUIDO" or "FECHADO" => "Concluído",
+        "PERDIDO" => "Perdido",
+        "FINALIZADO" => "Conversa finalizada",
+        "CANCELADO" => "Cancelado",
+        _ => "Aberto"
+    };
+
+    private static string TextoFunil(string? f) => (f ?? "").Trim().ToUpperInvariant() switch
+    {
+        "RA" => "Novo Lead",
+        "EP" => "Contato Feito",
+        "FU" => "Qualificado",
+        "NO" => "Nutrição",
+        "FC" => "Fechamento",
+        "PF" => "Pendente Fechamento",
+        "IM" => "Implantação",
+        "CC" => "Conversa Cliente",
+        "SC" => "Sem Contato",
+        "" => "sem funil",
+        var outro => outro
+    };
+
+    private class AudioResult
+    {
+        public string base64 { get; set; } = "";
+        public string mimeType { get; set; } = "";
+    }
+
+    private class ScreenRecordResult
+    {
+        public string FileName { get; set; } = "";
+        public string MimeType { get; set; } = "";
+        public string Base64 { get; set; } = "";
+    }
+}

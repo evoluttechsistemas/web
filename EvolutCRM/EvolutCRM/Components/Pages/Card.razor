@@ -2427,6 +2427,7 @@ textarea[id^="obsAnotacao_"] {
         .card-topo-chip.muito-frio { background: #475569 !important; border-color: #cbd5e1 !important; }
         .card-topo-chip.concluido { background: #16a34a !important; border-color: #86efac !important; }
         .card-topo-chip.perdido { background: #7f1d1d !important; border-color: #fca5a5 !important; }
+        .card-topo-chip.finalizado { background: #475569 !important; border-color: #cbd5e1 !important; }
 
     .card-hist-vazio {
         align-self: center;
@@ -2532,10 +2533,10 @@ textarea[id^="obsAnotacao_"] {
                         </span>
                     }
 
-                    @if (StatusCard is "CONCLUIDO" or "PERDIDO")
+                    @if (StatusCard is "CONCLUIDO" or "PERDIDO" or "FINALIZADO")
                     {
-                        <span class="card-topo-chip @(StatusCard == "CONCLUIDO" ? "concluido" : "perdido")">
-                            @(StatusCard == "CONCLUIDO" ? "✅ Concluído" : "✖ Perdido")
+                        <span class="card-topo-chip @(StatusCard switch { "CONCLUIDO" => "concluido", "PERDIDO" => "perdido", _ => "finalizado" })">
+                            @(StatusCard switch { "CONCLUIDO" => "✅ Concluído", "PERDIDO" => "✖ Perdido", _ => "💬 Conversa finalizada" })
                         </span>
                     }
                 </div>
@@ -2685,7 +2686,7 @@ textarea[id^="obsAnotacao_"] {
                             }
                         }
 
-                        @if (!excluida && !string.IsNullOrWhiteSpace(anot.NomeImagem) && EhVideo(anot.NomeImagem) && anot.ImagemBytes != null)
+                        @if (!excluida && !string.IsNullOrWhiteSpace(anot.NomeImagem) && EhVideo(anot.NomeImagem) && (anot.ImagemBytes != null || anot.TemImagem))
                         {
                             <div class="video-message-box">
                                 <video controls class="video-message-player">
@@ -3257,6 +3258,7 @@ textarea[id^="obsAnotacao_"] {
                     <option value="ABERTO">Aberto</option>
                     <option value="CONCLUIDO">Concluído</option>
                     <option value="PERDIDO">Perdido</option>
+                    <option value="FINALIZADO">Conversa finalizada</option>
                 </select>
             </div>
 
@@ -3273,6 +3275,7 @@ textarea[id^="obsAnotacao_"] {
                     <option value="NO">Nutrição</option>
                     <option value="PF">Pendente Fechamento</option>
                     <option value="IM">Implantação</option>
+                    <option value="CC">Conversa Cliente</option>
                 </select>
             </div>
 
@@ -3441,8 +3444,9 @@ textarea[id^="obsAnotacao_"] {
             </div>
 
             <p style="color:#475569; font-size:.82rem; margin:0 0 14px;">
-                Será criado um ticket no módulo de suporte com os dados deste card
-                e o histórico de conversas como anotação inicial.
+                Será aberto um ticket no suporte com os dados deste card. O resumo da conversa
+                entra como <strong>nota interna</strong> — só o atendente vê, <strong>nada é enviado ao cliente</strong>.
+                Se o número já tiver um ticket aberto, o resumo vai para ele.
             </p>
 
             <label style="display:block;margin-bottom:5px;color:#1e3a8a;
@@ -3659,6 +3663,7 @@ textarea[id^="obsAnotacao_"] {
     // ── Infra ──
     private PeriodicTimer? _timerCard;
     private bool _atualizandoCard;
+    private string? _assinaturaAnotacoes;
     private bool _composerIniciado;
     private bool _rascunhoCarregado;
     private bool _jsCarregado;
@@ -3711,6 +3716,7 @@ textarea[id^="obsAnotacao_"] {
             cardModel = await CardService.GetCardAsync(id.Value, UserState.CurrentUser, UserState.CurrentCompanyId)
                         ?? new CardModels { Anotacoes = new List<AnotacaoModel>() };
 
+            _assinaturaAnotacoes = null;
             cardModel.Anotacoes = await CardService.GetAnotacoesAsync(id.Value) ?? new List<AnotacaoModel>();
         }
         else
@@ -3807,6 +3813,12 @@ textarea[id^="obsAnotacao_"] {
                 if (_atualizandoCard || enviandoAnotacao || cardModel.Codigo <= 0)
                     continue;
 
+                // Outra tela na frente (tickets, CRM, chat...): não consulta nada.
+                // Ao voltar para o card, a conversa atualiza em até 5s.
+                var rotaAtivaCard = Abas.RotaAtiva ?? "";
+                if (rotaAtivaCard.Length > 0 && !rotaAtivaCard.StartsWith("card", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 _atualizandoCard = true;
                 try { await AtualizarCardAberto(); }
                 catch { }
@@ -3820,7 +3832,20 @@ textarea[id^="obsAnotacao_"] {
 
     private async Task AtualizarCardAberto()
     {
+        // Consulta leve primeiro: só relê a conversa quando algo mudou no banco
+        var assinaturaBanco = await CardService.ObterAssinaturaAnotacoesAsync(cardModel.Codigo);
+        if (_assinaturaAnotacoes == assinaturaBanco)
+        {
+            if ((DateTime.Now - _ultimoRenderKpi).TotalSeconds >= 60)
+            {
+                _ultimoRenderKpi = DateTime.Now;
+                await InvokeAsync(StateHasChanged);
+            }
+            return;
+        }
+
         var novasAnotacoes = await CardService.GetAnotacoesAsync(cardModel.Codigo) ?? new List<AnotacaoModel>();
+        _assinaturaAnotacoes = assinaturaBanco;
 
         if (AssinaturaHistorico(cardModel.Anotacoes) != AssinaturaHistorico(novasAnotacoes))
         {
@@ -3895,7 +3920,7 @@ textarea[id^="obsAnotacao_"] {
             if (cardModel.Codigo <= 0 || !cardModel.DataCriacao.HasValue)
                 return "--";
 
-            var fim = StatusCard is "CONCLUIDO" or "PERDIDO"
+            var fim = StatusCard is "CONCLUIDO" or "PERDIDO" or "FINALIZADO"
                 ? (cardModel.DataAlteracao ?? DateTime.Now)
                 : DateTime.Now;
 
@@ -4680,8 +4705,12 @@ textarea[id^="obsAnotacao_"] {
                         : !string.IsNullOrWhiteSpace(x.TranscricaoAudio) ? "[Áudio] " + x.TranscricaoAudio.Trim() : "")
                     .Where(t => t.Length > 0));
                 if (string.IsNullOrWhiteSpace(textoLead)) textoLead = pergunta.Trim();
-                var printsLead = pendentesLead.Where(EvolutCRM.Services.AssistenteAtendenteService.EhImagemDoCard)
-                    .Select(x => x.ImagemBytes!).TakeLast(2).ToList();
+                var printsLead = new List<byte[]>();
+                foreach (var p in pendentesLead.Where(EvolutCRM.Services.AssistenteAtendenteService.EhImagemDoCard).TakeLast(2))
+                {
+                    var bytesP = await CardService.CarregarImagemAnotacaoAsync(p);
+                    if (bytesP != null) printsLead.Add(bytesP);
+                }
 
                 var rIa = await AssistenteIA.GerarRespostaLeadCardAsync(cardModel.Codigo, textoLead, printsLead);
                 if (!rIa.Ok)
@@ -4947,16 +4976,17 @@ textarea[id^="obsAnotacao_"] {
 
         try
         {
-            var codTicket = await CardService.CriarTicketAPartirDoCardAsync(
+            var resultado = await CardService.CriarTicketAPartirDoCardAsync(
                 cardModel.Codigo,
                 modalCriarTicketUsuario,
-                UserState.CurrentCompanyId);
+                UserState.CurrentCompanyId,
+                UserState.CurrentUser);
+            var codTicket = resultado.CodTicket;
 
             mostrarModalCriarTicket = false;
-            ExibirMensagem($"✅ Ticket #{codTicket} criado no Suporte com sucesso!", true);
-            HealthMonitor.Log(LogCategory.CRM, LogSeverity.Success,
-                $"Ticket #{codTicket} criado a partir do card #{cardModel.Codigo}",
-                $"responsavel={modalCriarTicketUsuario}");
+            ExibirMensagem(resultado.Reaproveitado
+                ? $"✅ O número já tinha o ticket #{codTicket} aberto — resumo adicionado como nota interna."
+                : $"✅ Ticket #{codTicket} criado no Suporte (resumo como nota interna).", true);
 
             await Task.Delay(1200);
             Nav.NavigateTo($"/ticket/{codTicket}");
@@ -5117,8 +5147,10 @@ textarea[id^="obsAnotacao_"] {
             "NO" => "Nutrição",
             "PF" => "Pendente Fechamento",
             "IM" => "Implantação",
+            "CC" => "Conversa Cliente",
             "CONCLUIDO" => "Concluído",
             "PERDIDO" => "Perdido",
+            "FINALIZADO" => "Conversa finalizada",
             _ => string.IsNullOrWhiteSpace(funil) ? "Sem funil" : funil!
         };
 

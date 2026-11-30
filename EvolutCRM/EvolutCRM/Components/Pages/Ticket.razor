@@ -1288,6 +1288,85 @@ input, select, textarea {
     cursor: pointer;
 }
 
+.historico-quote-outro {
+    margin-left: 4px;
+    color: #2563eb;
+    font-weight: 700;
+}
+
+/* trecho de conversa de outro ticket (abre por cima, sem sair do ticket) */
+.trecho-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, .45);
+}
+.trecho-modal {
+    display: flex;
+    flex-direction: column;
+    width: min(560px, 100%);
+    max-height: min(80vh, 720px);
+    overflow: hidden;
+    border-radius: 14px;
+    background: #efeae2;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .3);
+}
+.trecho-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    background: linear-gradient(135deg, #075e54, #128c7e);
+    color: #fff;
+}
+.trecho-topo strong { display: block; font-size: 14px; }
+.trecho-topo small { display: block; opacity: .85; font-size: 11.5px; }
+.trecho-acoes { display: flex; gap: 6px; flex-shrink: 0; }
+.trecho-btn {
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, .45);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .12);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.trecho-btn:hover { background: rgba(255, 255, 255, .25); }
+.trecho-fechar { width: 30px; padding: 0; }
+.trecho-corpo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    overflow-y: auto;
+}
+.trecho-mais { align-self: center; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .7); color: #64748b; font-size: 11px; }
+.trecho-msg {
+    max-width: 82%;
+    padding: 6px 9px;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 12.5px;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, .08);
+}
+.trecho-msg.atendente { align-self: flex-end; background: #d9fdd3; }
+.trecho-msg.cliente { align-self: flex-start; }
+.trecho-msg.marcada { outline: 3px solid #2563eb; outline-offset: 1px; animation: trechoPisca 1.6s ease-out 2; }
+@@keyframes trechoPisca { 50% { outline-color: rgba(37, 99, 235, .25); } }
+.trecho-msg-topo { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 2px; color: #075e54; font-size: 10px; font-weight: 800; }
+.trecho-msg-topo span:last-child { color: #64748b; font-weight: 600; }
+.trecho-texto { white-space: pre-wrap; word-break: break-word; }
+.trecho-img { max-width: 220px; max-height: 220px; border-radius: 6px; cursor: zoom-in; display: block; margin-bottom: 4px; }
+.trecho-audio { width: 230px; height: 34px; }
+.trecho-transcricao { margin-top: 2px; color: #475569; font-size: 11px; }
+
 .historico-quote-usuario {
     font-size: 9px;
     font-weight: 800;
@@ -2988,10 +3067,17 @@ else
                                 <div class="hist-interno-label">🔒 Interno</div>
                             }
 
-                            @if (h.CodMensagemRespondida.HasValue && !string.IsNullOrWhiteSpace(h.TextoMensagemRespondida))
+                            @* Mensagem marcada pelo cliente (igual ao WhatsApp). Se está neste ticket, o clique rola até ela;
+                               se é de um atendimento anterior, abre o trecho daquela conversa aqui mesmo. *@
+                            @if (!string.IsNullOrWhiteSpace(h.TextoMensagemRespondida))
                             {
-                                <div class="historico-quote" @onclick="() => RolarParaMensagem(h.CodMensagemRespondida.Value)">
-                                    <div class="historico-quote-usuario">@h.UsuarioMensagemRespondida</div>
+                                var codResp = h.CodMensagemRespondida;
+                                var outroTicket = codResp.HasValue && !Historico.Any(x => x.Codigo == codResp.Value);
+                                <div class="historico-quote" style="@(codResp.HasValue ? "cursor:pointer" : "cursor:default")"
+                                     title="@(!codResp.HasValue ? "Mensagem anterior que não está no HELP" : outroTicket ? "Ver a conversa de outro atendimento" : "Ir para a mensagem respondida")"
+                                     @onclick="() => codResp.HasValue ? AbrirMensagemRespondidaAsync(codResp.Value) : Task.CompletedTask">
+                                    <div class="historico-quote-usuario">@(string.IsNullOrWhiteSpace(h.UsuarioMensagemRespondida) ? "Respondendo a" : h.UsuarioMensagemRespondida)
+                                        @if (outroTicket) { <span class="historico-quote-outro">· outro atendimento ↗</span> }</div>
                                     <div class="historico-quote-texto">@h.TextoMensagemRespondida</div>
                                 </div>
                             }
@@ -4051,6 +4137,58 @@ else
     </div>
 }
 
+@* Trecho da conversa de outro ticket (cliente respondeu uma mensagem de um atendimento anterior) *@
+@if (TrechoOutroTicket is { } trecho)
+{
+    <div class="trecho-backdrop" @onclick="FecharTrecho">
+        <div class="trecho-modal" @onclick:stopPropagation="true">
+            <div class="trecho-topo">
+                <div>
+                    <strong>Ticket #@trecho.CodTicket</strong>
+                    <small>Aberto em @trecho.Abertura.ToString("dd/MM/yyyy HH:mm")@(trecho.Assunto.Length > 0 ? " · " + trecho.Assunto : "")</small>
+                </div>
+                <div class="trecho-acoes">
+                    <button type="button" class="trecho-btn" @onclick="() => AbrirTicketDoTrecho(trecho.CodTicket)">Abrir ticket ↗</button>
+                    <button type="button" class="trecho-btn trecho-fechar" @onclick="FecharTrecho" title="Fechar">✕</button>
+                </div>
+            </div>
+            <div class="trecho-corpo" id="trecho-corpo">
+                @if (trecho.TemAntes) { <div class="trecho-mais">… mensagens anteriores neste ticket</div> }
+                @foreach (var m in trecho.Mensagens)
+                {
+                    var doCliente = (m.EnvioCliente ?? "N").Trim().Equals("S", StringComparison.OrdinalIgnoreCase);
+                    <div class="@($"trecho-msg {(doCliente ? "cliente" : "atendente")} {(m.Codigo == trecho.CodMensagem ? "marcada" : "")}")"
+                         id="@($"trecho-msg-{m.Codigo}")">
+                        <div class="trecho-msg-topo"><span>@m.Usuario</span><span>@m.DataHora.ToString("dd/MM HH:mm")</span></div>
+                        @if (m.MensagemExcluida == "S")
+                        {
+                            <em>🗑️ Mensagem excluída</em>
+                        }
+                        else
+                        {
+                            @if (!string.IsNullOrWhiteSpace(m.CaminhoImagem) && string.IsNullOrWhiteSpace(m.AudioUrl))
+                            {
+                                <img src="@m.CaminhoImagem" class="trecho-img" @onclick="() => AbrirImagem(m.CaminhoImagem)" />
+                            }
+                            @if (!string.IsNullOrWhiteSpace(m.AudioUrl))
+                            {
+                                <audio controls preload="none" class="trecho-audio"><source src="@m.AudioUrl" type="@(m.AudioMimeType ?? "audio/mpeg")" /></audio>
+                                @if (!string.IsNullOrWhiteSpace(m.TranscricaoAudio)) { <div class="trecho-transcricao">📝 @m.TranscricaoAudio</div> }
+                            }
+                            @if (!string.IsNullOrWhiteSpace(m.VideoUrl))
+                            {
+                                <video controls preload="none" class="trecho-img"><source src="@m.VideoUrl" type="@(string.IsNullOrWhiteSpace(m.VideoMimeType) ? "video/mp4" : m.VideoMimeType)" /></video>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(m.Anotacao)) { <div class="trecho-texto">@m.Anotacao</div> }
+                        }
+                    </div>
+                }
+                @if (trecho.TemDepois) { <div class="trecho-mais">… a conversa continua no ticket #@trecho.CodTicket</div> }
+            </div>
+        </div>
+    </div>
+}
+
 @if (!string.IsNullOrEmpty(ImagemEmVisualizacao))
 {
     <div class="img-modal-backdrop" @onclick="FecharImagem">
@@ -4153,9 +4291,19 @@ else
             </div>
 
             <p style="color:#475569; font-size:.82rem; margin:0 0 14px;">
-                Será criado um card no módulo comercial com os dados deste ticket
-                e o histórico de anotações como primeira mensagem.
+                Será aberto um card no comercial com os dados deste ticket. O resumo da conversa
+                entra como <strong>nota interna</strong> — só o atendente vê, <strong>nada é enviado ao cliente</strong>.
             </p>
+
+            @if (_cardAtivoDoTicket != null)
+            {
+                <div style="margin:0 0 12px;padding:9px 11px;background:#f0fdf4;border:1px solid #bbf7d0;
+                            color:#166534;border-radius:10px;font-size:.76rem;font-weight:700;">
+                    💬 Esse número já tem card ativo no comercial: <strong>#@_cardAtivoDoTicket.Codigo</strong>
+                    (@NomeFunilCrm(_cardAtivoDoTicket.Funil)@(string.IsNullOrWhiteSpace(_cardAtivoDoTicket.Responsavel) ? "" : " · " + _cardAtivoDoTicket.Responsavel)).
+                    O resumo vai para esse card, sem criar outro — funil e responsável continuam os dele.
+                </div>
+            }
 
             <label style="display:block;margin-bottom:5px;color:#1e3a8a;
                         font-size:.68rem;font-weight:950;text-transform:uppercase;letter-spacing:.04em;">
@@ -4171,6 +4319,32 @@ else
                     <option value="@u">@u</option>
                 }
             </select>
+
+            @if (_cardAtivoDoTicket == null)
+            {
+                <label style="display:block;margin:12px 0 5px;color:#1e3a8a;
+                            font-size:.68rem;font-weight:950;text-transform:uppercase;letter-spacing:.04em;">
+                    Funil no CRM
+                </label>
+                <select style="width:100%;border:1.5px solid #c7d9ef;border-radius:10px;
+                            background:#fff;padding:7px 9px;font-size:.78rem;height:36px;
+                            font-family:'IBM Plex Sans',sans-serif;"
+                        @bind="modalCriarCardFunil">
+                    <option value="RA">Novo Lead</option>
+                    <option value="EP">Contato Feito (lead já conversando)</option>
+                    <option value="CC">Conversa Cliente (cliente normal: cobrança, boleto, ligação...)</option>
+                    <option value="FU">Qualificado</option>
+                    <option value="NO">Nutrição</option>
+                    <option value="PF">Pendente Fechamento</option>
+                    <option value="IM">Implantação</option>
+                </select>
+                @if (modalCriarCardFunil == "CC")
+                {
+                    <div style="margin-top:4px;color:#64748b;font-size:.7rem;">
+                        Conversa com cliente não conta como lead no Dashboard.
+                    </div>
+                }
+            }
 
             @if (!string.IsNullOrWhiteSpace(modalCriarCardErro))
             {
@@ -5934,6 +6108,7 @@ private bool _finalizandoViaF2ComInsight = false;
 
         _leituraPendente = false;
         await TicketService.MarcarComoAbertoAsync(id);
+        await TicketService.MarcarComoLidoSuporteAsync(id, UserState.CurrentUser ?? "");
         VistaNotifier.MarcarVisto(UserState.CurrentCompanyId, EvolutCRM.Services.NotificacaoVistaNotifier.Ticket, id);
         TicketNotify.SetNovos(await TicketService.GetQuantidadeTicketsNovosAsync(UserState.CurrentUser));
     }
@@ -6048,7 +6223,13 @@ private bool _finalizandoViaF2ComInsight = false;
         }
 
         if (visivelAgora)
+        {
+            // Está olhando o ticket quando a mensagem chegou: conta como vista (para o aviso
+            // "Tickets sem atendimento" não aparecer para quem já está com o ticket na frente)
             await TicketService.MarcarComoAbertoAsync(id);
+            await TicketService.MarcarComoLidoSuporteAsync(id, UserState.CurrentUser ?? "");
+            VistaNotifier.MarcarVisto(UserState.CurrentCompanyId, EvolutCRM.Services.NotificacaoVistaNotifier.Ticket, id);
+        }
         else
             _leituraPendente = true; // marca como lido quando a pessoa voltar para este ticket
 
@@ -6150,6 +6331,17 @@ private bool _finalizandoViaF2ComInsight = false;
                         TicketAtual.CodInstanciaWhatsApp.Value
                     );
                 }
+            }
+
+            // Abriu o ticket (aba visível): as mensagens do cliente contam como vistas pelo suporte.
+            // Fica gravado no banco (LidoSuporte), então o aviso "sem atendimento" não volta
+            // depois de reiniciar o HELP — só quando o cliente mandar mensagem nova.
+            {
+                bool abertoVisivel = false;
+                try { abertoVisivel = await JS.InvokeAsync<bool>("isPageVisible"); }
+                catch { abertoVisivel = false; }
+                if (abertoVisivel)
+                    await TicketService.MarcarComoLidoSuporteAsync(TicketAtual.Codigo, UserState.CurrentUser ?? "");
             }
 
             _codSetorOriginal = TicketAtual.CodSetor;
@@ -7434,6 +7626,16 @@ CodTipo == 5 ? NomeWhatsApp : null
             try { _noHelpDesktop = await JS.InvokeAsync<bool>("crmNoDesktop"); } catch { _noHelpDesktop = false; }
             if (_noHelpDesktop) StateHasChanged();
         }
+        if (_rolarTrecho && TrechoOutroTicket is { } t)
+        {
+            _rolarTrecho = false;
+            try
+            {
+                await JS.InvokeVoidAsync("eval",
+                    $"document.getElementById('trecho-msg-{t.CodMensagem}')?.scrollIntoView({{block:'center'}})");
+            }
+            catch { }
+        }
 
         // Resposta da IA acabou de ir para a caixa: aumenta para revisar
         if (_expandirMsgIA)
@@ -8250,10 +8452,45 @@ CodTipo == 5 ? NomeWhatsApp : null
     // Depois de enviar mensagem, rola o histórico até o topo (onde fica a mais nova)
     private bool _rolarHistoricoTopo;
 
+    // ── Mensagem respondida que está em outro ticket ──
+    private EvolutCRM.Services.TicketService.TrechoConversa? TrechoOutroTicket;
+    private bool _rolarTrecho;
+
+    private async Task AbrirMensagemRespondidaAsync(int codMensagem)
+    {
+        if (Historico.Any(x => x.Codigo == codMensagem)) { await RolarParaMensagem(codMensagem); return; }
+        try
+        {
+            TrechoOutroTicket = await TicketService.BuscarTrechoConversaAsync(codMensagem);
+            _rolarTrecho = TrechoOutroTicket is not null;
+        }
+        catch { TrechoOutroTicket = null; }
+        StateHasChanged();
+    }
+
+    private void FecharTrecho() { TrechoOutroTicket = null; }
+
+    private async Task AbrirTicketDoTrecho(int codTicket)
+    {
+        // No HelpDesktop abre só o ticket numa janela própria; no navegador, numa aba nova
+        try
+        {
+            if (_noHelpDesktop) await JS.InvokeVoidAsync("crmAbrirJanelaSeparada", $"/ticket/{codTicket}");
+            else await JS.InvokeVoidAsync("open", $"/ticket/{codTicket}", "_blank");
+        }
+        catch { }
+    }
+
     private async Task RolarParaMensagem(int codigoDetalhe)
     {
+        // Rola até a mensagem e pisca em destaque, como o WhatsApp faz
         await JS.InvokeVoidAsync("eval",
-            $"document.getElementById('msg-{codigoDetalhe}')?.scrollIntoView({{behavior:'smooth',block:'center'}})");
+            $@"(function(){{var el=document.getElementById('msg-{codigoDetalhe}');if(!el)return;
+                el.scrollIntoView({{behavior:'smooth',block:'center'}});
+                setTimeout(function(){{try{{el.animate([
+                    {{boxShadow:'0 0 0 3px rgba(37,99,235,.95)',filter:'brightness(.88)'}},
+                    {{boxShadow:'0 0 0 3px rgba(37,99,235,.95)',filter:'brightness(.88)',offset:.6}},
+                    {{boxShadow:'0 0 0 0 rgba(37,99,235,0)',filter:'none'}}],{{duration:1800,easing:'ease-out'}});}}catch(e){{}}}},350);}})()");
     }
 
     // private async Task AplicarSugestaoAssunto()
@@ -8315,12 +8552,48 @@ CodTipo == 5 ? NomeWhatsApp : null
     private string modalCriarCardErro = "";
     private bool criandoCard = false;
 
-    private void AbrirModalCriarCard()
+    private string modalCriarCardFunil = "RA";
+    private EvolutCRM.Services.ConversaRapidaCard? _cardAtivoDoTicket;
+
+    private async Task AbrirModalCriarCard()
     {
         modalCriarCardUsuario = TicketAtual?.Usuario ?? "NOVO";
         modalCriarCardErro = "";
+        _cardAtivoDoTicket = null;
+        // Cliente vinculado ao ticket → conversa com cliente; senão, novo lead (o atendente troca se precisar)
+        modalCriarCardFunil = (TicketAtual?.CodCliente ?? 0) > 0 ? "CC" : "RA";
         mostrarModalCriarCard = true;
+
+        var tel = TicketAtual?.TelefoneWhatsApp ?? "";
+        if (new string(tel.Where(char.IsDigit).ToArray()).Length < 10) return;
+
+        try
+        {
+            _cardAtivoDoTicket = await CardService.BuscarConversaAtivaPorTelefoneAsync(tel, UserState.CurrentCompanyId);
+            if (_cardAtivoDoTicket == null && (TicketAtual?.CodCliente ?? 0) <= 0)
+            {
+                // Número no cadastro de clientes → Conversa Cliente; já conhecido → herda o funil (regra do WhatsApp)
+                var sugerido = await CardService.SugerirFunilConversaRapidaAsync(tel, UserState.CurrentCompanyId);
+                if (sugerido is "RA" or "EP" or "CC" or "FU" or "NO" or "PF" or "IM")
+                    modalCriarCardFunil = sugerido;
+            }
+        }
+        catch { /* sem pré-checagem: o serviço confere de novo ao gravar */ }
     }
+
+    private static string NomeFunilCrm(string? funil) => (funil ?? "").Trim().ToUpperInvariant() switch
+    {
+        "RA" => "Novo Lead",
+        "EP" => "Contato Feito",
+        "FU" => "Qualificado",
+        "NO" => "Nutrição",
+        "PF" => "Pendente Fechamento",
+        "IM" => "Implantação",
+        "CC" => "Conversa Cliente",
+        "SC" => "Sem Contato",
+        "" => "sem funil",
+        var f => f
+    };
 
     private void FecharModalCriarCard()
     {
@@ -8336,14 +8609,19 @@ CodTipo == 5 ? NomeWhatsApp : null
 
         try
         {
-            var codCard = await TicketService.CriarCardAPartirDoTicketAsync(
+            var resultado = await TicketService.CriarCardAPartirDoTicketAsync(
                 TicketAtual!.Codigo,
                 modalCriarCardUsuario,
-                UserState.CurrentCompanyId);
+                UserState.CurrentCompanyId,
+                modalCriarCardFunil,
+                UserState.CurrentUser);
+            var codCard = resultado.CodCard;
 
             mostrarModalCriarCard = false;
             Sucesso = true;
-            Mensagem = $"✅ Card #{codCard} criado no CRM com sucesso!";
+            Mensagem = resultado.Reaproveitado
+                ? $"✅ O número já tinha o card #{codCard} ativo no CRM — resumo adicionado como nota interna."
+                : $"✅ Card #{codCard} criado no CRM em {NomeFunilCrm(resultado.Funil)} (resumo como nota interna).";
 
             await Task.Delay(1500);
             Nav.NavigateTo($"/card/{codCard}");

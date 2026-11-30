@@ -1,0 +1,382 @@
+@page "/chat"
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject MenuState Menu
+
+@* Chat interno da equipe: as mesmas conversas da tela Chat Interno do HELP *@
+
+<PageTitle>Chat da equipe · HELP</PageTitle>
+
+<header class="mb-topo">
+    <button class="mb-icone-botao mb-topo-menu" aria-label="Abrir menu" @onclick="Menu.Abrir"><Icone Nome="menu" /></button>
+    <div class="mb-topo-titulo">
+        <h1>Chat da equipe</h1>
+        <span>@Auth.Empresa</span>
+    </div>
+</header>
+
+<div class="mb-busca">
+    <Icone Nome="buscar" />
+    <input type="search" placeholder="Buscar conversa ou colega" @bind="busca" @bind:event="oninput" />
+    @if (!string.IsNullOrEmpty(busca))
+    {
+        <button class="mb-icone-botao" aria-label="Limpar busca" @onclick="() => busca = string.Empty"><Icone Nome="fechar" /></button>
+    }
+</div>
+
+<main class="mb-lista">
+    @if (carregando && conversas.Count == 0)
+    {
+        @for (var i = 0; i < 6; i++)
+        {
+            <div class="mb-item mb-esqueleto">
+                <div class="mb-avatar"></div>
+                <div class="mb-item-corpo"><i></i><i></i></div>
+            </div>
+        }
+    }
+    else if (!string.IsNullOrEmpty(erro) && conversas.Count == 0)
+    {
+        <div class="mb-vazio">
+            <p>@erro</p>
+            <button class="mb-botao mb-botao-sec" @onclick="CarregarAsync">Tentar de novo</button>
+        </div>
+    }
+    else
+    {
+        var lista = Visiveis().ToList();
+        if (lista.Count == 0)
+        {
+            <div class="mb-vazio">
+                <p>@(string.IsNullOrWhiteSpace(busca) ? "Nenhuma conversa ainda. Toque em + para falar com alguém da equipe." : "Nada encontrado para essa busca.")</p>
+            </div>
+        }
+
+        @foreach (var c in lista)
+        {
+            var pendente = c.NaoLidas > 0;
+            <a class="mb-item @(pendente ? "mb-item-pendente" : "")" href="chat/@c.Codigo" @key="c.Codigo">
+                <div class="mb-chat-avatar">
+                    @if (c.Grupo)
+                    {
+                        <div class="mb-avatar mb-avatar-iniciais mb-chat-grupo" style="background:@Formato.Cor(c.Titulo)"><Icone Nome="grupo" /></div>
+                    }
+                    else
+                    {
+                        <Avatar Nome="@c.Titulo" />
+                        @if (c.Online) { <span class="mb-chat-online" title="Com o HELP aberto"></span> }
+                    }
+                </div>
+                <div class="mb-item-corpo">
+                    <div class="mb-item-linha">
+                        <span class="mb-item-nome">@NomeConversa(c)</span>
+                        @if (c.DataHora.HasValue)
+                        {
+                            <span class="mb-item-hora @(pendente ? "destaque" : "")">@Formato.HoraLista(c.DataHora.Value)</span>
+                        }
+                    </div>
+                    <div class="mb-item-linha">
+                        <span class="mb-item-previa">
+                            @if (!string.IsNullOrWhiteSpace(c.PreviaUsuario) && c.DataHora.HasValue)
+                            {
+                                @if (c.PreviaUsuario.Equals(Auth.Usuario, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <b>Você:</b>
+                                }
+                                else if (c.Grupo)
+                                {
+                                    <b>@Formato.Primeiro(c.PreviaUsuario):</b>
+                                }
+                            }
+                            @if (c.PreviaTipo == "imagem")
+                            {
+                                <Icone Nome="imagem" Classe="mb-ic-p" /><span>Imagem</span>
+                            }
+                            else if (c.PreviaTipo == "arquivo")
+                            {
+                                <Icone Nome="arquivo" Classe="mb-ic-p" /><span>Arquivo</span>
+                            }
+                            else
+                            {
+                                <span>@(c.DataHora.HasValue ? c.Previa : (c.Grupo ? "Grupo criado" : "Conversa iniciada"))</span>
+                            }
+                        </span>
+                        @if (pendente)
+                        {
+                            <span class="mb-badge">@(c.NaoLidas > 99 ? "99+" : c.NaoLidas.ToString())</span>
+                        }
+                    </div>
+                    @if (c.Grupo)
+                    {
+                        <div class="mb-item-meta"><span class="mb-item-assunto">@string.Join(", ", c.Participantes.Select(Formato.Primeiro))</span></div>
+                    }
+                </div>
+            </a>
+        }
+    }
+</main>
+
+<button class="mb-fab" aria-label="Nova conversa" @onclick="AbrirNovaAsync"><Icone Nome="adicionar" /></button>
+
+@* Nova conversa / novo grupo *@
+@if (novaAberta)
+{
+    <div class="mb-folha-fundo" @onclick="FecharNova">
+        <div class="mb-folha mb-acoes" @onclick:stopPropagation="true">
+            <div class="mb-folha-topo">
+                @if (modoGrupo)
+                {
+                    <button class="mb-icone-botao" aria-label="Voltar" disabled="@criando" @onclick="() => modoGrupo = false"><Icone Nome="voltar" /></button>
+                }
+                <strong>@(modoGrupo ? "Novo grupo" : "Nova conversa")</strong>
+                <button class="mb-icone-botao mb-acoes-fechar" aria-label="Fechar" disabled="@criando" @onclick="FecharNova"><Icone Nome="fechar" /></button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(erroNova))
+            {
+                <div class="mb-erro" role="alert">@erroNova</div>
+            }
+
+            @if (modoGrupo)
+            {
+                <input class="mb-chat-campo" placeholder="Nome do grupo" maxlength="100" autocapitalize="sentences"
+                       @bind="nomeGrupo" @bind:event="oninput" />
+            }
+
+            <div class="mb-busca mb-chat-busca-colega">
+                <Icone Nome="buscar" />
+                <input type="search" placeholder="Buscar colega" @bind="buscaColega" @bind:event="oninput" />
+            </div>
+
+            @if (colegas == null)
+            {
+                <div class="mb-carregando"><span></span><span></span><span></span></div>
+            }
+            else
+            {
+                <div class="mb-acoes-lista mb-acoes-rolavel">
+                    @if (!modoGrupo)
+                    {
+                        <button class="mb-acao" disabled="@criando" @onclick="() => { modoGrupo = true; erroNova = string.Empty; }">
+                            <Icone Nome="grupo" />
+                            <span><strong>Novo grupo</strong><small>Conversa com várias pessoas da equipe</small></span>
+                        </button>
+                    }
+
+                    @foreach (var p in ColegasVisiveis())
+                    {
+                        var marcado = escolhidos.Contains(p.Usuario);
+                        <button class="mb-acao @(modoGrupo && marcado ? "marcado" : "")" disabled="@criando"
+                                @onclick="() => TocarColegaAsync(p)">
+                            <div class="mb-chat-avatar">
+                                <Avatar Nome="@p.Usuario" Classe="mb-avatar-p" />
+                                @if (p.Online) { <i class="mb-chat-online"></i> }
+                            </div>
+                            <span><strong>@p.Usuario</strong><small>@(p.Online ? "Com o HELP aberto" : "Fora do HELP agora")</small></span>
+                            @if (modoGrupo)
+                            {
+                                <div class="mb-chat-check @(marcado ? "ativo" : "")"><Icone Nome="check" /></div>
+                            }
+                            else if (criando && criandoCom == p.Usuario)
+                            {
+                                <span class="mb-girando"></span>
+                            }
+                        </button>
+                    }
+                </div>
+
+                @if (modoGrupo)
+                {
+                    <div class="mb-acoes-botoes">
+                        <button class="mb-botao" disabled="@(criando || escolhidos.Count == 0 || string.IsNullOrWhiteSpace(nomeGrupo))" @onclick="CriarGrupoAsync">
+                            @if (criando) { <span class="mb-girando"></span> }
+                            else { <text>Criar grupo (@(escolhidos.Count + 1) pessoas)</text> }
+                        </button>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private List<ChatConversaDto> conversas = new();
+    private string busca = "";
+    private bool carregando = true;
+    private string erro = "";
+
+    private bool novaAberta;
+    private bool modoGrupo;
+    private List<ChatUsuarioDto>? colegas;
+    private string buscaColega = "";
+    private readonly HashSet<string> escolhidos = new(StringComparer.OrdinalIgnoreCase);
+    private string nomeGrupo = "";
+    private bool criando;
+    private string? criandoCom;
+    private string erroNova = "";
+
+    private DotNetObjectReference<Chat>? _ref;
+    private readonly CancellationTokenSource _cts = new();
+    private bool _visivel = true;
+    private bool _atualizando;
+    private const string ChavePagina = "chat";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Api.UltimasConversasChat != null)
+        {
+            conversas = Api.UltimasConversasChat;
+            carregando = false;
+        }
+        await CarregarAsync();
+        _ = LoopAsync(_cts.Token);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _ref = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("helpMobile.registrarPagina", ChavePagina, _ref);
+    }
+
+    private async Task CarregarAsync()
+    {
+        if (_atualizando) return;
+        _atualizando = true;
+        try
+        {
+            conversas = await Api.ChatConversasAsync();
+            Api.UltimasConversasChat = conversas;
+            Menu.DefinirChatNaoLidas(conversas.Sum(c => c.NaoLidas));
+            erro = "";
+        }
+        catch (ApiException ex) { erro = ex.Message; }
+        catch (Exception) { erro = "Não foi possível carregar as conversas."; }
+        finally
+        {
+            carregando = false;
+            _atualizando = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Atualiza sozinho a cada 8s com a tela aberta (o push avisa na hora).</summary>
+    private async Task LoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(8));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+                if (_visivel && !novaAberta) await CarregarAsync();
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [JSInvokable]
+    public async Task MudouVisibilidade(bool visivel)
+    {
+        _visivel = visivel;
+        if (visivel) await CarregarAsync();
+    }
+
+    [JSInvokable]
+    public Task ChegouPush(int _) => CarregarAsync();
+
+    private IEnumerable<ChatConversaDto> Visiveis()
+    {
+        var b = busca.Trim();
+        if (b.Length == 0) return conversas;
+        return conversas.Where(c =>
+            c.Titulo.Contains(b, StringComparison.OrdinalIgnoreCase) ||
+            c.Participantes.Any(p => p.Contains(b, StringComparison.OrdinalIgnoreCase)) ||
+            c.Previa.Contains(b, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string NomeConversa(ChatConversaDto c) =>
+        string.IsNullOrWhiteSpace(c.Titulo) ? (c.Grupo ? "Grupo" : "Conversa") : c.Titulo;
+
+    // ───────────── Nova conversa / grupo ─────────────
+
+    private async Task AbrirNovaAsync()
+    {
+        novaAberta = true;
+        modoGrupo = false;
+        escolhidos.Clear();
+        nomeGrupo = "";
+        buscaColega = "";
+        erroNova = "";
+        if (colegas != null) return;
+        try { colegas = await Api.ChatUsuariosAsync(); }
+        catch (ApiException ex) { erroNova = ex.Message; colegas = new(); }
+    }
+
+    private void FecharNova()
+    {
+        if (criando) return;
+        novaAberta = false;
+    }
+
+    private IEnumerable<ChatUsuarioDto> ColegasVisiveis()
+    {
+        var b = buscaColega.Trim();
+        var q = colegas ?? new();
+        return b.Length == 0 ? q : q.Where(c => c.Usuario.Contains(b, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task TocarColegaAsync(ChatUsuarioDto p)
+    {
+        if (modoGrupo)
+        {
+            if (!escolhidos.Remove(p.Usuario)) escolhidos.Add(p.Usuario);
+            return;
+        }
+
+        // Conversa individual: abre a que já existe ou cria
+        criando = true;
+        criandoCom = p.Usuario;
+        erroNova = "";
+        try
+        {
+            var cod = await Api.ChatIniciarAsync(p.Usuario);
+            if (cod > 0)
+            {
+                Api.UltimasConversasChat = null;
+                Nav.NavigateTo($"chat/{cod}");
+            }
+        }
+        catch (ApiException ex) { erroNova = ex.Message; }
+        finally
+        {
+            criando = false;
+            criandoCom = null;
+        }
+    }
+
+    private async Task CriarGrupoAsync()
+    {
+        if (criando || escolhidos.Count == 0 || string.IsNullOrWhiteSpace(nomeGrupo)) return;
+        criando = true;
+        erroNova = "";
+        try
+        {
+            var cod = await Api.ChatCriarGrupoAsync(nomeGrupo.Trim(), escolhidos.ToList());
+            if (cod > 0)
+            {
+                Api.UltimasConversasChat = null;
+                Nav.NavigateTo($"chat/{cod}");
+            }
+        }
+        catch (ApiException ex) { erroNova = ex.Message; }
+        finally { criando = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        try { await JS.InvokeVoidAsync("helpMobile.liberarPagina", ChavePagina); } catch { }
+        _ref?.Dispose();
+    }
+}

@@ -5,6 +5,7 @@
 @inject AdminService AdminService
 @inject BxClienteService bxClienteService
 @inject LogFinanceiroService LogFinanceiroService
+@inject BoletoInterService BoletoInter
 @inject UserState UserState
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -1456,6 +1457,9 @@
     @* ── SUB-ABA: COBRANÇA ── *@
     else if (SubAbaAdminClientes == "cobranca")
     {
+        @* Cobrança automática em lote: monta a lista de quem está devendo e envia 1 por minuto *@
+        <CobrancaAutomatica />
+
         <input class="admin-input"
                style="max-width:400px; margin-bottom:16px;"
                placeholder="Buscar por código, nome ou apelido..."
@@ -1612,6 +1616,88 @@
                                     }
                                 </tbody>
                             </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        @* Envio pelo WhatsApp: escolhe a instância (Comercial, Suporte...) e envia pelo HELP, igual aos boletos *@
+        @if (EnvioAberto)
+        {
+            <div style="position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:1100;
+                display:flex; align-items:center; justify-content:center; padding:16px;"
+                 @onclick="FecharEnvio">
+                <div style="background:var(--surface); border-radius:var(--radius-lg); padding:24px;
+                    width:100%; max-width:560px; box-shadow:var(--shadow-lg); max-height:92vh; overflow-y:auto;"
+                     @onclick:stopPropagation="true">
+
+                    <h3 style="margin:0 0 4px; font-size:17px; font-weight:900; color:var(--text);">@EnvioTitulo</h3>
+                    <p style="margin:0 0 16px; font-size:12px; color:var(--muted);">
+                        Cliente: <strong>@ClienteCobrancaSelecionado?.NomeCliente</strong>
+                    </p>
+
+                    @if (EnvioOk.Length > 0)
+                    {
+                        <div style="padding:14px; border-radius:12px; background:#ecfdf5; border:1px solid #a7f3d0;
+                            color:#047857; font-size:13px; font-weight:700; margin-bottom:16px;">✅ @EnvioOk</div>
+                        <div style="display:flex; justify-content:flex-end;">
+                            <button class="admin-tab" style="padding:10px 20px;" @onclick="FecharEnvio">Fechar</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
+                            <label style="display:flex; flex-direction:column; gap:5px; font-size:11px; font-weight:800;
+                                color:var(--muted); text-transform:uppercase; letter-spacing:.04em;">
+                                Enviar pelo WhatsApp
+                                <select @bind="EnvioInstancia" disabled="@EnvioEnviando"
+                                        style="min-height:40px; padding:0 10px; border:1.5px solid var(--border); border-radius:10px;
+                                        background:var(--surface); color:var(--text); font-size:13px; font-weight:600; text-transform:none;">
+                                    <option value="0">Escolha a instância…</option>
+                                    @foreach (var i in InstanciasWhats) { <option value="@i.Codigo">@i.Nome</option> }
+                                </select>
+                            </label>
+                            <label style="display:flex; flex-direction:column; gap:5px; font-size:11px; font-weight:800;
+                                color:var(--muted); text-transform:uppercase; letter-spacing:.04em;">
+                                Telefone de destino
+                                <input @bind="EnvioTelefone" @bind:event="oninput" disabled="@EnvioEnviando"
+                                       style="min-height:40px; padding:0 10px; border:1.5px solid var(--border); border-radius:10px;
+                                       background:var(--surface); color:var(--text); font-size:13px; font-weight:600;" />
+                            </label>
+                        </div>
+                        var saida = BoletoInterService.PreverNumeroWhatsApp(EnvioTelefone);
+                        <p style="margin:-4px 0 12px; font-size:11.5px; color:@(saida.Length > 0 ? "var(--muted)" : "var(--danger)");">
+                            @(saida.Length > 0 ? $"Vai para {saida} (formato do WhatsApp)." : "Telefone inválido: informe com DDD.")
+                        </p>
+
+                        <label style="display:flex; flex-direction:column; gap:5px; font-size:11px; font-weight:800;
+                            color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-bottom:14px;">
+                            Mensagem (pode ajustar antes de enviar)
+                            <textarea @bind="EnvioMensagem" @bind:event="oninput" rows="9" disabled="@EnvioEnviando"
+                                      style="padding:10px 12px; border:1.5px solid var(--border); border-radius:10px; resize:vertical;
+                                      background:var(--surface-2); color:var(--text-2); font-family:'Sora',sans-serif;
+                                      font-size:12.5px; line-height:1.55; text-transform:none; font-weight:500; letter-spacing:normal;"></textarea>
+                        </label>
+
+                        @if (EnvioErro.Length > 0)
+                        {
+                            <div style="padding:10px 12px; border-radius:12px; background:var(--danger-soft); border:1px solid #fca5a5;
+                                color:var(--danger); font-size:12px; font-weight:600; margin-bottom:14px;">@EnvioErro</div>
+                        }
+
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; align-items:center;">
+                            <button class="admin-tab" style="padding:10px 16px;" disabled="@EnvioEnviando" @onclick="FecharEnvio">Cancelar</button>
+                            <button class="admin-tab" style="padding:10px 16px;" disabled="@EnvioEnviando"
+                                    title="Abre o WhatsApp deste computador com a mensagem pronta (como era antes)"
+                                    @onclick="AbrirNoMeuWhatsAppAsync">Abrir no meu WhatsApp</button>
+                            <button disabled="@(EnvioEnviando || EnvioInstancia <= 0 || saida.Length == 0 || string.IsNullOrWhiteSpace(EnvioMensagem))"
+                                    style="display:inline-flex; align-items:center; gap:6px; padding:10px 18px; border-radius:var(--radius-sm);
+                                    background:linear-gradient(135deg,#059669,#047857); color:white; font-size:12.5px; font-weight:800;
+                                    border:none; cursor:pointer; box-shadow:0 4px 12px rgba(5,150,105,.25);"
+                                    @onclick="EnviarPeloHelpAsync">
+                                @(EnvioEnviando ? "Enviando..." : "📱 Enviar pelo HELP")
+                            </button>
                         </div>
                     }
                 </div>
@@ -2469,7 +2555,12 @@
         var celular = new string(ClienteCobrancaSelecionado.Celular.Where(char.IsDigit).ToArray());
         if (string.IsNullOrWhiteSpace(celular)) return "#";
         if (!celular.StartsWith("55")) celular = "55" + celular;
+        return $"https://wa.me/{celular}?text={Uri.EscapeDataString(GerarMensagemLembrete())}";
+    }
 
+    private string GerarMensagemLembrete()
+    {
+        if (ClienteCobrancaSelecionado == null) return "";
         var nome = !string.IsNullOrWhiteSpace(ClienteCobrancaSelecionado.Apelido)
             ? ClienteCobrancaSelecionado.Apelido
             : ClienteCobrancaSelecionado.NomeCliente;
@@ -2488,7 +2579,7 @@
         sb.AppendLine("Caso já tenha sido pago, favor desconsiderar!");
         sb.AppendLine("Qualquer dúvida, estou à disposição!");
 
-        return $"https://wa.me/{celular}?text={Uri.EscapeDataString(sb.ToString())}";
+        return sb.ToString();
     }
 
     private async Task OnBuscaKeyDown(KeyboardEventArgs e)
@@ -2589,65 +2680,109 @@
         await JS.InvokeVoidAsync("navigator.clipboard.writeText", LinkPixGerado);
     }
 
-    private async Task AbrirLembreteWhatsApp()
+    // ── Envio pelo WhatsApp (lembrete, cobrança, PIX) ──
+    // Antes abria o wa.me no WhatsApp deste computador. Agora envia pelo HELP, pela instância escolhida
+    // (Comercial, Suporte...), como o envio de boletos; o wa.me continua como opção "Abrir no meu WhatsApp".
+    private bool EnvioAberto;
+    private bool EnvioEnviando;
+    private string EnvioTipo = "";          // lembrete | cobranca | pix
+    private string EnvioTitulo = "";
+    private string EnvioMensagem = "";
+    private string EnvioTelefone = "";
+    private string EnvioErro = "";
+    private string EnvioOk = "";
+    private int EnvioInstancia;             // fica escolhida para os próximos envios desta tela
+    private List<BoletoWhatsAppOpcao> InstanciasWhats = new();
+
+    private Task AbrirLembreteWhatsApp() =>
+        AbrirEnvioAsync("lembrete", "🔔 Lembrete via WhatsApp", GerarMensagemLembrete());
+
+    private Task AbrirCobrancaWhatsApp() =>
+        AbrirEnvioAsync("cobranca", "📱 Cobrança via WhatsApp", GerarMensagemCobranca());
+
+    private Task AbrirWhatsAppComPix() =>
+        string.IsNullOrWhiteSpace(LinkPixGerado)
+            ? Task.CompletedTask
+            : AbrirEnvioAsync("pix", "⚡ Cobrança com link PIX via WhatsApp",
+                GerarMensagemCobranca() + $"\n\n🔗 Link para pagamento PIX:\n{LinkPixGerado}");
+
+    private async Task AbrirEnvioAsync(string tipo, string titulo, string mensagem)
     {
-        var url = GerarLinkWhatsappLembrete();
-        if (url == "#") return;
-
-        var titulos = string.Join(", ", TitulosCobranca.Select(t => t.Codigo.ToString()));
-        var detalhe = $"Lembrete · Títulos: {titulos} · " +
-                      $"Total: {TitulosCobranca.Sum(t => t.ValorComJuros):C} · " +
-                      $"Cliente: {ClienteCobrancaSelecionado?.NomeCliente}";
-
-        await LogFinanceiroService.RegistrarAsync(
-        usuario: UserState.CurrentUser?.Trim() ?? "",
-        codEmp: UserState.CurrentCompanyId,
-        nomeEmpresa: UserState.CurrentCompany,
-        tipoEvento: LogFinanceiroService.WHATSAPP_LEMBRETE,
-        detalhe: detalhe,
-        ip: null);
-
-        await JS.InvokeVoidAsync("open", url, "_blank");
+        if (ClienteCobrancaSelecionado == null) return;
+        EnvioTipo = tipo;
+        EnvioTitulo = titulo;
+        EnvioMensagem = mensagem;
+        EnvioTelefone = ClienteCobrancaSelecionado.Celular ?? "";
+        EnvioErro = "";
+        EnvioOk = "";
+        EnvioAberto = true;
+        try
+        {
+            InstanciasWhats = await BoletoInter.ListarInstanciasAsync();
+            if (InstanciasWhats.All(i => i.Codigo != EnvioInstancia)) EnvioInstancia = 0;
+            if (EnvioInstancia == 0 && InstanciasWhats.Count == 1) EnvioInstancia = InstanciasWhats[0].Codigo;
+            if (InstanciasWhats.Count == 0)
+                EnvioErro = "Nenhuma instância do WhatsApp conectada nesta empresa. Use \"Abrir no meu WhatsApp\" ou conecte em WhatsApp conexões.";
+        }
+        catch (Exception ex) { EnvioErro = ex.Message; }
     }
 
-    private async Task AbrirCobrancaWhatsApp()
+    private void FecharEnvio()
     {
-        var url = GerarLinkWhatsappCobranca();
-        if (url == "#") return;
-
-        var titulos = string.Join(", ", TitulosCobranca.Select(t => t.Codigo.ToString()));
-        var detalhe = $"Cobrança · Títulos: {titulos} · " +
-                      $"Total: {TitulosCobranca.Sum(t => t.ValorComJuros):C} · " +
-                      $"Cliente: {ClienteCobrancaSelecionado?.NomeCliente}";
-
-        await LogFinanceiroService.RegistrarAsync(
-    usuario: UserState.CurrentUser?.Trim() ?? "",
-    codEmp: UserState.CurrentCompanyId,
-    nomeEmpresa: UserState.CurrentCompany,
-    tipoEvento: LogFinanceiroService.WHATSAPP_COBRANCA,
-    detalhe: detalhe,
-    ip: null);
-
-        await JS.InvokeVoidAsync("open", url, "_blank");
+        if (EnvioEnviando) return;
+        EnvioAberto = false;
     }
 
-    private async Task AbrirWhatsAppComPix()
+    private async Task EnviarPeloHelpAsync()
     {
-        var url = GerarLinkWhatsappComPix();
-        if (url == "#") return;
+        if (EnvioEnviando || ClienteCobrancaSelecionado == null) return;
+        EnvioEnviando = true;
+        EnvioErro = "";
+        try
+        {
+            var numero = await BoletoInter.EnviarTextoWhatsAppAsync(EnvioInstancia, EnvioTelefone, EnvioMensagem);
+            var instancia = InstanciasWhats.FirstOrDefault(i => i.Codigo == EnvioInstancia)?.Nome ?? EnvioInstancia.ToString();
+            await RegistrarEnvioAsync($" · Enviado pelo HELP (WhatsApp {instancia}) para {numero}");
+            EnvioOk = $"Mensagem enviada pelo WhatsApp {instancia} para {numero}.";
+        }
+        catch (Exception ex) { EnvioErro = ex.Message; }
+        finally { EnvioEnviando = false; }
+    }
 
-        var detalhe = $"WhatsApp c/ PIX · " +
-                      $"Valor: {ClienteCobrancaSelecionado?.ValorTotalComJuros:C} · " +
-                      $"Cliente: {ClienteCobrancaSelecionado?.NomeCliente}";
+    private async Task AbrirNoMeuWhatsAppAsync()
+    {
+        var celular = new string((EnvioTelefone ?? "").Where(char.IsDigit).ToArray());
+        if (celular.Length == 0) { EnvioErro = "Informe o telefone."; return; }
+        if (!celular.StartsWith("55")) celular = "55" + celular;
+        await RegistrarEnvioAsync(" · Aberto no WhatsApp do computador");
+        await JS.InvokeVoidAsync("open", $"https://wa.me/{celular}?text={Uri.EscapeDataString(EnvioMensagem ?? "")}", "_blank");
+        EnvioAberto = false;
+    }
 
-        await LogFinanceiroService.RegistrarAsync(
-    usuario: UserState.CurrentUser?.Trim() ?? "",
-    codEmp: UserState.CurrentCompanyId,
-    nomeEmpresa: UserState.CurrentCompany,
-    tipoEvento: LogFinanceiroService.WHATSAPP_PIX,
-    detalhe: detalhe,
-    ip: null);
-
-        await JS.InvokeVoidAsync("open", url, "_blank");
+    // Mesmo log de antes (Log financeiro), agora dizendo por onde saiu
+    private async Task RegistrarEnvioAsync(string complemento)
+    {
+        var cliente = ClienteCobrancaSelecionado?.NomeCliente;
+        var titulos = string.Join(", ", TitulosCobranca.Select(t => t.Codigo.ToString()));
+        var (evento, detalhe) = EnvioTipo switch
+        {
+            "lembrete" => (LogFinanceiroService.WHATSAPP_LEMBRETE,
+                $"Lembrete · Títulos: {titulos} · Total: {TitulosCobranca.Sum(t => t.ValorComJuros):C} · Cliente: {cliente}"),
+            "pix" => (LogFinanceiroService.WHATSAPP_PIX,
+                $"WhatsApp c/ PIX · Valor: {ClienteCobrancaSelecionado?.ValorTotalComJuros:C} · Cliente: {cliente}"),
+            _ => (LogFinanceiroService.WHATSAPP_COBRANCA,
+                $"Cobrança · Títulos: {titulos} · Total: {TitulosCobranca.Sum(t => t.ValorComJuros):C} · Cliente: {cliente}")
+        };
+        try
+        {
+            await LogFinanceiroService.RegistrarAsync(
+                usuario: UserState.CurrentUser?.Trim() ?? "",
+                codEmp: UserState.CurrentCompanyId,
+                nomeEmpresa: UserState.CurrentCompany,
+                tipoEvento: evento,
+                detalhe: detalhe + complemento,
+                ip: null);
+        }
+        catch { /* o envio já foi feito; falha no log não desfaz */ }
     }
 }

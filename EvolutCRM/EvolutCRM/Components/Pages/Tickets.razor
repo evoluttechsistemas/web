@@ -588,6 +588,17 @@
         width: 100%;
     }
 
+    .cc-contato {
+        font-size: 8.5px;
+        font-weight: 600;
+        color: var(--ink3);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+        max-width: 220px;
+    }
+
     .cc-user {
         font-size: 9px;
         font-weight: 700;
@@ -1625,6 +1636,16 @@
         word-break: break-word;
     }
 
+    .tk-card-contato {
+        color: var(--ink3);
+        font-size: 8.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-bottom: 3px;
+    }
+
     .tk-card-client {
         color: var(--muted);
         font-size: 8.5px;
@@ -2597,6 +2618,16 @@
         b.AddContent(s++, t.Assunto ?? "");
         b.CloseElement();
 
+        var contatoCard = NomeContatoTicket(t);
+        if (contatoCard != null)
+        {
+            b.OpenElement(s++, "div");
+            b.AddAttribute(s++, "class", "tk-card-contato");
+            b.AddAttribute(s++, "title", $"Contato: {contatoCard}");
+            b.AddContent(s++, $"👤 {contatoCard}");
+            b.CloseElement();
+        }
+
         var viewersCard = ObterVisualizadores(t.Codigo, t.Usuario);
         if (viewersCard.Any())
         {
@@ -2686,6 +2717,7 @@
     }
 
     private int _ciclosRefresh = 0;
+    private string? _assinaturaLista;
 
     private async Task AutoRefreshLoop()
     {
@@ -2701,7 +2733,16 @@
                     try
                     {
                         if (VisaoCards || StatusSelecionado != 3)
-                            await CarregarTickets();
+                        {
+                            // Consulta leve primeiro: a lista completa (com aprovação e foto de cada ticket)
+                            // só é relida quando algo mudou, ou a cada ~1 min por garantia.
+                            var assinatura = await TicketService.AssinaturaListaChamadosAsync();
+                            if (assinatura != _assinaturaLista || _ciclosRefresh % 12 == 0)
+                            {
+                                await CarregarTickets();
+                                _assinaturaLista = assinatura;
+                            }
+                        }
 
                         await CarregarNotificacoes();
 
@@ -3110,6 +3151,16 @@
         return $"SLA {SlaPerc(t)}%";
     }
 
+    // Nome de quem abriu/conversa no ticket. Nao repete quando for igual ao nome do cliente.
+    string? NomeContatoTicket(TicketChamadoCModel t)
+    {
+        var contato = t.UsuarioAbertura?.Trim();
+        if (string.IsNullOrWhiteSpace(contato)) return null;
+        var cliente = (!string.IsNullOrWhiteSpace(t.ApelidoCliente) ? t.ApelidoCliente : t.NomeCliente)?.Trim();
+        if (!string.IsNullOrWhiteSpace(cliente) && contato.Equals(cliente, StringComparison.OrdinalIgnoreCase)) return null;
+        return contato;
+    }
+
     string RowSlaCss(TicketChamadoCModel t)
     {
         if (t.CodTipo == 3 || t.CodSituacao == 4) return "";
@@ -3143,6 +3194,14 @@
         b.CloseElement();
         b.OpenElement(s++, "div"); b.AddAttribute(s++, "class", "cc-sub");
         b.AddContent(s++, $"{t.DataHoraAbertura:dd/MM/yy HH:mm}");
+        var contatoLinha = t.UsuarioAbertura?.Trim();
+        if (!string.IsNullOrWhiteSpace(contatoLinha))
+        {
+            b.OpenElement(s++, "span"); b.AddAttribute(s++, "class", "cc-contato");
+            b.AddAttribute(s++, "title", $"Contato: {contatoLinha}");
+            b.AddContent(s++, $"👤 {contatoLinha}");
+            b.CloseElement();
+        }
         b.OpenElement(s++, "span"); b.AddAttribute(s++, "class", $"sla-t {SlaTagCss(t)}");
         b.AddContent(s++, SlaTexto(t)); b.CloseElement();
         b.CloseElement();

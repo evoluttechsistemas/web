@@ -816,6 +816,111 @@ ORDER BY D.DataHora DESC, D.Codigo DESC";
             return ($"/chat-uploads/{nomeArquivo}", nomeOriginal, contentType, fs.Length);
         }
 
+        // ══════════════════════════════════════════════════════
+        // HELP MOBILE (MobileChatEndpoints): mesmas tabelas e regras da tela Chat Interno
+        // ══════════════════════════════════════════════════════
+
+        /// <summary>A conversa está ativa e o usuário participa dela.</summary>
+        public async Task<bool> EhParticipanteAsync(int codConversa, string usuario, string CodEmp)
+        {
+            using var con = new SqlConnection(_conn);
+            await con.OpenAsync();
+            using var cmd = new SqlCommand(@"
+SELECT COUNT(1) FROM ChatInternoC
+WHERE Codigo = @Cod AND CodEmp = @CodEmp AND Ativa = 1
+  AND ISNULL(Participantes,'') LIKE '%;' + @Me + ';%'", con);
+            cmd.Parameters.AddWithValue("@Cod", codConversa);
+            cmd.Parameters.AddWithValue("@CodEmp", CodEmp);
+            cmd.Parameters.AddWithValue("@Me", usuario.Trim().ToUpper());
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync()) > 0;
+        }
+
+        /// <summary>Conversa a que a mensagem pertence (null se não existe nesta empresa).</summary>
+        public async Task<int?> ConversaDaMensagemAsync(int codMensagem, string CodEmp)
+        {
+            using var con = new SqlConnection(_conn);
+            await con.OpenAsync();
+            using var cmd = new SqlCommand(
+                "SELECT CodConversa FROM ChatInternoD WHERE Codigo = @Cod AND CodEmp = @CodEmp AND Tipo <> 'DIGITANDO'", con);
+            cmd.Parameters.AddWithValue("@Cod", codMensagem);
+            cmd.Parameters.AddWithValue("@CodEmp", CodEmp);
+            var r = await cmd.ExecuteScalarAsync();
+            return r == null || r == DBNull.Value ? null : Convert.ToInt32(r);
+        }
+
+        /// <summary>
+        /// Parte das mensagens (o app não carrega a conversa inteira):
+        /// antesDe = as anteriores a esse código (rolar para cima); aPartirDe = desse código em diante
+        /// (atualização: novas + leitura/reações/exclusão das que já estão na tela).
+        /// Volta em ordem de conversa (mais antiga primeiro).
+        /// </summary>
+        public async Task<List<ChatInternoMensagemModel>> ObterMensagensFaixaAsync(
+            int codConversa, string usuarioLogado, string CodEmp,
+            int? antesDe, int? aPartirDe, int limite, bool incluirExcluidas)
+        {
+            usuarioLogado = usuarioLogado.Trim().ToUpper();
+            var lista = new List<ChatInternoMensagemModel>();
+
+            using var con = new SqlConnection(_conn);
+            await con.OpenAsync();
+
+            using var cmd = new SqlCommand(@"
+SELECT TOP (@Limite)
+    Codigo, CodConversa, Usuario, ISNULL(Tipo,'TEXT') AS Tipo, ISNULL(Texto,'') AS Texto, DataHora, Excluida,
+    ISNULL(LidoPor,'') AS LidoPor, ArquivoNome, ArquivoUrl, ArquivoMime, ArquivoTamanho,
+    RespostaCodigo, RespostaUsuario, RespostaTexto, Reacoes
+FROM ChatInternoD
+WHERE CodConversa = @Cod
+  AND CodEmp      = @CodEmp
+  AND Tipo        <> 'DIGITANDO'
+  AND (@Excluidas = 1 OR Excluida = 0)
+  AND (@Antes IS NULL OR Codigo < @Antes)
+  AND (@Desde IS NULL OR Codigo >= @Desde)
+ORDER BY Codigo DESC", con);
+            cmd.Parameters.AddWithValue("@Limite", Math.Clamp(limite, 1, 500));
+            cmd.Parameters.AddWithValue("@Cod", codConversa);
+            cmd.Parameters.AddWithValue("@CodEmp", CodEmp);
+            cmd.Parameters.AddWithValue("@Excluidas", incluirExcluidas ? 1 : 0);
+            cmd.Parameters.AddWithValue("@Antes", (object?)antesDe ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@Desde", (object?)aPartirDe ?? DBNull.Value);
+
+            using var dr = await cmd.ExecuteReaderAsync();
+            while (await dr.ReadAsync())
+            {
+                var usuario = dr["Usuario"]?.ToString()?.Trim() ?? "";
+                var lidoPor = dr["LidoPor"]?.ToString() ?? "";
+                var minha = usuario.Equals(usuarioLogado, StringComparison.OrdinalIgnoreCase);
+                lista.Add(new ChatInternoMensagemModel
+                {
+                    Codigo = Convert.ToInt32(dr["Codigo"]),
+                    CodConversa = Convert.ToInt32(dr["CodConversa"]),
+                    Usuario = usuario,
+                    Tipo = dr["Tipo"]?.ToString() ?? "TEXT",
+                    Texto = dr["Texto"]?.ToString() ?? "",
+                    DataHora = Convert.ToDateTime(dr["DataHora"]),
+                    Excluida = Convert.ToBoolean(dr["Excluida"]),
+                    LidoPor = lidoPor,
+                    ArquivoNome = dr["ArquivoNome"] == DBNull.Value ? null : dr["ArquivoNome"]?.ToString(),
+                    ArquivoUrl = dr["ArquivoUrl"] == DBNull.Value ? null : dr["ArquivoUrl"]?.ToString(),
+                    ArquivoMime = dr["ArquivoMime"] == DBNull.Value ? null : dr["ArquivoMime"]?.ToString(),
+                    ArquivoTamanho = dr["ArquivoTamanho"] == DBNull.Value ? null : Convert.ToInt64(dr["ArquivoTamanho"]),
+                    RespostaCodigo = dr["RespostaCodigo"] == DBNull.Value ? null : Convert.ToInt32(dr["RespostaCodigo"]),
+                    RespostaUsuario = dr["RespostaUsuario"] == DBNull.Value ? null : dr["RespostaUsuario"]?.ToString(),
+                    RespostaTexto = dr["RespostaTexto"] == DBNull.Value ? null : dr["RespostaTexto"]?.ToString(),
+                    Reacoes = dr["Reacoes"] == DBNull.Value ? null : dr["Reacoes"]?.ToString(),
+                    MinhaMensagem = minha,
+                    // Mesma regra do ObterMensagensAsync: minha = alguém além de mim leu
+                    Lida = minha
+                        ? lidoPor.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                                 .Any(x => !x.Equals(usuarioLogado, StringComparison.OrdinalIgnoreCase))
+                        : lidoPor.Contains($";{usuarioLogado};", StringComparison.OrdinalIgnoreCase)
+                });
+            }
+
+            lista.Reverse();
+            return lista;
+        }
+
         // ADICIONAR em ChatInternoService.cs
         public async Task<(int Total, int UltimoCodigo)> ResumoMensagensAsync(int codConversa, string CodEmp)
         {

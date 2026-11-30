@@ -6,6 +6,7 @@
 @using EvolutCRM.Helpers
 @implements IAsyncDisposable
 @inject AssistenteAtendenteService Assistente
+@inject CardService CardService
 @inject IJSRuntime JS
 
 <style>
@@ -51,6 +52,9 @@
 .aia-autor { font-size: 11px; color: var(--aia-mudo); }
 .aia-minis { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .aia-minis img { width: 96px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid var(--aia-linha); }
+.aia-telas { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.aia-telas img { max-width: 100%; max-height: 320px; object-fit: contain; border-radius: 8px; border: 1px solid var(--aia-linha); cursor: zoom-in; background: #fff; }
+.aia-telas img.ampliada { max-height: none; cursor: zoom-out; }
 
 .aia-msg-ia { display: flex; flex-direction: column; gap: 8px; }
 .aia-selos { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -333,6 +337,16 @@
                         @if (!string.IsNullOrWhiteSpace(antes))
                         {
                             <div class="aia-md @(msg.Gerando && blocoCliente == null ? "aia-cursor" : "")">@((MarkupString)MarkdownSimples.ParaHtml(antes))</div>
+                        }
+                        @if (msg.Miniaturas.Count > 0)
+                        {
+                            <div class="aia-telas">
+                                @foreach (var tela in msg.Miniaturas)
+                                {
+                                    <img src="@tela" alt="Tela do sistema" class="@(_telaAmpliada == tela ? "ampliada" : "")"
+                                         title="Clique para ampliar" @onclick="() => _telaAmpliada = _telaAmpliada == tela ? null : tela" />
+                                }
+                            </div>
                         }
                         @if (blocoCliente != null)
                         {
@@ -630,6 +644,7 @@
     private readonly HashSet<int> _imgsTicketVistas = new();   // imagens do ticket que a IA já recebeu
     private string _texto = "";
     private bool _gerando;
+    private string? _telaAmpliada;   // tela devolvida pela IA que está aberta em tamanho real
     private bool _carregado;
     private bool _carregando;
     private bool _largo;
@@ -884,8 +899,9 @@
     // ── Chamado pelo Card.razor no botão "Analisar com IA" das imagens do lead
     public async Task AnalisarImagemDoCardAsync(AnotacaoModel anot)
     {
-        if (anot?.ImagemBytes == null || anot.ImagemBytes.Length == 0) return;
-        var url = await ImagemIA.ParaDataUrlAsync(anot.ImagemBytes, 1600);
+        var bytesImg = await CardService.CarregarImagemAnotacaoAsync(anot);
+        if (anot == null || bytesImg == null || bytesImg.Length == 0) return;
+        var url = await ImagemIA.ParaDataUrlAsync(bytesImg, 1600);
         if (url == null) return;
         _imgsTicketVistas.Add(anot.Codigo);
         if (_pendentes.Count >= 4) _pendentes.RemoveAt(0);
@@ -956,7 +972,8 @@
             {
                 if (pc.DoCard != null)
                 {
-                    var url = await ImagemIA.ParaDataUrlAsync(pc.DoCard.ImagemBytes, 1600);
+                    var bytesPrint = await CardService.CarregarImagemAnotacaoAsync(pc.DoCard);
+                    var url = bytesPrint == null ? null : await ImagemIA.ParaDataUrlAsync(bytesPrint, 1600);
                     if (url != null) imagens.Add(new AssistenteImagem { Origem = "colado", DataUrl = url, Preview = url });
                 }
                 else if (!imagens.Any(i => i.Origem == "ticket" && i.CodTicketChamadoD == pc.Codigo))
@@ -1024,6 +1041,7 @@
             resposta.PesquisouWeb = res.PesquisouWeb;
             resposta.DocsEncontrados = res.DocsEncontrados;
             resposta.CasosEncontrados = res.CasosEncontrados;
+            if (res.Imagens.Count > 0) resposta.Miniaturas = res.Imagens.ToList();
             pergunta.Codigo = res.CodMensagemAtendente;
 
             if (!res.Ok)

@@ -13,7 +13,7 @@ self.addEventListener('push', event => {
         const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 
         // Avisa o app aberto (atualiza lista/conversa na hora)
-        janelas.forEach(c => c.postMessage({ tipo: 'push', ticket: dados.ticket }));
+        janelas.forEach(c => c.postMessage({ tipo: 'push', ticket: dados.ticket, chat: dados.chat }));
 
         await self.registration.showNotification(titulo, {
             body: dados.corpo || 'Nova mensagem',
@@ -21,13 +21,14 @@ self.addEventListener('push', event => {
             renotify: true,
             icon: 'icon-192.png',
             badge: 'icon-badge.png',
-            data: { url: url, ticket: dados.ticket },
+            data: { url: url, ticket: dados.ticket, chat: dados.chat },
             vibrate: [80, 40, 80]
         });
 
         // Já está com essa conversa aberta na tela: não precisa da notificação (igual ao WhatsApp)
-        const naConversa = janelas.some(c =>
-            c.visibilityState === 'visible' && dados.ticket && c.url.indexOf('/ticket/' + dados.ticket) >= 0);
+        const naConversa = janelas.some(c => c.visibilityState === 'visible' && (
+            (dados.ticket && c.url.indexOf('/ticket/' + dados.ticket) >= 0) ||
+            (dados.chat && c.url.indexOf('/chat/' + dados.chat) >= 0)));
         if (naConversa) {
             const abertas = await self.registration.getNotifications({ tag: tag });
             abertas.forEach(n => n.close());

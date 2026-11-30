@@ -15,6 +15,8 @@ namespace EvolutCRM.Mobile
     /// Quem recebe:
     ///   • ticket com responsável  → só os celulares do responsável
     ///   • ticket na fila (NOVO)   → todos os celulares da empresa
+    ///   • chat interno da equipe  → os outros participantes da conversa, menos quem está com o HELP
+    ///                               aberto no computador agora (lá já aparece a notificação do chat)
     /// </summary>
     public class MobilePushWorker : BackgroundService
     {
@@ -22,6 +24,7 @@ namespace EvolutCRM.Mobile
         private readonly ILogger<MobilePushWorker> _log;
         private readonly WebPushClient _client = new();
         private int _ultimoCodigo;
+        private int _ultimoChat;
 
         public MobilePushWorker(IConfiguration config, ILogger<MobilePushWorker> log)
         {
@@ -66,6 +69,16 @@ namespace EvolutCRM.Mobile
                 catch (Exception ex)
                 {
                     _log.LogWarning(ex, "[MobilePush] Erro na verificação.");
+                }
+
+                try
+                {
+                    await VerificarChatAsync(conn, vapid, stoppingToken);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    _log.LogWarning(ex, "[MobilePush] Erro na verificação do chat.");
                 }
             }
         }
@@ -170,6 +183,121 @@ ORDER BY D.Codigo", con);
                 foreach (var insc in inscricoes)
                     await EnviarAsync(conn, insc, payload, vapid, ct);
             }
+        }
+
+        // ───────────── Chat interno da equipe ─────────────
+
+        private record MensagemChat(int Codigo, int CodConversa, int CodEmp, string Usuario, string Tipo, string Texto,
+            bool Grupo, string NomeGrupo, string Participantes);
+
+        private static async Task<int> MaxChatAsync(string conn, CancellationToken ct)
+        {
+            using var con = new SqlConnection(conn);
+            await con.OpenAsync(ct);
+            using var cmd = new SqlCommand("SELECT ISNULL(MAX(Codigo), 0) FROM ChatInternoD", con);
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+        }
+
+        private async Task VerificarChatAsync(string conn, VapidDetails vapid, CancellationToken ct)
+        {
+            var max = await MaxChatAsync(conn, ct);
+            // Primeira rodada: começa do "agora" (não notifica conversa antiga quando o HELP reinicia)
+            if (_ultimoChat == 0) { _ultimoChat = max == 0 ? -1 : max; return; }
+            if (max <= _ultimoChat) return;
+
+            var novas = new List<MensagemChat>();
+            using (var con = new SqlConnection(conn))
+            {
+                await con.OpenAsync(ct);
+                using var cmd = new SqlCommand(@"
+SELECT TOP 200 D.Codigo, D.CodConversa, D.CodEmp, LTRIM(RTRIM(ISNULL(D.Usuario, ''))) AS Usuario,
+       ISNULL(D.Tipo, 'TEXT') AS Tipo, LEFT(ISNULL(D.Texto, ''), 300) AS Texto,
+       CASE WHEN C.Tipo = 'GRUPO' THEN 1 ELSE 0 END AS Grupo,
+       ISNULL(C.NomeGrupo, '') AS NomeGrupo, ISNULL(C.Participantes, '') AS Participantes
+FROM ChatInternoD D
+JOIN ChatInternoC C ON C.Codigo = D.CodConversa AND C.CodEmp = D.CodEmp AND C.Ativa = 1
+WHERE D.Codigo > @Ultimo AND D.Codigo <= @Max
+  AND D.Tipo <> 'DIGITANDO' AND D.Excluida = 0
+ORDER BY D.Codigo", con);
+                cmd.Parameters.AddWithValue("@Ultimo", _ultimoChat);
+                cmd.Parameters.AddWithValue("@Max", max);
+                using var rd = await cmd.ExecuteReaderAsync(ct);
+                while (await rd.ReadAsync(ct))
+                    novas.Add(new MensagemChat(rd.GetInt32(0), rd.GetInt32(1), rd.GetInt32(2), rd.GetString(3),
+                        rd.GetString(4), rd.GetString(5), rd.GetInt32(6) == 1, rd.GetString(7), rd.GetString(8)));
+            }
+
+            _ultimoChat = novas.Count >= 200 ? novas.Max(n => n.Codigo) : max;
+            if (novas.Count == 0) return;
+
+            // Várias mensagens seguidas da mesma conversa viram uma notificação só (por destinatário)
+            foreach (var grupo in novas.GroupBy(n => (n.CodEmp, n.CodConversa)))
+            {
+                var ultima = grupo.Last();
+                var participantes = ultima.Participantes.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(p => p.Trim().ToUpperInvariant()).Where(p => p.Length > 0).Distinct().ToList();
+
+                foreach (var destino in participantes)
+                {
+                    // Só o que os OUTROS mandaram para ele
+                    var dele = grupo.Where(n => !n.Usuario.Equals(destino, StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (dele.Count == 0) continue;
+                    var msg = dele.Last();
+
+                    var corpo = msg.Tipo switch
+                    {
+                        "IMAGE" => "📷 Imagem",
+                        "FILE" => "📎 Arquivo",
+                        _ => msg.Texto
+                    };
+                    if (msg.Grupo) corpo = $"{Primeiro(msg.Usuario)}: {corpo}";
+                    if (dele.Count > 1) corpo = $"({dele.Count} mensagens) {corpo}";
+                    if (corpo.Length > 180) corpo = corpo[..180] + "…";
+
+                    var payload = JsonSerializer.Serialize(new
+                    {
+                        titulo = msg.Grupo ? $"💬 {msg.NomeGrupo}" : $"💬 {Primeiro(msg.Usuario)}",
+                        corpo,
+                        chat = msg.CodConversa,
+                        url = $"chat/{msg.CodConversa}",
+                        tag = $"chat-{msg.CodConversa}"
+                    });
+
+                    foreach (var insc in await InscricoesChatAsync(conn, msg.CodEmp, destino, ct))
+                        await EnviarAsync(conn, insc, payload, vapid, ct);
+                }
+            }
+        }
+
+        /// <summary>Celulares do usuário, se ele NÃO está com o HELP aberto no computador agora.</summary>
+        private static async Task<List<Inscricao>> InscricoesChatAsync(string conn, int codEmp, string usuario, CancellationToken ct)
+        {
+            var lista = new List<Inscricao>();
+            using var con = new SqlConnection(conn);
+            await con.OpenAsync(ct);
+            using var cmd = new SqlCommand(@"
+SELECT P.Codigo, P.Endpoint, P.P256dh, P.Auth
+FROM MobilePushInscricao P
+JOIN Usuario U
+  ON U.CodEmp = P.CodEmp
+ AND UPPER(LTRIM(RTRIM(U.Usuario))) = UPPER(LTRIM(RTRIM(P.Usuario)))
+ AND ISNULL(U.Inativo, 'N') = 'N'
+ AND ISNULL(U.Help, 'N') = 'S'
+WHERE P.CodEmp = @CodEmp
+  AND UPPER(LTRIM(RTRIM(P.Usuario))) = @Usuario
+  AND (U.ChatUltimaAtividade IS NULL OR DATEDIFF(SECOND, U.ChatUltimaAtividade, GETDATE()) > 20)", con);
+            cmd.Parameters.AddWithValue("@CodEmp", codEmp);
+            cmd.Parameters.AddWithValue("@Usuario", usuario.Trim().ToUpperInvariant());
+            using var rd = await cmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct))
+                lista.Add(new Inscricao(rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3)));
+            return lista;
+        }
+
+        private static string Primeiro(string? nome)
+        {
+            var p = (nome ?? "").Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            return p.Length <= 1 ? p : char.ToUpper(p[0]) + p[1..].ToLowerInvariant();
         }
 
         private static async Task<List<Inscricao>> InscricoesAsync(string conn, int codEmp, string responsavel, CancellationToken ct)

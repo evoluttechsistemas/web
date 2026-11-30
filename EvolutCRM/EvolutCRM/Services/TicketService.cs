@@ -96,6 +96,9 @@ namespace EvolutCRM.Services
     }
 
 
+    /// <summary>Resultado do "Criar Card no CRM" do ticket.</summary>
+    public sealed record CardDoTicketResultado(int CodCard, bool Reaproveitado, string Funil);
+
     public class TicketService
     {
         private readonly string _conn;
@@ -171,6 +174,31 @@ WHERE Codigo = @CodInstancia", con);
                 return 2;
 
             return codEmp;
+        }
+
+        /// <summary>
+        /// "Impressão digital" leve da lista de tickets abertos (sem ler mensagens nem textos longos).
+        /// A tela Tickets consulta isto a cada 5s e só recarrega a lista inteira quando muda.
+        /// </summary>
+        public async Task<string> AssinaturaListaChamadosAsync()
+        {
+            using var con = new SqlConnection(_conn);
+            await con.OpenAsync();
+
+            const string sql = @"
+SELECT CONCAT(
+    COUNT(*), ':',
+    ISNULL(CHECKSUM_AGG(CHECKSUM(Codigo, Usuario, Novo, CodSituacao, Prioridade, CodTipo, CodSetor,
+                                 CodCliente, Assunto, UsuarioAbertura, DataHoraUltimaGravacao, UsuarioUltimaGravacao)), 0), ':',
+    (SELECT ISNULL(MAX(Codigo), 0) FROM TicketChamadoD))
+FROM TicketChamadoC
+WHERE CodEmp = @CodEmp
+  AND ISNULL(CodSituacao, 1) <> 3
+  AND ISNULL(ChatInterno, 'N') <> 'S'";
+
+            using var cmd = new SqlCommand(sql, con);
+            AddCodEmp(cmd);
+            return Convert.ToString(await cmd.ExecuteScalarAsync()) ?? "";
         }
 
         public async Task<List<TicketChamadoCModel>> ListarChamadosAsync()
@@ -296,9 +324,34 @@ SELECT
                         AND UPPER(LTRIM(RTRIM(RU.Usuario))) = UPPER(LTRIM(RTRIM(ISNULL(T.Usuario, ''))))
                         AND (ISNULL(RU.Online, 'N') <> 'S'
                              OR (RU.CodUsuarioStatus IS NOT NULL AND ISNULL(RS.Disponivel, 'S') = 'N')))
-         THEN 1 ELSE 0 END AS ResponsavelIndisponivel
+         THEN 1 ELSE 0 END AS ResponsavelIndisponivel,
+    -- Sem atendimento pelas MENSAGENS, não pelo cabeçalho: o cabeçalho fica com WHATSAPP a cada
+    -- mensagem do cliente, mesmo com o atendente conversando. Aqui: desde quando o cliente espera
+    -- (1ª mensagem dele depois da última resposta de um atendente); NULL = já respondido.
+    E.AguardandoDesde
 FROM TicketChamadoC T
 LEFT JOIN Cliente C ON C.Codigo = T.CodCliente AND C.CodEmp = T.CodEmp
+OUTER APPLY (
+    SELECT MAX(D.DataHora) AS UltimaResposta
+    FROM TicketChamadoD D
+    WHERE D.CodEmp = T.CodEmp AND D.CodTicketChamadoC = T.Codigo
+      AND ISNULL(D.EnvioCliente, 'N') = 'N'
+      AND ISNULL(D.MensagemExcluida, 'N') = 'N'
+      AND ISNULL(D.StatusWhatsApp, '') NOT IN ('ia_processing', 'saudacao_auto', 'aguarde_auto')
+      AND UPPER(LTRIM(RTRIM(ISNULL(D.Usuario, '')))) NOT IN
+          ('', 'NOVO', 'WHATSAPP', 'CLIENTE', 'IA', 'EVOLUTTECH', 'BOT', 'SISTEMA', 'AUTOMATICO')
+) A
+OUTER APPLY (
+    SELECT MIN(D.DataHora) AS AguardandoDesde
+    FROM TicketChamadoD D
+    WHERE D.CodEmp = T.CodEmp AND D.CodTicketChamadoC = T.Codigo
+      AND ISNULL(D.EnvioCliente, 'N') = 'S'
+      AND ISNULL(D.MensagemExcluida, 'N') = 'N'
+      -- Só mensagem que ninguém do suporte viu ainda (gravado no banco: vale depois de reiniciar o HELP).
+      -- Abriu o ticket = parou de contar; volta só quando o cliente mandar mensagem nova.
+      AND ISNULL(D.LidoSuporte, 'N') <> 'S'
+      AND (A.UltimaResposta IS NULL OR D.DataHora > A.UltimaResposta)
+) E
 WHERE T.CodEmp = @CodEmp
   AND ISNULL(T.CodSituacao, 1) <> 3
   AND ISNULL(T.ChatInterno, 'N') <> 'S'
@@ -339,7 +392,8 @@ ORDER BY
                     CodTipo = rd.IsDBNull(12) ? 1 : rd.GetInt32(12),
                     Prioridade = rd.IsDBNull(13) ? 2 : rd.GetInt32(13),
                     UsuarioUltimaGravacao = rd.IsDBNull(14) ? "" : rd.GetString(14),
-                    ResponsavelIndisponivel = !rd.IsDBNull(15) && rd.GetInt32(15) == 1
+                    ResponsavelIndisponivel = !rd.IsDBNull(15) && rd.GetInt32(15) == 1,
+                    AguardandoDesde = rd.IsDBNull(16) ? null : rd.GetDateTime(16)
                 });
             }
 
@@ -1561,6 +1615,43 @@ ORDER BY DataHora DESC";
 
             return lista;
         }
+
+        /// <summary>
+        /// Trecho da conversa em volta de uma mensagem de OUTRO ticket (cliente respondeu marcando uma
+        /// mensagem de um atendimento anterior). Retorna as mensagens em ordem, com a marcada no meio.
+        /// </summary>
+        public async Task<TrechoConversa?> BuscarTrechoConversaAsync(int codMensagem, int vizinhos = 6)
+        {
+            int codTicket; DateTime abertura; string assunto;
+            using (var con = new SqlConnection(_conn))
+            {
+                await con.OpenAsync();
+                using var cmd = new SqlCommand(@"
+SELECT TOP 1 D.CodTicketChamadoC, ISNULL(C.DataHoraAbertura, D.DataHora), ISNULL(C.Assunto, '')
+FROM TicketChamadoD D
+INNER JOIN TicketChamadoC C ON C.Codigo = D.CodTicketChamadoC AND C.CodEmp = D.CodEmp
+WHERE D.Codigo = @Cod AND D.CodEmp = @CodEmp", con);
+                AddCodEmp(cmd);
+                cmd.Parameters.AddWithValue("@Cod", codMensagem);
+                using var rd = await cmd.ExecuteReaderAsync();
+                if (!await rd.ReadAsync()) return null;
+                codTicket = rd.GetInt32(0);
+                abertura = rd.GetDateTime(1);
+                assunto = rd.GetString(2);
+            }
+
+            // Reaproveita a mesma leitura do histórico (links de imagem/áudio/vídeo já assinados)
+            var todas = (await BuscarHistoricoAsync(codTicket)).OrderBy(m => m.DataHora).ThenBy(m => m.Codigo).ToList();
+            var pos = todas.FindIndex(m => m.Codigo == codMensagem);
+            if (pos < 0) return null;
+            var inicio = Math.Max(0, pos - vizinhos);
+            var fim = Math.Min(todas.Count, pos + vizinhos + 1);
+            return new TrechoConversa(codTicket, abertura, assunto, codMensagem,
+                todas.GetRange(inicio, fim - inicio), inicio > 0, fim < todas.Count);
+        }
+
+        public sealed record TrechoConversa(int CodTicket, DateTime Abertura, string Assunto,
+            int CodMensagem, List<TicketChamadoDModel> Mensagens, bool TemAntes, bool TemDepois);
 
         public async Task<List<TicketChamadoDModel>> BuscarHistoricoNovasAsync(int id, int ultimoCodigo)
         {
@@ -3575,162 +3666,302 @@ WHERE Codigo = @Id AND CodEmp = @CodEmp", conn);
         // ─────────────────────────────────────────────────────────────────────────────
 
         /// <summary>
-        /// Cria um card do CRM a partir de um ticket de suporte.
-        /// Copia cabeçalho + resumo do histórico como primeira anotação.
-        /// Não cria nenhum vínculo: os dois registros vivem de forma independente.
+        /// "Criar Card no CRM" a partir do ticket do suporte.
+        ///   • Card com a empresa, cliente, nome e WhatsApp do ticket, no funil escolhido
+        ///     (Novo Lead, Contato Feito, Conversa Cliente...).
+        ///   • Se o número já tem card ativo no comercial (mesma regra do WhatsApp), não duplica:
+        ///     o resumo entra nesse card e o funil dele é mantido.
+        ///   • O resumo do ticket vai SEMPRE como NOTA INTERNA (StatusWhatsApp = 'interno',
+        ///     WhatsAppEnviado = 'S'): só o atendente vê, nunca é enviado ao cliente.
+        ///   • Registra no ticket (nota interna) qual card foi aberto.
         /// </summary>
-        public async Task<int> CriarCardAPartirDoTicketAsync(
+        public async Task<CardDoTicketResultado> CriarCardAPartirDoTicketAsync(
             int codTicket,
             string usuarioResponsavel,   // "NOVO" ou nome do atendente
-            int empresa)
+            int empresa,
+            string? funil = null,
+            string? usuarioCriador = null)
         {
-            using var conn = new SqlConnection(_conn);
-            await conn.OpenAsync();
-
-            // ── 1. Lê cabeçalho do ticket ─────────────────────────────────────────
-            string assunto = "", telefone = "", nomeCliente = "";
-            int codCliente = 0;
-
-            using (var cmd = new SqlCommand(@"
-        SELECT
-            ISNULL(T.Assunto,''),
-            ISNULL(T.TelefoneWhatsApp,''),
-            ISNULL(NULLIF(LTRIM(RTRIM(C.Apelido)),''), ISNULL(C.Nome,'')),
-            ISNULL(T.CodCliente, 0)
-        FROM TicketChamadoC T
-        LEFT JOIN Cliente C ON C.Codigo = T.CodCliente AND C.CodEmp = T.CodEmp
-        WHERE T.Codigo = @Cod
-          AND T.CodEmp = @CodEmp", conn))
-            {
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@Cod", codTicket);
-                using var rd = await cmd.ExecuteReaderAsync();
-                if (!await rd.ReadAsync())
-                    throw new Exception("Ticket não encontrado.");
-                assunto = rd.GetString(0);
-                telefone = rd.GetString(1);
-                nomeCliente = rd.GetString(2);
-                codCliente = rd.GetInt32(3);
-            }
-
-            // ── 2. Lê histórico de anotações (últimas 20, ordem cronológica) ──────
-            var linhasHistorico = new List<string>();
-            using (var cmd = new SqlCommand(@"
-        SELECT TOP 20
-            ISNULL(Usuario,'?'),
-            ISNULL(Anotacao,''),
-            DataHora,
-            ISNULL(EnvioCliente,'N')
-        FROM TicketChamadoD
-        WHERE CodEmp = @CodEmp
-          AND CodTicketChamadoC = @Cod
-          AND ISNULL(MensagemExcluida,'N') = 'N'
-          AND ISNULL(StatusWhatsApp,'') <> 'ia_processing'
-          AND ISNULL(Anotacao,'') <> ''
-        ORDER BY DataHora ASC", conn))
-            {
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@Cod", codTicket);
-                using var rd = await cmd.ExecuteReaderAsync();
-                while (await rd.ReadAsync())
-                {
-                    var origem = rd.GetString(3) == "S" ? "Cliente" : rd.GetString(0);
-                    var texto = rd.GetString(1);
-                    var data = rd.GetDateTime(2).ToString("dd/MM/yyyy HH:mm");
-                    if (texto.Length > 300) texto = texto[..300] + "...";
-                    linhasHistorico.Add($"[{data}] {origem}: {texto}");
-                }
-            }
-
-            var resumo = linhasHistorico.Count > 0
-                ? "📋 Histórico do Suporte:\n" + string.Join("\n", linhasHistorico)
-                : "📋 Ticket sem histórico de anotações.";
-
-            var descricaoCard = !string.IsNullOrWhiteSpace(nomeCliente)
-                ? nomeCliente
-                : assunto;
-
-            if (descricaoCard.Length > 200)
-                descricaoCard = descricaoCard[..200];
-
             var responsavel = string.IsNullOrWhiteSpace(usuarioResponsavel)
                 ? "NOVO"
                 : usuarioResponsavel.Trim().ToUpper();
+            var criador = string.IsNullOrWhiteSpace(usuarioCriador)
+                ? responsavel
+                : usuarioCriador.Trim().ToUpper();
+            var funilCard = string.IsNullOrWhiteSpace(funil) ? "RA" : funil.Trim().ToUpperInvariant();
+            if (funilCard.Length > 5) funilCard = "RA";
+            if (empresa <= 0) empresa = CodEmpAtual;
 
-            // ── 3. Insere CRMC ────────────────────────────────────────────────────
-            int codCard;
-            using (var cmd = new SqlCommand(@"
-            DECLARE @NovoCard TABLE (Codigo INT);
+            const string LIMPA_WA =
+                "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(TelefoneWhatsApp,''),'(',''),')',''),'-',''),' ',''),'+',''),'.','')";
+            const string LIMPA_CEL =
+                "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(Celular,''),'(',''),')',''),'-',''),' ',''),'+',''),'.','')";
 
-            INSERT INTO CRMC
-            (
-                Descricao, CodCliente, NomeCliente,
-                Telefone, Celular, TelefoneWhatsApp,
-                Whats, Ligacao, Telegram,
-                DataCriacao, DataHoraUltimaGravacao,
-                UsuarioCard, Status, Funil,
-                Novo, CodEmp
-            )
-            OUTPUT INSERTED.Codigo INTO @NovoCard
-            VALUES
-            (
-                @Descricao, @CodCliente, @NomeCliente,
-                @Telefone, @Telefone, @Telefone,
-                'N', 'N', 'N',
-                GETDATE(), GETDATE(),
-                @Usuario, 'ABERTO', 'RA',
-                'S', @Empresa
-            );
+            using var conn = new SqlConnection(_conn);
+            await conn.OpenAsync();
+            using var tx = conn.BeginTransaction();
 
-            SELECT Codigo FROM @NovoCard;", conn))
+            try
             {
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@Descricao", descricaoCard);
-                AddCodEmp(cmd);
-                cmd.Parameters.Add("@CodCliente", System.Data.SqlDbType.Int).Value =
-                    codCliente > 0 ? codCliente : System.DBNull.Value;
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@NomeCliente", nomeCliente);
-                AddCodEmp(cmd);
-                cmd.Parameters.Add("@Telefone", System.Data.SqlDbType.VarChar, 50).Value =
-                    string.IsNullOrWhiteSpace(telefone) ? System.DBNull.Value : (object)telefone;
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@Usuario", responsavel);
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@Empresa", empresa);
+                // ── 1. Cabeçalho do ticket ────────────────────────────────────────────
+                string assunto, telefone, nomeCliente, contato, responsavelTicket;
+                int codCliente;
 
-                codCard = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+                using (var cmd = new SqlCommand(@"
+SELECT
+    ISNULL(T.Assunto, ''),
+    ISNULL(T.TelefoneWhatsApp, ''),
+    ISNULL(NULLIF(LTRIM(RTRIM(C.Apelido)), ''), ISNULL(C.Nome, '')),
+    ISNULL(T.CodCliente, 0),
+    ISNULL(T.UsuarioAbertura, ''),
+    ISNULL(T.Usuario, '')
+FROM TicketChamadoC T
+LEFT JOIN Cliente C ON C.Codigo = T.CodCliente AND C.CodEmp = T.CodEmp
+WHERE T.Codigo = @Cod
+  AND T.CodEmp = @Emp", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@Cod", codTicket);
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    using var rd = await cmd.ExecuteReaderAsync();
+                    if (!await rd.ReadAsync())
+                        throw new Exception("Ticket não encontrado.");
+                    assunto = rd.GetString(0).Trim();
+                    telefone = rd.GetString(1).Trim();
+                    nomeCliente = rd.GetString(2).Trim();
+                    codCliente = rd.GetInt32(3);
+                    contato = rd.GetString(4).Trim();
+                    responsavelTicket = rd.GetString(5).Trim();
+                }
+
+                var temWhatsApp = new string(telefone.Where(char.IsDigit).ToArray()).Length >= 10;
+                if (temWhatsApp) telefone = TelefoneBR.Normalizar(telefone);
+
+                // ── 2. Número já tem card ativo? Usa ele (mesma regra do WhatsApp) ──────
+                int codCard = 0;
+                string funilExistente = "";
+                if (temWhatsApp)
+                {
+                    var variantes = TelefoneBR.GerarVariantes(telefone);
+                    if (variantes.Count > 0)
+                    {
+                        var pTel = variantes.Select((_, i) => "@T" + i).ToList();
+                        var inTel = string.Join(",", pTel);
+                        using var cmd = new SqlCommand($@"
+SELECT TOP 1 Codigo, ISNULL(Funil, '')
+FROM CRMC
+WHERE CodEmp = @Emp
+  AND ({LIMPA_WA} IN ({inTel}) OR {LIMPA_CEL} IN ({inTel}))
+  AND (
+        UPPER(ISNULL(Status,'')) NOT IN ('FECHADO','CONCLUIDO','PERDIDO','FINALIZADO','CANCELADO')
+        OR DataHoraUltimaGravacao >= DATEADD(HOUR, -24, GETDATE())
+      )
+ORDER BY Codigo DESC", conn, tx);
+                        cmd.Parameters.AddWithValue("@Emp", empresa);
+                        for (int i = 0; i < variantes.Count; i++) cmd.Parameters.AddWithValue(pTel[i], variantes[i]);
+                        using var rd = await cmd.ExecuteReaderAsync();
+                        if (await rd.ReadAsync())
+                        {
+                            codCard = rd.GetInt32(0);
+                            funilExistente = rd.GetString(1).Trim();
+                        }
+                    }
+                }
+                var reaproveitado = codCard > 0;
+
+                // ── 3. Resumo do ticket (últimas 30 mensagens, em ordem) ────────────────
+                var linhas = new List<string>();
+                using (var cmd = new SqlCommand(@"
+SELECT X.Usuario, X.Anotacao, X.DataHora, X.EnvioCliente, X.Interno, X.TemImagem, X.TemAudio, X.TemVideo
+FROM (
+    SELECT TOP 30
+        ISNULL(Usuario, '') AS Usuario,
+        ISNULL(Anotacao, '') AS Anotacao,
+        DataHora,
+        ISNULL(EnvioCliente, 'N') AS EnvioCliente,
+        ISNULL(Interno, 'N') AS Interno,
+        CASE WHEN Imagem IS NOT NULL THEN 1 ELSE 0 END AS TemImagem,
+        CASE WHEN Audio IS NOT NULL THEN 1 ELSE 0 END AS TemAudio,
+        CASE WHEN Video IS NOT NULL THEN 1 ELSE 0 END AS TemVideo,
+        Codigo
+    FROM TicketChamadoD
+    WHERE CodEmp = @Emp
+      AND CodTicketChamadoC = @Cod
+      AND ISNULL(MensagemExcluida, 'N') = 'N'
+      AND ISNULL(StatusWhatsApp, '') NOT IN ('ia_processing')
+      AND ISNULL(Anotacao, '') NOT LIKE 'Celular WhatsApp:%'
+      AND (ISNULL(Anotacao, '') <> '' OR Imagem IS NOT NULL OR Audio IS NOT NULL OR Video IS NOT NULL)
+    ORDER BY DataHora DESC, Codigo DESC
+) X
+ORDER BY X.DataHora ASC, X.Codigo ASC", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    cmd.Parameters.AddWithValue("@Cod", codTicket);
+                    using var rd = await cmd.ExecuteReaderAsync();
+                    while (await rd.ReadAsync())
+                    {
+                        var deCliente = rd.GetString(3) == "S";
+                        var origem = deCliente
+                            ? (string.IsNullOrWhiteSpace(contato) ? "Cliente" : contato)
+                            : (string.IsNullOrWhiteSpace(rd.GetString(0)) ? "Suporte" : rd.GetString(0).Trim());
+                        if (rd.GetString(4) == "S") origem += " (nota interna)";
+                        var texto = rd.GetString(1).Trim();
+                        if (texto.Length == 0)
+                            texto = rd.GetInt32(6) == 1 ? "[áudio]" : rd.GetInt32(7) == 1 ? "[vídeo]" : "[arquivo/imagem]";
+                        if (texto.Length > 400) texto = texto[..400] + "...";
+                        linhas.Add($"[{rd.GetDateTime(2):dd/MM HH:mm}] {origem}: {texto}");
+                    }
+                }
+
+                var cab = new StringBuilder();
+                cab.AppendLine("🔒 NOTA INTERNA — resumo do suporte (não é enviado ao cliente)");
+                cab.AppendLine($"Ticket #{codTicket}: {(string.IsNullOrWhiteSpace(assunto) ? "(sem assunto)" : assunto)}");
+                if (codCliente > 0) cab.AppendLine($"Cliente: {codCliente} - {nomeCliente}");
+                if (!string.IsNullOrWhiteSpace(contato) && !contato.Equals(nomeCliente, StringComparison.OrdinalIgnoreCase))
+                    cab.AppendLine($"Contato: {contato}");
+                if (temWhatsApp) cab.AppendLine($"WhatsApp: {telefone}");
+                if (!string.IsNullOrWhiteSpace(responsavelTicket)) cab.AppendLine($"Responsável no suporte: {responsavelTicket}");
+                cab.AppendLine($"Enviado ao comercial por: {criador}");
+                cab.AppendLine();
+                cab.Append(linhas.Count > 0
+                    ? "📋 Conversa no suporte:\n" + string.Join("\n", linhas)
+                    : "📋 Ticket sem histórico de mensagens.");
+                var resumo = cab.ToString();
+
+                // ── 4. Cria o card (quando não havia um ativo) ──────────────────────────
+                if (!reaproveitado)
+                {
+                    // Nome do card: cliente do cadastro; senão o contato do WhatsApp; senão o assunto
+                    var descricaoCard = !string.IsNullOrWhiteSpace(nomeCliente) ? nomeCliente
+                                      : !string.IsNullOrWhiteSpace(contato) && !contato.Equals("WHATSAPP", StringComparison.OrdinalIgnoreCase) ? contato
+                                      : !string.IsNullOrWhiteSpace(assunto) ? assunto
+                                      : telefone;
+                    if (descricaoCard.Length > 150) descricaoCard = descricaoCard[..150];
+                    var nomeClienteCard = nomeCliente.Length > 150 ? nomeCliente[..150] : nomeCliente;
+
+                    using var cmd = new SqlCommand(@"
+INSERT INTO CRMC
+(
+    Descricao, CodCliente, NomeCliente,
+    Telefone, Celular, TelefoneWhatsApp,
+    Whats, Ligacao, Telegram,
+    DataCriacao, DataHoraUltimaGravacao, UsuarioUltimaGravacao,
+    UsuarioCard, Status, Funil,
+    Novo, CodEmp
+)
+OUTPUT INSERTED.Codigo
+VALUES
+(
+    @Descricao, @CodCliente, @NomeCliente,
+    NULL, @Telefone, @Telefone,
+    @Whats, 'N', 'N',
+    GETDATE(), GETDATE(), @Criador,
+    @Usuario, 'ABERTO', @Funil,
+    'S', @Emp
+)", conn, tx);
+                    cmd.Parameters.AddWithValue("@Descricao", descricaoCard);
+                    cmd.Parameters.Add("@CodCliente", SqlDbType.Int).Value =
+                        codCliente > 0 ? codCliente : DBNull.Value;
+                    cmd.Parameters.Add("@NomeCliente", SqlDbType.VarChar, 150).Value =
+                        string.IsNullOrWhiteSpace(nomeClienteCard) ? DBNull.Value : nomeClienteCard;
+                    cmd.Parameters.Add("@Telefone", SqlDbType.VarChar, 20).Value =
+                        temWhatsApp ? telefone : DBNull.Value;
+                    cmd.Parameters.AddWithValue("@Whats", temWhatsApp ? "S" : "N");
+                    cmd.Parameters.AddWithValue("@Criador", criador);
+                    cmd.Parameters.AddWithValue("@Usuario", responsavel);
+                    cmd.Parameters.AddWithValue("@Funil", funilCard);
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+
+                    codCard = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+                }
+                else
+                {
+                    // Card já ativo: só avisa o responsável (mantém funil e responsável)
+                    using var cmd = new SqlCommand(@"
+UPDATE CRMC
+SET Novo = 'S',
+    DataHoraUltimaGravacao = GETDATE(),
+    UsuarioUltimaGravacao = @Criador,
+    CodCliente = CASE WHEN ISNULL(CodCliente, 0) = 0 AND @CodCliente > 0 THEN @CodCliente ELSE CodCliente END
+WHERE Codigo = @Cod AND CodEmp = @Emp", conn, tx);
+                    cmd.Parameters.AddWithValue("@Criador", criador);
+                    cmd.Parameters.AddWithValue("@CodCliente", codCliente);
+                    cmd.Parameters.AddWithValue("@Cod", codCard);
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                // ── 5. Resumo como NOTA INTERNA no card (nunca vai para o WhatsApp) ─────
+                using (var cmd = new SqlCommand(@"
+INSERT INTO CRMAnotacao
+(
+    CodEmp, CodCRMC, DataHora, Anotacao, Funil, Usuario,
+    LidoCliente, LidoSuporte, Alterado, MensagemExcluida,
+    EnvioCliente, StatusWhatsApp, WhatsAppEnviado
+)
+VALUES
+(
+    @Emp, @Cod, GETDATE(), @Texto, @Funil, @Usuario,
+    'N', 'N', 'N', 'N',
+    'N', 'interno', 'S'
+)", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    cmd.Parameters.AddWithValue("@Cod", codCard);
+                    cmd.Parameters.AddWithValue("@Texto", resumo);
+                    cmd.Parameters.AddWithValue("@Funil", reaproveitado ? funilExistente : funilCard);
+                    cmd.Parameters.AddWithValue("@Usuario", criador);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                // ── 6. Registra no ticket (nota interna, também não vai para o cliente) ─
+                using (var cmd = new SqlCommand(@"
+INSERT INTO TicketChamadoD
+(CodEmp, CodTicketChamadoC, Anotacao, DataHora, Usuario,
+ LidoSuporte, EnvioCliente, StatusWhatsApp, WhatsAppEnviado, Interno, MensagemExcluida)
+VALUES
+(@Emp, @Cod, @Texto, GETDATE(), @Usuario,
+ 'S', 'N', 'interno', 'S', 'S', 'N')", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@Emp", empresa);
+                    cmd.Parameters.AddWithValue("@Cod", codTicket);
+                    cmd.Parameters.AddWithValue("@Usuario", criador);
+                    cmd.Parameters.AddWithValue("@Texto", reaproveitado
+                        ? $"👤 Resumo enviado para o card #{codCard} do CRM (já estava ativo no comercial)."
+                        : $"👤 Card #{codCard} criado no CRM — {NomeFunilCard(funilCard)} (responsável: {responsavel}).");
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                tx.Commit();
+
+                _monitor.Log(LogCategory.CRM, LogSeverity.Success,
+                    reaproveitado
+                        ? $"Resumo do ticket #{codTicket} adicionado ao card ativo #{codCard}"
+                        : $"Card CRM #{codCard} criado a partir do ticket #{codTicket}",
+                    $"responsavel={responsavel} funil={funilCard} criador={criador}");
+
+                return new CardDoTicketResultado(codCard, reaproveitado, reaproveitado ? funilExistente : funilCard);
             }
-
-            // ── 4. Insere anotação inicial com resumo do ticket ───────────────────
-            using (var cmd = new SqlCommand(@"
-            INSERT INTO CRMAnotacao
-            (
-                CodEmp, CodCRMC, DataHora, Anotacao, Funil, Usuario,
-                LidoCliente, LidoSuporte, Alterado, MensagemExcluida,
-                EnvioCliente, StatusWhatsApp, WhatsAppEnviado
-            )
-            VALUES
-            (
-                @CodEmp, @Cod, GETDATE(), @Texto, 'RA', @Usuario,
-                'N', 'S', 'N', 'N',
-                'N', 'interno', 'S'
-            )", conn))
+            catch (Exception ex)
             {
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@Cod", codCard);
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@Texto", resumo);
-                AddCodEmp(cmd);
-                cmd.Parameters.AddWithValue("@Usuario", responsavel);
-                await cmd.ExecuteNonQueryAsync();
+                try { tx.Rollback(); } catch { }
+                _monitor.LogException(LogCategory.CRM, ex,
+                    $"CriarCardAPartirDoTicketAsync ticket #{codTicket} responsavel={responsavel}");
+                throw;
             }
-
-            _monitor.Log(LogCategory.CRM, LogSeverity.Success,    // ← ADD
-    $"Card CRM #{codCard} criado a partir do ticket #{codTicket}",
-    $"responsavel={responsavel}");
-            return codCard;
         }
+
+        private static string NomeFunilCard(string funil) => funil.Trim().ToUpperInvariant() switch
+        {
+            "RA" => "Novo Lead",
+            "EP" => "Contato Feito",
+            "FU" => "Qualificado",
+            "NO" => "Nutrição",
+            "PF" => "Pendente Fechamento",
+            "IM" => "Implantação",
+            "CC" => "Conversa Cliente",
+            "SC" => "Sem Contato",
+            var f => f
+        };
 
         /// <summary>
         /// Quando o atendente vincula manualmente um cliente a um ticket de WhatsApp,

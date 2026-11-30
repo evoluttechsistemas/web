@@ -104,6 +104,7 @@ BuscaCRM(int companyId, string user)
         new("NO","Negociação"),
         new("RA","Reunião Agendada"),
         new("PF","Pendente Fechamento"),
+        new("CC","Conversa Cliente"),
     };
 
         decimal totalProducts = 0m, totalServices = 0m;
@@ -119,17 +120,20 @@ BuscaCRM(int companyId, string user)
         ISNULL(C.ScoreTemperatura, 0) AS ScoreTemperatura,
         C.DataCriacao
     FROM CRMC C
-    LEFT JOIN (
-        SELECT CodCRMC, MAX(DataHora) AS UltimaDataHora 
-        FROM CRMAnotacao
-        WHERE CodEmp = @CodEmp
-          AND ISNULL(MensagemExcluida, 'N') = 'N'
-          AND Usuario IS NOT NULL
-          AND Usuario <> ''
-          AND Anotacao NOT LIKE 'WhatsApp visualizado pelo usuário%'
-        GROUP BY CodCRMC
-    ) A ON A.CodCRMC = C.Codigo
-    WHERE ISNULL(C.Status,'ABERTO') NOT IN ('CONCLUIDO','PERDIDO','CANCELADO')
+    -- Última mensagem só dos cards listados (pelo índice CodCRMC + DataHora). Antes agrupava
+    -- TODAS as anotações da empresa e lia o texto de cada uma, a cada 3s por usuário no CRM.
+    OUTER APPLY (
+        SELECT TOP 1 X.DataHora AS UltimaDataHora
+        FROM CRMAnotacao X
+        WHERE X.CodCRMC = C.Codigo
+          AND X.CodEmp = @CodEmp
+          AND ISNULL(X.MensagemExcluida, 'N') = 'N'
+          AND X.Usuario IS NOT NULL
+          AND X.Usuario <> ''
+          AND X.Anotacao NOT LIKE 'WhatsApp visualizado pelo usuário%'
+        ORDER BY X.DataHora DESC
+    ) A
+    WHERE ISNULL(C.Status,'ABERTO') NOT IN ('CONCLUIDO','PERDIDO','FINALIZADO','CANCELADO')
     AND C.CodEmp = @CodEmp
     AND (
         C.Funil = 'IM'
@@ -203,16 +207,19 @@ BuscaCRM(int companyId, string user)
     SELECT C.Codigo, C.Descricao, C.Funil,
            ISNULL(CONVERT(varchar, A.UltimaDataHora, 103), '01/01/2000') AS UltimaDataHora
     FROM CRMC C
-    LEFT JOIN (
-        SELECT CodCRMC, MAX(DataHora) AS UltimaDataHora 
-        FROM CRMAnotacao
-        WHERE CodEmp = @CodEmp
-          AND ISNULL(MensagemExcluida, 'N') = 'N'
-          AND Usuario IS NOT NULL
-          AND Usuario <> ''
-          AND Anotacao NOT LIKE 'WhatsApp visualizado pelo usuário%'
-        GROUP BY CodCRMC
-    ) A ON A.CodCRMC = C.Codigo
+    -- Última mensagem só dos cards listados (pelo índice CodCRMC + DataHora). Antes agrupava
+    -- TODAS as anotações da empresa e lia o texto de cada uma, a cada 3s por usuário no CRM.
+    OUTER APPLY (
+        SELECT TOP 1 X.DataHora AS UltimaDataHora
+        FROM CRMAnotacao X
+        WHERE X.CodCRMC = C.Codigo
+          AND X.CodEmp = @CodEmp
+          AND ISNULL(X.MensagemExcluida, 'N') = 'N'
+          AND X.Usuario IS NOT NULL
+          AND X.Usuario <> ''
+          AND X.Anotacao NOT LIKE 'WhatsApp visualizado pelo usuário%'
+        ORDER BY X.DataHora DESC
+    ) A
     WHERE C.Status = 'ABERTO'
       AND C.CodEmp = @CodEmp
       AND C.Funil = 'IM'

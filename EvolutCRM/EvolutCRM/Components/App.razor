@@ -7,7 +7,7 @@
     <base href="/" />
 
     <link rel="stylesheet" href="app.css?v=@DateTime.Now.Ticks" />
-    <link rel="stylesheet" href="EvolutCRM.styles.css" />
+    <link rel="stylesheet" href="EvolutCRM.styles.css?v=@VersaoCss" />
     <link rel="stylesheet" href="css/reunioes.css?v=2" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
     <link rel="icon" type="image/x-icon" href="images/favicon.ico" />
@@ -32,7 +32,7 @@
 
     <script src="/js/crm-notify.js?v=6"></script>
     <script src="/js/ticket-audio.js"></script>
-    <script src="/js/paste-image.js?v=3"></script>
+    <script src="/js/paste-image.js?v=4"></script>
     <script src="/js/assistente-ia.js?v=1"></script>
     <script src="_framework/blazor.web.js" autostart="false"></script>
     <script src="/js/screen-recorder.js"></script>
@@ -366,5 +366,10 @@
     </script>
 
 </body>
-
 </html>
+
+@code {
+    // Muda a cada publicação (data da DLL): o navegador/HelpDesktop não fica com o CSS das telas antigo em cache
+    private static readonly string VersaoCss =
+        System.IO.File.GetLastWriteTimeUtc(typeof(App).Assembly.Location).Ticks.ToString();
+}

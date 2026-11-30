@@ -1,8 +1,11 @@
 ﻿@* Faixa da equipe no topo (igual à do HELP, sem o chat): quem está online, o status de cada um
    (cor do anel), quantos atendimentos cada um tem e quantos estão disponíveis.
-   Tocar na faixa abre a lista completa. Atualiza a cada 20s. *@
+   Tocar num colega abre a conversa do chat da equipe com ele; tocar no resto da faixa abre a lista
+   completa (de lá também dá para abrir a conversa de qualquer um). Atualiza a cada 20s. *@
 @implements IDisposable
 @inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Nav
 
 @if (_carregou)
 {
@@ -10,7 +13,8 @@
         <div class="mb-eq-avatares">
             @foreach (var m in Online)
             {
-                <span class="mb-eq-membro" title="@Dica(m)">
+                <span class="mb-eq-membro @(EhEu(m) ? "" : "mb-eq-conversar") @(_abrindo == m.Usuario ? "abrindo" : "")" title="@Dica(m)"
+                      @onclick="() => TocarMembroAsync(m)" @onclick:stopPropagation="!EhEu(m)">
                     <span class="mb-eq-av" style="background:@Formato.Cor(m.Usuario); box-shadow:0 0 0 2px var(--mb-topo), 0 0 0 4px @m.Cor;">
                         @Formato.Iniciais(m.Usuario)
                     </span>
@@ -35,6 +39,7 @@
                 <span>@Online.Count() online · @TextoDisponiveis</span>
                 <button class="mb-icone-botao" aria-label="Fechar" @onclick="() => _painel = false"><Icone Nome="fechar" /></button>
             </div>
+            @if (!string.IsNullOrEmpty(_erro)) { <div class="mb-erro" role="alert">@_erro</div> }
 
             <div class="mb-eq-lista">
                 @foreach (var m in Online)
@@ -50,6 +55,13 @@
                         {
                             <span class="mb-eq-tempo">@m.Tempo</span>
                         }
+                        @if (!EhEu(m))
+                        {
+                            <button class="mb-icone-botao mb-eq-chat" aria-label="Conversar com @m.Usuario" disabled="@(_abrindo != null)"
+                                    @onclick="() => AbrirConversaAsync(m.Usuario)">
+                                @if (_abrindo == m.Usuario) { <span class="mb-girando"></span> } else { <Icone Nome="chat" /> }
+                            </button>
+                        }
                     </div>
                 }
 
@@ -59,7 +71,8 @@
                     <div class="mb-eq-off">
                         @foreach (var m in Offline)
                         {
-                            <span class="mb-eq-off-nome">@m.Usuario</span>
+                            <button class="mb-eq-off-nome" disabled="@(_abrindo != null || EhEu(m))" title="Conversar com @m.Usuario"
+                                    @onclick="() => AbrirConversaAsync(m.Usuario)">@(_abrindo == m.Usuario ? "Abrindo…" : m.Usuario)</button>
                         }
                     </div>
                 }
@@ -73,6 +86,40 @@
     private bool _carregou;
     private bool _painel;
     private CancellationTokenSource? _cts;
+    private string? _abrindo;
+    private string _erro = "";
+
+    private bool EhEu(MobileEquipeMembroDto m) => m.Usuario.Equals(Auth.Usuario, StringComparison.OrdinalIgnoreCase);
+
+    // Na faixa: colega → abre a conversa; você mesmo → abre a lista da equipe
+    private async Task TocarMembroAsync(MobileEquipeMembroDto m)
+    {
+        if (EhEu(m)) return;   // o clique sobe para a faixa e abre o painel
+        await AbrirConversaAsync(m.Usuario);
+    }
+
+    /// <summary>Abre a conversa do chat da equipe com o colega (cria se ainda não existe).</summary>
+    private async Task AbrirConversaAsync(string usuario)
+    {
+        if (_abrindo != null) return;
+        _abrindo = usuario;
+        _erro = "";
+        try
+        {
+            var cod = await Api.ChatIniciarAsync(usuario);
+            if (cod > 0)
+            {
+                _painel = false;
+                Nav.NavigateTo($"chat/{cod}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            _erro = ex.Message;
+            _painel = true;   // mostra o erro na lista da equipe
+        }
+        finally { _abrindo = null; }
+    }
 
     // Disponíveis primeiro, depois os ocupados; dentro de cada grupo, por nome (igual ao HELP)
     private IEnumerable<MobileEquipeMembroDto> Online => _membros

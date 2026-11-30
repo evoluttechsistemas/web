@@ -1,0 +1,507 @@
+﻿@using System.Globalization
+@using EvolutCRM.Models
+@using EvolutCRM.Services
+@implements IAsyncDisposable
+@inject BoletoInterService Boletos
+@inject UserState UserState
+@inject ILogger<CobrancaAutomatica> Logger
+
+@* Cobrança automática em lote (Financeiro → Baixa a receber → Cobrança).
+   Mesmo funcionamento do envio automático de boletos: monta a lista, confere e inicia;
+   o servidor envia 1 cliente por minuto (seg–sex, 08h–18h) e para quando a lista termina. *@
+
+@if (Liberado)
+{
+<section class="bi-page bi-embutido">
+    @if (!string.IsNullOrWhiteSpace(Mensagem))
+    {
+        <div class="bi-message" role="status">@Mensagem</div>
+    }
+
+    <div class="bi-lote">
+        @if (LoteMostrado is { } lote)
+        {
+            var visiveis = lote.Itens.Where(i => FiltroLote == "" || GrupoItem(i.Status) == FiltroLote).ToList();
+            <div class="bi-lote-cabeca">
+                <div class="bi-lote-titulo">
+                    <span class="@($"bi-badge lote-{lote.Status.ToLowerInvariant()}")">@StatusLote(lote.Status)</span>
+                    <strong>Cobrança automática · lote #@lote.Codigo</strong>
+                    <small>WhatsApp @lote.Instancia · iniciado por @lote.Usuario às @lote.CriadoEm.ToString("HH:mm") de @lote.CriadoEm.ToString("dd/MM")</small>
+                </div>
+                <div class="bi-actions">
+                    @if (CancelandoLote)
+                    {
+                        <span class="bi-lote-confirma">Cancelar? Os clientes que estão na fila não serão cobrados.</span>
+                        <button class="bi-perigo-cheio" disabled="@Ocupado" @onclick="() => AlterarLoteAsync(lote, cancelar: true)">Sim, cancelar</button>
+                        <button class="bi-secondary" disabled="@Ocupado" @onclick="() => CancelandoLote = false">Voltar</button>
+                    }
+                    else
+                    {
+                        @if (lote.Status == "ATIVO") { <button class="bi-secondary" disabled="@Ocupado" @onclick="() => AlterarLoteAsync(lote, pausar: true)">⏸ Pausar</button> }
+                        @if (lote.Status == "PAUSADO") { <button disabled="@Ocupado" @onclick="() => AlterarLoteAsync(lote, continuar: true)">▶ Continuar</button> }
+                        @if (lote.Status is "ATIVO" or "PAUSADO")
+                        {
+                            <button class="bi-secondary bi-perigo" disabled="@Ocupado" @onclick="() => CancelandoLote = true">Cancelar cobrança</button>
+                        }
+                        else
+                        {
+                            <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharResumoLote">Fechar</button>
+                        }
+                    }
+                </div>
+            </div>
+
+            <div class="bi-lote-progresso">
+                <div class="bi-lote-barra"><span style="width:@(lote.Total == 0 ? 0 : lote.Feitos * 100 / lote.Total)%"></span></div>
+                <span><strong>@lote.Feitos</strong> de @lote.Total</span>
+            </div>
+            <p class="bi-lote-agora">@AgoraLote(lote)</p>
+            @if (lote.Motivo.Length > 0 && lote.Status == "PAUSADO") { <p class="bi-warning">@lote.Motivo</p> }
+
+            <div class="bi-chips">
+                @foreach (var (chave, nome) in GruposItem)
+                {
+                    var qtd = chave == "" ? lote.Itens.Count : lote.Itens.Count(i => GrupoItem(i.Status) == chave);
+                    if (chave != "" && qtd == 0) continue;
+                    <button class="@($"bi-chip chip-{(chave == "" ? "todos" : chave)} {(FiltroLote == chave ? "ativo" : "")}")"
+                        @onclick="() => { FiltroLote = chave; MostrarListaLote = true; }">@nome <b>@qtd</b></button>
+                }
+                <button class="bi-link" @onclick="() => MostrarListaLote = !MostrarListaLote">@(MostrarListaLote ? "Esconder clientes ▴" : "Ver clientes ▾")</button>
+            </div>
+
+            @if (MostrarListaLote)
+            {
+                <div class="bi-lote-lista">
+                    @foreach (var i in visiveis)
+                    {
+                        <div class="bi-lote-linha" @key="i.CodCliente">
+                            <span class="@($"bi-ponto ponto-{GrupoItem(i.Status)}")"></span>
+                            <div class="bi-lote-quem"><strong>#@i.CodCliente · @i.Cliente</strong>
+                                <small>@i.Titulos título(s) · @i.Valor.ToString("C", Br) · @i.Telefone</small></div>
+                            <div class="bi-lote-sit"><strong>@StatusItem(i.Status)</strong>
+                                @if (i.Mensagem.Length > 0) { <small>@i.Mensagem</small> }
+                                @if (i.ProcessadoEm is { } em && i.Processado) { <small>@em.ToString("dd/MM HH:mm")</small> }
+                            </div>
+                        </div>
+                    }
+                    @if (visiveis.Count == 0) { <p class="bi-vazio">Nenhum cliente nesta situação.</p> }
+                </div>
+            }
+        }
+        else if (Previa is not null)
+        {
+            var entram = Previa.Where(p => p.Acao == "ENVIAR").ToList();
+            var marcados = entram.Where(p => !Desmarcados.Contains(p.CodCliente)).ToList();
+            var visiveis = Previa.Where(p => FiltroPrevia == "" || p.Acao == FiltroPrevia).ToList();
+            var nomeInstancia = Instancias.FirstOrDefault(i => i.Codigo == InstanciaLote)?.Nome;
+            var bloqueio = marcados.Count == 0 ? "Marque pelo menos um cliente."
+                : InstanciaLote <= 0 ? "Escolha por qual WhatsApp enviar."
+                : "";
+
+            <div class="bi-lote-cabeca">
+                <div class="bi-lote-titulo">
+                    <strong>Cobrança automática · prévia</strong>
+                    <small>Todos os títulos vencidos em aberto (os mesmos da lista abaixo) · @Previa.Count cliente(s) devendo</small>
+                </div>
+                <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharPrevia">Fechar</button>
+            </div>
+
+            <div class="bi-lote-passos">
+                <label>Enviar pelo WhatsApp<select @bind="InstanciaLote" disabled="@(Ocupado || ConfirmandoLote)">
+                    <option value="0">Escolha a instância…</option>
+                    @foreach (var i in Instancias) { <option value="@i.Codigo">@i.Nome</option> }
+                </select></label>
+                <div class="bi-lote-total">
+                    <strong>@marcados.Count</strong> clientes · @(marcados.Sum(p => p.Valor).ToString("C", Br))
+                    <small>cerca de @TempoEstimado(marcados.Count), 1 por minuto (seg–sex, 08h–18h) · envia uma vez e termina</small>
+                </div>
+                @if (ConfirmandoLote)
+                {
+                    <div class="bi-lote-confirmar">
+                        <span>Enviar a cobrança para <strong>@marcados.Count</strong> clientes pelo WhatsApp <strong>@nomeInstancia</strong>?</span>
+                        <div class="bi-actions">
+                            <button disabled="@Ocupado" @onclick="IniciarLoteAsync">Sim, iniciar</button>
+                            <button class="bi-secondary" disabled="@Ocupado" @onclick="() => ConfirmandoLote = false">Voltar</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <button class="bi-iniciar" disabled="@(Ocupado || bloqueio.Length > 0)" title="@bloqueio"
+                        @onclick="() => ConfirmandoLote = true">▶ Iniciar cobrança automática</button>
+                }
+            </div>
+            @if (bloqueio.Length > 0 && !ConfirmandoLote) { <p class="bi-lote-dica">@bloqueio</p> }
+
+            @* Clientes que nunca entram na cobrança automática: fica gravado para os próximos lotes *@
+            <div class="bi-fora">
+                <div class="bi-fora-topo">
+                    <div><strong>Clientes fora da cobrança automática (@ClientesFora.Count)</strong>
+                        <small>Não recebem a cobrança automática em nenhum lote, até você tirar da lista.</small></div>
+                    <div class="bi-fora-busca">
+                        <input value="@BuscaFora" @oninput="AoDigitarFora" disabled="@ConfirmandoLote"
+                            placeholder="Buscar cliente para colocar na lista (nome, código ou CPF/CNPJ)" />
+                        @if (ResultadosFora.Count > 0)
+                        {
+                            <div class="bi-fora-resultados">
+                                @foreach (var c in ResultadosFora)
+                                {
+                                    var jaEsta = ClientesFora.Any(x => x.CodCliente == c.Codigo);
+                                    <button class="bi-fora-opcao" disabled="@(Ocupado || jaEsta)" @onclick="() => ColocarForaAsync(c.Codigo)">
+                                        <span><strong>@c.Nome</strong><small>#@c.Codigo@(c.Documento.Length > 0 ? " · " + c.Documento : "")</small></span>
+                                        <em>@(jaEsta ? "já está na lista" : "+ não cobrar")</em>
+                                    </button>
+                                }
+                            </div>
+                        }
+                        else if (BuscaFora.Trim().Length >= 2 && !BuscandoFora)
+                        {
+                            <div class="bi-fora-resultados"><p class="bi-vazio">Nenhum cliente com esse nome.</p></div>
+                        }
+                    </div>
+                </div>
+                @if (ClientesFora.Count > 0)
+                {
+                    <div class="bi-fora-tags">
+                        @foreach (var c in ClientesFora)
+                        {
+                            <span class="bi-fora-tag" title="Incluído por @c.Usuario em @c.CriadoEm.ToString("dd/MM/yyyy")">
+                                @c.Nome
+                                <button disabled="@(Ocupado || ConfirmandoLote)" title="Tirar da lista (volta a receber a cobrança automática)"
+                                    @onclick="() => TirarDeForaAsync(c.CodCliente)">✕</button>
+                            </span>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="bi-chips">
+                @foreach (var (chave, nome) in GruposPrevia)
+                {
+                    var qtd = chave == "" ? Previa.Count : Previa.Count(p => p.Acao == chave);
+                    if (chave != "" && qtd == 0) continue;
+                    <button class="@($"bi-chip chip-{(chave == "" ? "todos" : chave.ToLowerInvariant())} {(FiltroPrevia == chave ? "ativo" : "")}")"
+                        @onclick="() => { FiltroPrevia = chave; MostrarListaPrevia = true; }">@nome <b>@qtd</b></button>
+                }
+                <button class="bi-link" @onclick="() => MostrarListaPrevia = !MostrarListaPrevia">@(MostrarListaPrevia ? "Esconder clientes ▴" : "Ver e escolher clientes ▾")</button>
+            </div>
+
+            @if (MostrarListaPrevia)
+            {
+                <div class="bi-lote-lista">
+                    @if (visiveis.Any(p => p.Acao == "ENVIAR"))
+                    {
+                        <div class="bi-lote-marcar">
+                            <button class="bi-link" @onclick="() => MarcarTodos(visiveis, true)">Marcar todos</button>
+                            <button class="bi-link" @onclick="() => MarcarTodos(visiveis, false)">Desmarcar todos</button>
+                        </div>
+                    }
+                    @foreach (var p in visiveis)
+                    {
+                        var entra = p.Acao == "ENVIAR";
+                        <div class="@($"bi-lote-linha com-acao {(entra ? "" : "pula")} {(entra && Desmarcados.Contains(p.CodCliente) ? "fora" : "")}")" @key="p.CodCliente">
+                            @if (entra)
+                            {
+                                <input type="checkbox" checked="@(!Desmarcados.Contains(p.CodCliente))" disabled="@ConfirmandoLote"
+                                    title="Desmarque para não cobrar só desta vez" @onchange="e => Marcar(p.CodCliente, e.Value is true)" />
+                            }
+                            else { <span class="bi-ponto ponto-pulado"></span> }
+                            <div class="bi-lote-quem"><strong>#@p.CodCliente · @p.Cliente</strong>
+                                <small>@p.Titulos título(s) · @p.Valor.ToString("C", Br) · @(p.MaiorAtraso + " dia(s) de atraso" + (p.Telefone.Length > 0 ? " · " + p.Telefone : ""))</small>
+                                @if (MensagemAberta == p.CodCliente)
+                                {
+                                    <pre class="ca-mensagem">@p.Mensagem</pre>
+                                }
+                            </div>
+                            <div class="bi-lote-sit"><strong>@(entra ? "Cobrar" : "Fica de fora")</strong>
+                                @if (p.Motivo.Length > 0) { <small>@p.Motivo</small> }
+                                <button class="bi-link" @onclick="() => MensagemAberta = MensagemAberta == p.CodCliente ? 0 : p.CodCliente">
+                                    @(MensagemAberta == p.CodCliente ? "Esconder mensagem" : "Ver mensagem")
+                                </button>
+                            </div>
+                            <div>
+                                @if (p.ClienteNaLista)
+                                {
+                                    <button class="bi-link" disabled="@(Ocupado || ConfirmandoLote)" @onclick="() => TirarDeForaAsync(p.CodCliente)">Voltar a cobrar</button>
+                                }
+                                else
+                                {
+                                    <button class="bi-link bi-link-fraco" disabled="@(Ocupado || ConfirmandoLote)" title="Coloca o cliente na lista: não recebe a cobrança automática nos próximos lotes"
+                                        @onclick="() => ColocarForaAsync(p.CodCliente)">Nunca cobrar</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (visiveis.Count == 0) { <p class="bi-vazio">Ninguém devendo com esse filtro.</p> }
+                </div>
+            }
+        }
+        else
+        {
+            <div class="bi-lote-cabeca">
+                <div class="bi-lote-titulo">
+                    <strong>🤖 Cobrança automática</strong>
+                    <small>Envia por WhatsApp a cobrança de quem está devendo (todos os títulos do cliente numa mensagem), 1 cliente por minuto (seg–sex, 08h–18h).
+                        Envia uma vez e termina. Continua mesmo com a tela fechada.
+                        @if (ClientesFora.Count > 0) { <span> @ClientesFora.Count cliente(s) ficam fora (lista de não cobrar).</span> }</small>
+                </div>
+                <div class="bi-actions">
+                    <button disabled="@Ocupado" @onclick="VerPreviaAsync">Montar lista de cobrança</button>
+                </div>
+            </div>
+        }
+        @if (Ocupado) { <p class="bi-lote-agora">Processando… aguarde.</p> }
+    </div>
+</section>
+}
+
+@code {
+    private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
+
+    private bool Liberado, Ocupado, Encerrado;
+    private string Mensagem = "";
+    private int EmpresaTela;
+    private string UsuarioTela = "";
+
+    private CobrancaLote? Lote;
+    private List<CobrancaLotePrevia>? Previa;
+    private List<BoletoWhatsAppOpcao> Instancias = new();
+    private int InstanciaLote, LoteDispensado, MensagemAberta;
+    // Sem filtro de dias: entra todo mundo que está devendo (a mesma lista da aba Cobrança).
+    // Não há contagem nem repetição: só cobra quando o financeiro monta a lista e inicia.
+    private const int DiasMinimos = 0;
+    private int DiasPrevia;
+    private bool ConfirmandoLote, CancelandoLote, _atualizandoLote, MostrarListaLote, MostrarListaPrevia;
+    private string FiltroLote = "", FiltroPrevia = "";
+    private readonly HashSet<int> Desmarcados = new();   // clientes tirados da prévia só desta vez
+    private readonly CancellationTokenSource _fimAcompanhamento = new();
+
+    private static readonly (string Chave, string Nome)[] GruposPrevia =
+        { ("", "Todos"), ("ENVIAR", "Cobrar"), ("PULAR", "Ficam de fora") };
+    private static readonly (string Chave, string Nome)[] GruposItem =
+        { ("", "Todos"), ("fila", "Na fila"), ("enviado", "Enviados"), ("erro", "Com erro"), ("pulado", "Pulados") };
+
+    private static string GrupoItem(string status) => status switch
+    {
+        "ENVIADO" => "enviado", "ERRO" => "erro", "PULADO" or "CANCELADO" => "pulado", _ => "fila"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        UserState.OnChange += UsuarioAlterado;
+        for (int n = 0; !UserState.IsReady && n < 100 && !Encerrado; n++) await Task.Delay(50);
+        await CarregarAsync();
+        _ = AcompanharLoteAsync(_fimAcompanhamento.Token);
+    }
+
+    private async Task CarregarAsync()
+    {
+        EmpresaTela = UserState.CurrentCompanyId; UsuarioTela = UserState.CurrentUser ?? "";
+        try
+        {
+            Lote = await Boletos.ObterCobrancaAtualAsync();
+            ClientesFora = await Boletos.ListarClientesForaCobrancaAsync();
+            Liberado = true;
+        }
+        catch (UnauthorizedAccessException) { Liberado = false; }
+        catch (Exception ex) { Liberado = true; Logger.LogWarning(ex, "Cobrança automática indisponível."); Mensagem = ex.Message; }
+    }
+
+    // ── prévia ──
+    private void Marcar(int cliente, bool marcado) { if (marcado) Desmarcados.Remove(cliente); else Desmarcados.Add(cliente); }
+
+    private void MarcarTodos(IEnumerable<CobrancaLotePrevia> itens, bool marcado)
+    {
+        foreach (var p in itens.Where(p => p.Acao == "ENVIAR")) Marcar(p.CodCliente, marcado);
+    }
+
+    private void FecharPrevia() { Previa = null; ConfirmandoLote = false; Desmarcados.Clear(); BuscaFora = ""; ResultadosFora.Clear(); MensagemAberta = 0; }
+
+    private Task VerPreviaAsync() => ExecutarAsync(async () =>
+    {
+        ConfirmandoLote = false;
+        var previa = await Boletos.PreverCobrancaAsync(DiasMinimos);
+        VerificarContexto();
+        Instancias = await Boletos.ListarInstanciasAsync();
+        if (Instancias.Count == 0) throw new InvalidOperationException("Não há instância WhatsApp conectada para esta empresa.");
+        if (InstanciaLote == 0 || Instancias.All(i => i.Codigo != InstanciaLote))
+            InstanciaLote = Instancias.Count == 1 ? Instancias[0].Codigo : 0;
+        ClientesFora = await Boletos.ListarClientesForaCobrancaAsync();
+        Previa = previa; DiasPrevia = DiasMinimos; Desmarcados.Clear(); FiltroPrevia = ""; MostrarListaPrevia = true; MensagemAberta = 0;
+        Mensagem = previa.Count == 0 ? "Ninguém com título vencido em aberto." : "";
+    });
+
+    private Task IniciarLoteAsync() => ExecutarAsync(async () =>
+    {
+        ConfirmandoLote = false;
+        var marcados = (Previa ?? new()).Where(p => p.Acao == "ENVIAR" && !Desmarcados.Contains(p.CodCliente))
+            .Select(p => p.CodCliente).ToList();
+        var codigo = await Boletos.IniciarCobrancaAsync(DiasPrevia, InstanciaLote, marcados);
+        FecharPrevia(); FiltroLote = ""; MostrarListaLote = false;
+        await AtualizarLoteAsync();
+        Mensagem = $"Cobrança automática #{codigo} iniciada. A primeira mensagem sai em instantes; depois, 1 por minuto.";
+    });
+
+    private Task AlterarLoteAsync(CobrancaLote lote, bool pausar = false, bool continuar = false, bool cancelar = false) =>
+        ExecutarAsync(async () =>
+        {
+            CancelandoLote = false;
+            if (pausar) { await Boletos.PausarCobrancaAsync(lote.Codigo); Mensagem = "Cobrança pausada. Nenhuma mensagem sai até clicar em Continuar."; }
+            else if (continuar) { await Boletos.ContinuarCobrancaAsync(lote.Codigo); Mensagem = "Cobrança continuada."; }
+            else if (cancelar) { await Boletos.CancelarCobrancaAsync(lote.Codigo); Mensagem = "Cobrança cancelada. O que já foi enviado continua registrado."; }
+            await AtualizarLoteAsync();
+        });
+
+    // ── clientes fora (lista permanente) ──
+    private List<BoletoClienteExcluido> ClientesFora = new();
+    private List<BoletoClienteBusca> ResultadosFora = new();
+    private string BuscaFora = "";
+    private bool BuscandoFora;
+    private CancellationTokenSource? _buscaForaCts;
+
+    private async Task AoDigitarFora(ChangeEventArgs e)
+    {
+        BuscaFora = e.Value?.ToString() ?? "";
+        _buscaForaCts?.Cancel();
+        var cts = _buscaForaCts = new CancellationTokenSource();
+        if (BuscaFora.Trim().Length < 2) { ResultadosFora.Clear(); return; }
+        BuscandoFora = true;
+        try
+        {
+            await Task.Delay(350, cts.Token);
+            var achados = await Boletos.BuscarClientesCobrancaAsync(BuscaFora);
+            if (!cts.IsCancellationRequested) ResultadosFora = achados;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Mensagem = ex.Message; }
+        finally { if (_buscaForaCts == cts) BuscandoFora = false; }
+    }
+
+    private Task ColocarForaAsync(int codCliente) => ExecutarAsync(async () =>
+    {
+        await Boletos.AdicionarClienteForaCobrancaAsync(codCliente);
+        BuscaFora = ""; ResultadosFora.Clear();
+        await RecarregarForaEPreviaAsync();
+        Mensagem = "Cliente colocado na lista: não recebe a cobrança automática, neste e nos próximos lotes.";
+    });
+
+    private Task TirarDeForaAsync(int codCliente) => ExecutarAsync(async () =>
+    {
+        await Boletos.RemoverClienteForaCobrancaAsync(codCliente);
+        await RecarregarForaEPreviaAsync();
+        Mensagem = "Cliente tirado da lista: volta a entrar na cobrança automática.";
+    });
+
+    private async Task RecarregarForaEPreviaAsync()
+    {
+        ClientesFora = await Boletos.ListarClientesForaCobrancaAsync();
+        if (Previa is not null) Previa = await Boletos.PreverCobrancaAsync(DiasPrevia);
+        VerificarContexto();
+    }
+
+    // ── acompanhamento ──
+    private CobrancaLote? LoteMostrado => Lote is { } l && (l.Status is "ATIVO" or "PAUSADO" || l.Codigo != LoteDispensado) ? l : null;
+
+    private void FecharResumoLote() { if (Lote is not null) LoteDispensado = Lote.Codigo; }
+
+    private async Task AtualizarLoteAsync()
+    {
+        var atual = await Boletos.ObterCobrancaAtualAsync();
+        VerificarContexto();
+        Lote = atual;
+        if (Lote is { Status: "ATIVO" or "PAUSADO" }) Previa = null;
+    }
+
+    // Enquanto a tela está aberta, acompanha a cobrança a cada 15 segundos (o envio roda no servidor de qualquer jeito)
+    private async Task AcompanharLoteAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+            while (await timer.WaitForNextTickAsync(ct))
+                await InvokeAsync(AtualizarLoteSilenciosoAsync);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task AtualizarLoteSilenciosoAsync()
+    {
+        // Só acompanha quando há cobrança em andamento ou pausada (sem consulta à toa)
+        if (Encerrado || Ocupado || !Liberado || _atualizandoLote || !MesmoContexto) return;
+        if (Lote is not { Status: "ATIVO" or "PAUSADO" }) return;
+        _atualizandoLote = true;
+        try { await AtualizarLoteAsync(); StateHasChanged(); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Falha ao atualizar a cobrança automática."); }
+        finally { _atualizandoLote = false; }
+    }
+
+    private static string AgoraLote(CobrancaLote l)
+    {
+        var atual = l.Itens.FirstOrDefault(i => i.Status == "PROCESSANDO");
+        return l.Status switch
+        {
+            "CONCLUIDO" => $"Concluída: {l.Enviados} cobrados" + (l.Erros > 0 ? $", {l.Erros} com erro (confira abaixo)." : "."),
+            "CANCELADO" => $"Cancelada. {l.Enviados} chegaram a ser cobrados.",
+            "PAUSADO" => "Pausada: nenhuma mensagem sai até clicar em Continuar.",
+            _ when atual is not null => $"Agora: {atual.Cliente}…",
+            _ when !BoletoInterService.HorarioDoLote(DateTime.Now) => "Fora do horário (seg–sex, 08h–18h): continua sozinha no próximo horário.",
+            _ when l.ProximoEm is { } p && p > DateTime.Now => $"Próxima cobrança às {p:HH:mm}. Faltam {l.Pendentes} (cerca de {TempoEstimado(l.Pendentes)}).",
+            _ => $"Enviando a próxima… Faltam {l.Pendentes}."
+        };
+    }
+
+    private static string TempoEstimado(int itens) =>
+        itens <= 1 ? "1 min" : itens < 60 ? $"{itens} min" : $"{itens / 60}h{(itens % 60 > 0 ? $"{itens % 60:00}" : "")}";
+
+    private static string StatusLote(string s) => s switch
+    {
+        "ATIVO" => "Em andamento", "PAUSADO" => "Pausada", "CONCLUIDO" => "Concluída", "CANCELADO" => "Cancelada", _ => s
+    };
+
+    private static string StatusItem(string s) => s switch
+    {
+        "PENDENTE" => "Na fila", "PROCESSANDO" => "Enviando…", "ENVIADO" => "Cobrado",
+        "PULADO" => "Pulado", "ERRO" => "Erro", "CANCELADO" => "Cancelado", _ => s
+    };
+
+    // ── contexto / execução ──
+    private bool MesmoContexto => UserState.IsReady && EmpresaTela == UserState.CurrentCompanyId
+        && UsuarioTela == (UserState.CurrentUser ?? "");
+
+    private void VerificarContexto()
+    {
+        if (!MesmoContexto) throw new InvalidOperationException("A empresa mudou. Atualize a página antes de continuar.");
+    }
+
+    private void UsuarioAlterado()
+    {
+        if (!MesmoContexto && !Encerrado) _ = InvokeAsync(async () =>
+        {
+            Liberado = false; Lote = null; Previa = null; Instancias.Clear(); InstanciaLote = 0; ClientesFora.Clear();
+            if (!Ocupado) await CarregarAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task ExecutarAsync(Func<Task> acao)
+    {
+        if (Ocupado) return;
+        Ocupado = true; Mensagem = "";
+        try { await acao(); }
+        catch (UnauthorizedAccessException ex) { Mensagem = ex.Message; }
+        catch (InvalidOperationException ex) { Mensagem = ex.Message; }
+        catch (Exception ex) { Logger.LogError(ex, "Falha na cobrança automática."); Mensagem = "Não foi possível concluir: " + ex.Message; }
+        finally { Ocupado = false; }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Encerrado = true;
+        UserState.OnChange -= UsuarioAlterado;
+        try { _fimAcompanhamento.Cancel(); } catch { }
+        _fimAcompanhamento.Dispose();
+        _buscaForaCts?.Cancel();
+        return ValueTask.CompletedTask;
+    }
+}

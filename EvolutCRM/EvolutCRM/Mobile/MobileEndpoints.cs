@@ -121,7 +121,8 @@ namespace EvolutCRM.Mobile
                     CodEmp = u.CodEmp,
                     PodeResponder = await admin.UsuarioTemPermissaoAsync(u.Usuario, "TICKETS_RESPONDER"),
                     PodeFinanceiro = await MobileFinanceiroEndpoints.PodeFinanceiroAsync(admin, u.Usuario),
-                    PodeAlterarStatus = await admin.UsuarioTemPermissaoAsync(u.Usuario, "TICKETS_ALTERAR_STATUS")
+                    PodeAlterarStatus = await admin.UsuarioTemPermissaoAsync(u.Usuario, "TICKETS_ALTERAR_STATUS"),
+                    PodeAcessoRemoto = await PodeAcessoRemotoAsync(admin, u.Usuario)
                 });
             });
 
@@ -231,6 +232,59 @@ namespace EvolutCRM.Mobile
                 if (t == null) return Results.NotFound();
 
                 await MarcarLidoAsync(t, u, ts);
+                return Results.Ok();
+            });
+
+            // Acesso remoto do cliente do ticket (mesma lista do botão "Acesso remoto" da tela Ticket).
+            // Só consulta: o app mostra os computadores e copia o código para abrir no KHelpdesk.
+            // Fica em /tickets/{id}: vale a mesma regra de "ticket de outro atendente" do filtro acima.
+            api.MapGet("/tickets/{id:int}/acessos-remotos", async (int id, TicketService ts, KHelpDeskApiService khelp) =>
+            {
+                var t = await ts.BuscarChamadoAsync(id);
+                if (t == null) return Results.NotFound();
+                if (t.CodCliente <= 0) return Results.Ok(new MobileAcessosRemotosDto { SemCliente = true });
+                return Results.Ok(await MontarAcessosRemotosAsync(t.CodCliente, ts, khelp));
+            });
+
+            // Tela "Acesso remoto" do app: buscar qualquer cliente e ver os computadores dele.
+            // Mesma permissão da tela Administração → Acesso remoto do HELP (ADMIN_ACESSAR + ADMIN_ACESSO_REMOTO).
+            // Só consulta: cadastrar, editar e excluir continuam no HELP.
+            api.MapGet("/acesso-remoto/clientes", async (string? busca, HttpContext http, TicketService ts, AdminService admin) =>
+            {
+                var u = Contexto(http);
+                if (!await PodeAcessoRemotoAsync(admin, u.Usuario))
+                    return Results.Json(new MobileEnviarResponse { Mensagem = "Você não tem permissão para a tela de acesso remoto." }, statusCode: 403);
+                var termo = (busca ?? "").Trim();
+                if (termo.Length < 2) return Results.Ok(new List<MobileClienteDto>());
+                var clientes = await ts.BuscarClientesAsync(termo);
+                return Results.Ok(clientes.Select(c => new MobileClienteDto { Codigo = c.Codigo, Nome = c.Nome }).ToList());
+            });
+
+            api.MapGet("/acesso-remoto/clientes/{codCliente:int}", async (int codCliente, HttpContext http,
+                TicketService ts, AdminService admin, KHelpDeskApiService khelp) =>
+            {
+                var u = Contexto(http);
+                if (!await PodeAcessoRemotoAsync(admin, u.Usuario))
+                    return Results.Json(new MobileEnviarResponse { Mensagem = "Você não tem permissão para a tela de acesso remoto." }, statusCode: 403);
+                if (codCliente <= 0) return Results.NotFound();
+                return Results.Ok(await MontarAcessosRemotosAsync(codCliente, ts, khelp));
+            });
+
+            // Copiou o código no celular: fica no log de acesso remoto do HELP (o mesmo do botão "Acessar" do computador)
+            api.MapPost("/acesso-remoto/copiado", async (MobileAcessoCopiadoRequest req, HttpContext http, TicketService ts, AdminService admin) =>
+            {
+                var u = Contexto(http);
+                if (req.CodCliente <= 0) return Results.BadRequest();
+                var acesso = (await ts.ListarAcessosRemotosClienteAsync(req.CodCliente))
+                    .FirstOrDefault(a => (a.CodigoAcesso ?? "").Trim() == (req.Codigo ?? "").Trim());
+                if (acesso == null) return Results.NotFound();   // só registra computador que é mesmo desse cliente
+
+                await admin.RegistrarLogRemotoAsync(
+                    nomeCliente: await ts.BuscarNomeCliente(req.CodCliente),
+                    nomeComputador: (acesso.NomeComputador ?? "") + " (código copiado no HELP Mobile)",
+                    usuario: u.Usuario,
+                    ipOrigem: http.Connection.RemoteIpAddress?.ToString() ?? "",
+                    codCliente: req.CodCliente);
                 return Results.Ok();
             });
 
@@ -559,6 +613,9 @@ namespace EvolutCRM.Mobile
 
             // Financeiro (Baixa a Receber / Cobrança) — MobileFinanceiroEndpoints.cs
             api.MapMobileFinanceiro();
+
+            // Chat interno da equipe — MobileChatEndpoints.cs
+            api.MapMobileChat();
         }
 
         // ───────────────────────────── Envio ─────────────────────────────
@@ -608,6 +665,35 @@ namespace EvolutCRM.Mobile
         }
 
         // ───────────────────────────── Helpers ─────────────────────────────
+
+        private static async Task<bool> PodeAcessoRemotoAsync(AdminService admin, string usuario) =>
+            await admin.UsuarioTemPermissaoAsync(usuario, "ADMIN_ACESSAR")
+            && await admin.UsuarioTemPermissaoAsync(usuario, "ADMIN_ACESSO_REMOTO");
+
+        /// <summary>Computadores do cliente + quem está online agora no KHelpdesk (online primeiro).</summary>
+        private static async Task<MobileAcessosRemotosDto> MontarAcessosRemotosAsync(int codCliente, TicketService ts, KHelpDeskApiService khelp)
+        {
+            var lista = await ts.ListarAcessosRemotosClienteAsync(codCliente);
+            var dto = new MobileAcessosRemotosDto { CodCliente = codCliente, Cliente = await ts.BuscarNomeCliente(codCliente) };
+
+            var online = new Dictionary<string, bool>();
+            if (lista.Count > 0)
+            {
+                try { online = await khelp.BuscarStatusDispositivosAsync(lista.Select(a => a.CodigoAcesso)); }
+                catch { dto.StatusIndisponivel = true; }
+            }
+
+            dto.Acessos = lista
+                .Select(a => new MobileAcessoRemotoDto
+                {
+                    Nome = a.NomeComputador,
+                    Codigo = (a.CodigoAcesso ?? "").Trim(),
+                    Online = online.TryGetValue((a.CodigoAcesso ?? "").Trim(), out var on) && on
+                })
+                .OrderByDescending(a => a.Online).ThenBy(a => a.Nome)
+                .ToList();
+            return dto;
+        }
 
         internal static MobileUsuarioContexto Contexto(HttpContext http) =>
             (MobileUsuarioContexto)http.Items[ItemUsuario]!;

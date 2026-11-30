@@ -21,6 +21,8 @@ namespace EvolutCRM.Models
         public string Novo { get; set; } = "S";
         /// <summary>Notificação: o responsável está offline ou num status que não conta como disponível (ex.: almoço).</summary>
         public bool ResponsavelIndisponivel { get; set; }
+        /// <summary>Notificação: primeira mensagem do cliente ainda sem resposta de um atendente (null = já respondido).</summary>
+        public DateTime? AguardandoDesde { get; set; }
         public string? NomeCliente { get; set; }
         public string? ApelidoCliente { get; set; }
         public string TelefoneCliente { get; set; } = "";

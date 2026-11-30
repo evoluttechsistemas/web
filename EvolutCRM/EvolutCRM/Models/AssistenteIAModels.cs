@@ -152,6 +152,9 @@ public sealed class AssistenteResultado
     public string Modelo { get; set; } = "";
     public long CodMensagemIA { get; set; }
     public long CodMensagemAtendente { get; set; }
+
+    /// <summary>Imagens que a IA devolveu (tela do ERP reconstruída / cadastrada), em data URL.</summary>
+    public List<string> Imagens { get; set; } = new();
 }
 
 /// <summary>Rascunho de insight gerado da conversa com o assistente, para o atendente revisar antes de salvar.</summary>

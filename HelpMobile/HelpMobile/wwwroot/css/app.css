@@ -191,6 +191,14 @@ a { color: inherit; }
 .mb-eq-off-t { margin: 14px 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--mb-texto-3); }
 .mb-eq-off { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 8px; }
 .mb-eq-off-nome { padding: 3px 9px; border-radius: 999px; background: var(--mb-superficie-2); color: var(--mb-texto-2); font-size: 12px; }
+button.mb-eq-off-nome { border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+button.mb-eq-off-nome:active:not(:disabled) { background: var(--mb-linha); }
+/* tocar num colega abre a conversa do chat */
+.mb-eq-conversar { cursor: pointer; border-radius: 999px; transition: transform .12s; }
+.mb-eq-conversar:active { transform: scale(.92); }
+.mb-eq-membro.abrindo { opacity: .55; }
+.mb-eq-chat { flex: none; width: 34px; height: 34px; color: var(--mb-primaria); }
+.mb-eq-chat .mb-ic { width: 20px; height: 20px; }
 
 /* ───────────── Menu ───────────── */
 
@@ -1397,3 +1405,186 @@ a { color: inherit; }
 .mb-novo-criar {
     width: 100%;
 }
+
+/* =====================================================================
+   Chat da equipe (mesmas conversas do Chat Interno do HELP)
+   ===================================================================== */
+
+/* botão do chat no topo da lista de tickets */
+.mb-topo-chat { position: relative; color: var(--mb-topo-texto); margin-right: -6px; }
+.mb-topo-badge {
+    position: absolute;
+    top: 3px;
+    right: 1px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    box-shadow: 0 0 0 2px var(--mb-topo);
+}
+.mb-gaveta-badge { margin-left: auto; }
+
+/* avatar com bolinha de "online" (colega com o HELP aberto) */
+.mb-chat-avatar { position: relative; flex: none; display: inline-flex; }
+.mb-chat-online {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--mb-verde);
+    box-shadow: 0 0 0 2px var(--mb-superficie);
+}
+.mb-avatar-p + .mb-chat-online, .mb-chat-avatar .mb-avatar-p ~ .mb-chat-online { width: 10px; height: 10px; }
+.mb-chat-grupo .mb-ic { width: 26px; height: 26px; fill: #fff; }
+.mb-avatar-p.mb-chat-grupo .mb-ic { width: 20px; height: 20px; }
+
+.mb-topo-info .mb-chat-digitando { color: #86efac; font-style: italic; }
+
+/* folha de nova conversa / grupo */
+.mb-chat-campo {
+    width: 100%;
+    height: 44px;
+    margin: 4px 0 8px;
+    padding: 0 14px;
+    border: 1px solid var(--mb-linha);
+    border-radius: 12px;
+    background: var(--mb-superficie-2);
+    color: var(--mb-texto);
+    font: inherit;
+    font-size: 15px;
+}
+.mb-chat-campo:focus { outline: 2px solid var(--mb-primaria); outline-offset: -1px; }
+.mb-chat-busca-colega { margin: 0 0 6px; }
+.mb-acao.marcado { background: color-mix(in srgb, var(--mb-primaria) 10%, transparent); }
+.mb-chat-check {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--mb-texto-3);
+    border-radius: 50%;
+    color: transparent;
+}
+.mb-chat-check .mb-ic { width: 16px; height: 16px; fill: currentColor; }
+.mb-chat-check.ativo { border-color: var(--mb-primaria); background: var(--mb-primaria); color: #fff; }
+
+/* reações abaixo do balão */
+.mb-chat-reacoes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; padding: 0 6px; position: relative; z-index: 1; }
+.mb-chat-reacao {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0 7px;
+    border: 1px solid var(--mb-linha);
+    border-radius: 12px;
+    background: var(--mb-superficie);
+    color: var(--mb-texto-2);
+    font-size: 13px;
+    box-shadow: var(--mb-sombra);
+}
+.mb-chat-reacao.minha { border-color: var(--mb-primaria); color: var(--mb-primaria); }
+
+/* barra de ações da mensagem tocada: reagir, responder, apagar */
+.mb-chat-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    margin-top: 4px;
+    padding: 4px;
+    border-radius: 22px;
+    background: var(--mb-superficie);
+    box-shadow: 0 6px 18px -6px rgba(15, 30, 60, .35);
+    animation: mb-chat-surge .14s ease-out;
+}
+@keyframes mb-chat-surge { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.mb-chat-emoji {
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    font-size: 20px;
+    line-height: 1;
+}
+.mb-chat-emoji:active { background: var(--mb-superficie-2); transform: scale(1.15); }
+.mb-chat-acao {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 34px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 17px;
+    background: var(--mb-superficie-2);
+    color: var(--mb-texto);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+}
+.mb-chat-acao .mb-ic { width: 16px; height: 16px; }
+.mb-chat-acao.perigo { color: var(--mb-erro); }
+
+/* ───────────── Acesso remoto do cliente (ticket) ───────────── */
+.mb-ar-cliente { margin-top: 0; }
+.mb-ar-linha {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 6px;
+    border-bottom: 1px solid var(--mb-linha);
+}
+.mb-ar-linha:last-child { border-bottom: 0; }
+.mb-ar-ponto { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--mb-texto-3); }
+.mb-ar-ponto.on { background: var(--mb-verde); box-shadow: 0 0 0 4px color-mix(in srgb, var(--mb-verde) 20%, transparent); }
+.mb-ar-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mb-ar-info strong { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mb-texto); }
+.mb-ar-info small { color: var(--mb-texto-2); font-size: 12.5px; }
+.mb-ar-codigo { font-family: "IBM Plex Mono", ui-monospace, monospace; font-weight: 600; color: var(--mb-texto); user-select: all; }
+.mb-ar-copiar {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 19px;
+    background: var(--mb-primaria);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    transition: background .15s;
+}
+.mb-ar-copiar .mb-ic { width: 18px; height: 18px; }
+.mb-ar-copiar:active { background: var(--mb-primaria-forte); }
+.mb-ar-copiar.ok { background: var(--mb-verde); }
+
+/* Tela "Acesso remoto" (buscar cliente) */
+.mb-ar-tela { padding: 4px 12px calc(24px + env(safe-area-inset-bottom)); color: var(--mb-texto); }
+.mb-ar-titulo { margin: 10px 4px 8px; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--mb-texto-3); }
+.mb-ar-cabecalho {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 6px 0 4px;
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--mb-superficie-2);
+}
+.mb-ar-cabecalho > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mb-ar-cabecalho strong { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-ar-cabecalho small { color: var(--mb-texto-2); font-size: 12.5px; }
+.mb-ar-lista { display: flex; flex-direction: column; }
+

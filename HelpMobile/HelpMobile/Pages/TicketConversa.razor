@@ -27,6 +27,10 @@
         {
             <span class="mb-sentimento" title="Humor do cliente">@ticket!.SentimentoEmoji</span>
         }
+        @if (ticket != null && !ticket.SemCliente)
+        {
+            <button class="mb-icone-botao" aria-label="Acesso remoto do cliente" title="Acesso remoto" @onclick="AbrirAcessoRemotoAsync"><Icone Nome="computador" /></button>
+        }
         @if (TemAcoes)
         {
             <button class="mb-icone-botao" aria-label="Ações do ticket" @onclick="AbrirAcoes"><Icone Nome="mais" /></button>
@@ -312,6 +316,40 @@
         </div>
     }
 
+    @* Acesso remoto do cliente (igual ao botão do ticket no HELP, só consulta): copia o código para o KHelpdesk *@
+    @if (acessoAberto)
+    {
+        <div class="mb-folha-fundo" @onclick="() => acessoAberto = false">
+            <div class="mb-folha mb-acoes" @onclick:stopPropagation="true">
+                <div class="mb-folha-topo">
+                    <strong>Acesso remoto</strong>
+                    <button class="mb-icone-botao" aria-label="Atualizar" disabled="@carregandoAcesso" @onclick="CarregarAcessosAsync">
+                        @if (carregandoAcesso && acessos != null) { <span class="mb-girando"></span> } else { <Icone Nome="atualizar" /> }
+                    </button>
+                    <button class="mb-icone-botao mb-acoes-fechar" aria-label="Fechar" @onclick="() => acessoAberto = false"><Icone Nome="fechar" /></button>
+                </div>
+
+                @if (!string.IsNullOrEmpty(acessos?.Cliente))
+                {
+                    <p class="mb-acoes-obs mb-ar-cliente">@acessos!.Cliente · toque em <strong>Copiar</strong> e cole o código no KHelpdesk</p>
+                }
+                @if (!string.IsNullOrEmpty(erroAcesso))
+                {
+                    <div class="mb-erro" role="alert">@erroAcesso</div>
+                }
+
+                @if (carregandoAcesso && acessos == null)
+                {
+                    <div class="mb-carregando"><span></span><span></span><span></span></div>
+                }
+                else if (acessos != null)
+                {
+                    <div class="mb-acoes-rolavel"><ListaAcessosRemotos Dados="acessos" /></div>
+                }
+            </div>
+        </div>
+    }
+
     @* Imagem em tela cheia *@
     @if (imagemAberta != null)
     {
@@ -366,6 +404,12 @@
 
     private string? imagemAberta;
     private bool temNovasAbaixo;
+
+    // Acesso remoto (só consulta)
+    private bool acessoAberto;
+    private bool carregandoAcesso;
+    private AcessosRemotosDto? acessos;
+    private string erroAcesso = "";
 
     // Ações (assumir / transferir / finalizar)
     private bool acoesAbertas;
@@ -522,6 +566,8 @@
         erroEnvio = "";
         avisoAcao = "";
         acoesAbertas = false;
+        acessoAberto = false;
+        acessos = null;
         carregando = true;
         itemLista = Api.UltimasConversas?.FirstOrDefault(c => c.Codigo == Id);
 
@@ -1177,6 +1223,25 @@
     }
 
     private void AbrirImagem(string? url) => imagemAberta = url;
+
+    // ───────────── Acesso remoto ─────────────
+
+    private async Task AbrirAcessoRemotoAsync()
+    {
+        acessoAberto = true;
+        await CarregarAcessosAsync();
+    }
+
+    private async Task CarregarAcessosAsync()
+    {
+        carregandoAcesso = true;
+        erroAcesso = "";
+        StateHasChanged();
+        try { acessos = await Api.AcessosRemotosAsync(Id) ?? new AcessosRemotosDto(); }
+        catch (ApiException ex) { erroAcesso = ex.Message; }
+        finally { carregandoAcesso = false; }
+    }
+
 
     private static string Resumo(MobileMensagemDto m)
     {

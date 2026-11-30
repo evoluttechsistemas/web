@@ -103,6 +103,7 @@ builder.Services.AddScoped<DocumentacaoService>();
 // Imagens de documentações e blog em arquivo (/uploads); no banco só o caminho
 builder.Services.AddSingleton<ImagemArmazenamentoService>();
 builder.Services.AddHostedService<MigracaoImagensService>(); // converte o que ainda está no banco (só em produção)
+builder.Services.AddHostedService<MigracaoMidiasService>();  // imagens/vídeos de tickets e cards → pasta (só em produção)
 builder.Services.AddHostedService<OfflineTicketReassignService>();
 builder.Services.AddHostedService<EnvioWhatsAppBackgroundService>();
 builder.Services.AddScoped<CurriculoOnlineService>();
@@ -118,6 +119,7 @@ builder.Services.AddSingleton<HealthMonitorService>();
 builder.Services.AddScoped<BxClienteService>();
 builder.Services.AddScoped<LogFinanceiroService>();
 builder.Services.AddScoped<BoletoInterService>();   // emissão de boletos pelo Banco Inter (tela Boletos Inter)
+builder.Services.AddHostedService<BoletoInterLoteBackgroundService>();   // emissão e envio em lote: 1 boleto por minuto, seg-sex 08h-18h
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<CadastroUsuarioService>();
 builder.Services.AddScoped<ClienteCadastroService>();
@@ -298,6 +300,10 @@ var jwt = builder.Configuration.GetSection("Jwt");
 var key = Encoding.UTF8.GetBytes(jwt["Key"]!);
 // Links assinados dos anexos dos tickets e do aviso de saída (marcar-offline)
 AssinaturaHelp.Configurar(jwt["Key"]!);
+// Imagens e vídeos dos tickets/cards em pasta (fora do banco). Só grava/migra no servidor de produção.
+MidiaArquivo.Configurar(
+    builder.Configuration["Midias:PastaFisica"] ?? @"C:\HelpMidias",
+    builder.Environment.IsProduction() || builder.Configuration.GetValue<bool>("Midias:GravarArquivoEmDev"));
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

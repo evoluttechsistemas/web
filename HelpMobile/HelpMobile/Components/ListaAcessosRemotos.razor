@@ -1,0 +1,77 @@
+@* Computadores do cliente no acesso remoto (KHelpdesk): online primeiro, código para conferir e botão Copiar.
+   Usado no ticket (botão do topo) e na tela "Acesso remoto" (buscar cliente). Só consulta. *@
+@inject ApiClient Api
+@inject IJSRuntime JS
+
+@if (!string.IsNullOrEmpty(_erro))
+{
+    <div class="mb-erro" role="alert">@_erro</div>
+}
+
+@if (Dados.SemCliente)
+{
+    <p class="mb-acoes-obs">Este ticket ainda não tem cliente vinculado.</p>
+}
+else if (Dados.Acessos.Count == 0)
+{
+    <p class="mb-acoes-obs">Nenhum acesso remoto cadastrado para este cliente. Cadastre pelo HELP no computador.</p>
+}
+else
+{
+    <div class="mb-ar-lista">
+        @foreach (var a in Dados.Acessos)
+        {
+            <div class="mb-ar-linha" @key="a.Codigo">
+                <span class="mb-ar-ponto @(a.Online ? "on" : "")" title="@(a.Online ? "Online" : "Offline")"></span>
+                <div class="mb-ar-info">
+                    <strong>@a.Nome</strong>
+                    <small><span class="mb-ar-codigo">@CodigoFormatado(a.Codigo)</span> · @(Dados.StatusIndisponivel ? "status indisponível" : a.Online ? "Online" : "Offline")</small>
+                </div>
+                <button class="mb-ar-copiar @(_copiado == a.Codigo ? "ok" : "")" @onclick="() => CopiarAsync(a)">
+                    @if (_copiado == a.Codigo) { <Icone Nome="check" /> <text>Copiado</text> } else { <Icone Nome="copiar" /> <text>Copiar</text> }
+                </button>
+            </div>
+        }
+    </div>
+    @if (Dados.StatusIndisponivel)
+    {
+        <p class="mb-acoes-obs">Não foi possível consultar no KHelpdesk quem está online agora. Os códigos estão corretos.</p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public AcessosRemotosDto Dados { get; set; } = new();
+
+    private string? _copiado;
+    private string _erro = "";
+
+    private async Task CopiarAsync(AcessoRemotoDto a)
+    {
+        _erro = "";
+        var ok = false;
+        try { ok = await JS.InvokeAsync<bool>("helpMobile.copiar", a.Codigo); } catch { }
+        if (!ok)
+        {
+            _erro = $"Não foi possível copiar. Código: {a.Codigo}";
+            return;
+        }
+
+        _copiado = a.Codigo;
+        try { await JS.InvokeVoidAsync("helpMobile.vibrar"); } catch { }
+        // Fica no log de acesso remoto do HELP, como o botão "Acessar" do computador (falha aqui não atrapalha)
+        if (Dados.CodCliente > 0) _ = RegistrarAsync(a.Codigo);
+        StateHasChanged();
+
+        await Task.Delay(2500);
+        if (_copiado == a.Codigo) { _copiado = null; StateHasChanged(); }
+    }
+
+    private async Task RegistrarAsync(string codigo)
+    {
+        try { await Api.AcessoRemotoCopiadoAsync(Dados.CodCliente, codigo); } catch { }
+    }
+
+    /// <summary>"202188004" → "202 188 004" (mais fácil de conferir; o que é copiado vai sem espaços).</summary>
+    private static string CodigoFormatado(string c) =>
+        c.Length == 9 && c.All(char.IsDigit) ? $"{c[..3]} {c[3..6]} {c[6..]}" : c;
+}

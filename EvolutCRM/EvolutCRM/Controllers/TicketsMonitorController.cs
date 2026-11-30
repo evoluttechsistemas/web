@@ -47,7 +47,8 @@ namespace EvolutCRM.Controllers
             const string sql = @"
 SELECT TOP 1
     Imagem,
-    NomeImagem
+    NomeImagem,
+    ArquivoImagem
 FROM TicketChamadoD
 WHERE Codigo = @Codigo
   AND Imagem IS NOT NULL;";
@@ -62,6 +63,10 @@ WHERE Codigo = @Codigo
 
             var bytes = (byte[])rd["Imagem"];
             var nome = rd["NomeImagem"] as string;
+            // Já foi para a pasta (MigracaoMidiasService): no banco fica 0x e o caminho em ArquivoImagem
+            var fisico = bytes.Length == 0 ? MidiaArquivo.CaminhoFisico(rd["ArquivoImagem"] as string) : null;
+            if (bytes.Length == 0 && (fisico == null || !System.IO.File.Exists(fisico)))
+                return NotFound("Anexo não encontrado.");
 
             if (string.IsNullOrWhiteSpace(nome))
                 nome = "imagem-whatsapp.jpg";
@@ -80,7 +85,9 @@ WHERE Codigo = @Codigo
             };
 
             Response.Headers["Content-Disposition"] = $"{disposicao}; filename=\"{nome}\"";
+            Response.Headers.CacheControl = "private, max-age=604800";
 
+            if (fisico != null) return PhysicalFile(fisico, contentType, enableRangeProcessing: true);
             return File(bytes, contentType);
         }
 
@@ -98,7 +105,8 @@ WHERE Codigo = @Codigo
 SELECT TOP 1
     Audio,
     AudioMimeType,
-    AudioFileName
+    AudioFileName,
+    ArquivoAudio
 FROM TicketChamadoD
 WHERE Codigo = @Codigo
   AND Audio IS NOT NULL;";
@@ -117,9 +125,15 @@ WHERE Codigo = @Codigo
             if (string.IsNullOrWhiteSpace(mimeType))
                 mimeType = "audio/mpeg";
 
+            // Já foi para a pasta (MigracaoMidiasService): no banco fica 0x e o caminho em ArquivoAudio
+            var fisico = bytes.Length == 0 ? MidiaArquivo.CaminhoFisico(rd["ArquivoAudio"] as string) : null;
+            if (bytes.Length == 0 && (fisico == null || !System.IO.File.Exists(fisico)))
+                return NotFound("Áudio não encontrado.");
+
             // Áudio não muda: o navegador guarda e não baixa de novo a cada abertura do ticket.
             // Range: o player pede só o pedaço que precisa e solta a conexão (antes vinha sempre o arquivo todo).
             Response.Headers.CacheControl = "private, max-age=604800";
+            if (fisico != null) return PhysicalFile(fisico, mimeType, enableRangeProcessing: true);
             return File(bytes, mimeType, enableRangeProcessing: true);
         }
 
@@ -137,7 +151,8 @@ WHERE Codigo = @Codigo
 SELECT TOP 1
     Video,
     VideoMimeType,
-    VideoFileName
+    VideoFileName,
+    ArquivoVideo
 FROM TicketChamadoD
 WHERE Codigo = @Codigo
   AND Video IS NOT NULL;";
@@ -153,6 +168,9 @@ WHERE Codigo = @Codigo
             var bytes = (byte[])rd["Video"];
             var mimeType = rd["VideoMimeType"]?.ToString();
             var nome = rd["VideoFileName"]?.ToString() ?? "video.mp4";
+            var fisico = bytes.Length == 0 ? MidiaArquivo.CaminhoFisico(rd["ArquivoVideo"] as string) : null;
+            if (bytes.Length == 0 && (fisico == null || !System.IO.File.Exists(fisico)))
+                return NotFound("Vídeo não encontrado.");
 
             if (string.IsNullOrWhiteSpace(mimeType))
                 mimeType = "video/mp4";
@@ -160,6 +178,7 @@ WHERE Codigo = @Codigo
             Response.Headers["Content-Disposition"] = $"inline; filename=\"{nome}\"";
             Response.Headers.CacheControl = "private, max-age=604800";
 
+            if (fisico != null) return PhysicalFile(fisico, mimeType, enableRangeProcessing: true);
             return File(bytes, mimeType, enableRangeProcessing: true);
         }
 

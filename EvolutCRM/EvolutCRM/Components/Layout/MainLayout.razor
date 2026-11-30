@@ -1199,8 +1199,14 @@ else if (_perguntasFinalizacao.Count > 0)
                     t.CodSituacao == 1 &&
                     ((t.Usuario ?? "").Trim().ToUpperInvariant() is var resp &&
                      (resp == euSemResp || resp is "" or "NOVO" or "WHATSAPP" or "CLIENTE")) &&
-                    (agora - t.DataHoraUltimaGravacao).TotalMinutes >= 5 &&
-                    usuariosAutomaticos.Contains((t.UsuarioUltimaGravacao ?? "").Trim()))
+                    usuariosAutomaticos.Contains((t.UsuarioUltimaGravacao ?? "").Trim()) &&
+                    // Pelas mensagens: o cliente escreveu e nenhum atendente respondeu depois (há 5 min ou mais).
+                    // Antes valia só o cabeçalho, que fica "WHATSAPP" a cada mensagem do cliente mesmo com a
+                    // conversa em andamento — e o tempo contava da abertura/última gravação, não da espera real.
+                    t.AguardandoDesde is { } desde && (agora - desde).TotalMinutes >= 5)
+                // Alguém da equipe ABRIU o ticket depois da última mensagem do cliente: a mensagem foi vista,
+                // o aviso sai do painel e para de contar. Só volta se o cliente mandar mensagem nova.
+                .Where(t => !VistoDepoisDe(NotificacaoVistaNotifier.Ticket, t.Codigo, t.DataHoraUltimaGravacao))
                 .ToList();
 
             // Limpa do controle os tickets que o atendente já respondeu ou saíram do filtro
@@ -1210,12 +1216,19 @@ else if (_perguntasFinalizacao.Count > 0)
                 .ToList()
                 .ForEach(id => _ultimaNotificacaoTicketSemResponsavel.Remove(id));
 
+            // E tira do painel "Tickets sem atendimento" quem já foi respondido (antes o card ficava lá contando)
+            var grupoSemResp = _notificacoesPainel.FirstOrDefault(x => x.Chave == "GRUPO_TICKET_SEM_RESP");
+            if (grupoSemResp is not null)
+                foreach (var cod in grupoSemResp.Itens.Select(i => i.Codigo)
+                             .Where(c => !ticketsSemResposta.Any(t => t.Codigo == c)).ToList())
+                    await RemoverItemDoGrupo("GRUPO_TICKET_SEM_RESP", cod);
+
             if (!ticketsSemResposta.Any())
                 return;
 
             foreach (var t in ticketsSemResposta)
             {
-                var minutosEsperando = (int)(agora - t.DataHoraUltimaGravacao).TotalMinutes;
+                var minutosEsperando = (int)(agora - (t.AguardandoDesde ?? t.DataHoraUltimaGravacao)).TotalMinutes;
 
                 var jaNotificou = _ultimaNotificacaoTicketSemResponsavel.TryGetValue(t.Codigo, out var controle);
 
@@ -1225,10 +1238,6 @@ else if (_perguntasFinalizacao.Count > 0)
                     _ultimaNotificacaoTicketSemResponsavel.Remove(t.Codigo);
                     jaNotificou = false;
                 }
-
-                // Alguém da equipe já abriu o ticket depois da última mensagem do cliente
-                if (VistoDepoisDe(NotificacaoVistaNotifier.Ticket, t.Codigo, t.DataHoraUltimaGravacao))
-                    continue;
 
                 // Notifica na primeira vez e depois a cada 5 min (evita spam)
                 var deveNotificar = !jaNotificou || (agora - controle.UltimaNotificacao).TotalMinutes >= 5;

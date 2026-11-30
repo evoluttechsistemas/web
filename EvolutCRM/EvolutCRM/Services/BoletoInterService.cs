@@ -9,7 +9,7 @@ using EvolutCRM.Models;
 
 namespace EvolutCRM.Services;
 
-public sealed class BoletoInterService(
+public sealed partial class BoletoInterService(
     IConfiguration configuration, UserState userState, AdminService admin,
     LogFinanceiroService financeiroLog, IHttpClientFactory httpFactory,
     ILogger<BoletoInterService> logger)
@@ -46,14 +46,27 @@ public sealed class BoletoInterService(
             """, new { ctx.Empresa })).ToList();
     }
 
-    public async Task<List<BoletoInterTitulo>> ListarTitulosAsync(DateTime inicio, DateTime fim, string busca, string situacao)
+    public async Task<List<BoletoInterTitulo>> ListarTitulosAsync(DateTime inicio, DateTime fim, string busca, string situacao,
+        string etapa = "todas")
     {
         var ctx = await AutorizarAsync();
         if (inicio.Date > fim.Date || (fim.Date - inicio.Date).TotalDays > 366)
             throw new InvalidOperationException("Informe um período válido de até 366 dias.");
         using var conn = Conexao();
+        // Etapa = mesma regra do texto da tela (EstadoTexto). "Enviado" vem do log do envio por WhatsApp.
         return (await conn.QueryAsync<BoletoInterTitulo>("""
-            SELECT TOP (500) cr.Codigo, ISNULL(cr.NomeCliente, '') Cliente,
+            WITH envios AS (
+            -- Último envio por WhatsApp de cada título (uma leitura só do log, em vez de uma por título)
+            SELECT SUBSTRING(x.d, 8, CASE WHEN CHARINDEX(';', x.d) > 8 THEN CHARINDEX(';', x.d) - 8 ELSE 0 END) CodTitulo, MAX(x.DataHora) UltimoEnvio
+            FROM (SELECT CAST(ph.Detalhe AS nvarchar(400)) d, ph.DataHora
+                  FROM ParametrosHelp ph
+                  WHERE ph.CodEmp = @Empresa AND ph.Tipo = 'LOG_FINANCEIRO'
+                    AND ph.Titulo = 'BOLETO_INTER_WHATSAPP') x
+            WHERE CHARINDEX(';', x.d) > 8
+            GROUP BY SUBSTRING(x.d, 8, CASE WHEN CHARINDEX(';', x.d) > 8 THEN CHARINDEX(';', x.d) - 8 ELSE 0 END)
+            ),
+            base AS (
+            SELECT cr.Codigo, cr.CodCliente, ISNULL(cr.NomeCliente, '') Cliente,
               ISNULL(c.Celular, '') Telefone, ISNULL(cr.Valor, 0) Valor, cr.DataVencimento Vencimento,
               CAST(CASE WHEN cr.DataPagamento IS NOT NULL OR cr.ValorPago IS NOT NULL THEN 1 ELSE 0 END AS bit) Pago,
               COALESCE(NULLIF(cr.BoletoInterCodigoSolicitacao, ''),
@@ -67,26 +80,60 @@ public sealed class BoletoInterService(
                 OR NULLIF(LTRIM(RTRIM(cr.PixCopiaECola)), '') IS NOT NULL
                 OR NULLIF(LTRIM(RTRIM(CAST(cr.IDTransacaoPIX AS varchar(200)))), '') IS NOT NULL
                 OR NULLIF(cr.BoletoInterCodigoSolicitacao, '') IS NOT NULL THEN 1 ELSE 0 END AS bit) TemVinculo,
-              ISNULL(cr.BoletoInterErro, '') Erro
+              ISNULL(cr.BoletoInterErro, '') Erro,
+              env.UltimoEnvio
             FROM dbo.ContaReceber cr
             LEFT JOIN Cliente c ON c.Codigo = cr.CodCliente AND c.CodEmp = cr.CodEmp
             LEFT JOIN BoletoBancario bb ON bb.Codigo = cr.CodBoletoBancario
+            LEFT JOIN envios env ON env.CodTitulo COLLATE DATABASE_DEFAULT = CAST(cr.Codigo AS nvarchar(20))
             WHERE cr.CodEmp = @Empresa AND cr.TipoPagamento = 'CRD'
             AND ISNULL(c.EmiteBoleto, 'N') = 'S'
               AND cr.DataVencimento >= @Inicio AND cr.DataVencimento < @Fim
-              AND (@Busca = '' OR cr.NomeCliente LIKE @Termo OR CAST(cr.Codigo AS varchar(30)) = @Busca)
+              -- Busca: nome no título ou no cadastro (nome/apelido), código do título ou do cliente, CPF/CNPJ
+              AND (@Busca = ''
+                OR cr.NomeCliente LIKE @Termo OR c.Nome LIKE @Termo OR c.Apelido LIKE @Termo
+                OR CAST(cr.Codigo AS varchar(30)) = @Busca
+                OR CAST(cr.CodCliente AS varchar(30)) = @Busca
+                OR (LEN(@Digitos) >= 11
+                    AND REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(c.CPF, ''), '.', ''), '-', ''), '/', ''), ' ', '') = @Digitos))
               AND (@Situacao = 'todos'
                 OR (@Situacao = 'abertos' AND cr.DataPagamento IS NULL AND cr.ValorPago IS NULL)
+                OR (@Situacao = 'pagos' AND (cr.DataPagamento IS NOT NULL OR cr.ValorPago IS NOT NULL))
                 OR (@Situacao = 'pdf-pendente' AND cr.BoletoPdf IS NULL
                   AND (cr.BoletoInterEstado IS NOT NULL OR bb.Banco = 'cobBancoInter')))
-            ORDER BY cr.DataVencimento, cr.Codigo;
+            ),
+            etapas AS (
+            SELECT base.*,
+              CASE
+                WHEN TemPdf = 1 AND UltimoEnvio IS NOT NULL THEN 'enviado'
+                WHEN TemPdf = 1 THEN 'pdf-salvo'
+                WHEN Estado = 'EMISSAO_INCERTA' THEN 'conferir'
+                WHEN CodigoSolicitacao <> '' AND CodigoSolicitacao NOT LIKE
+                  '[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]-%' THEN 'erp'
+                WHEN CodigoSolicitacao <> '' THEN 'pdf-pendente'
+                WHEN TemVinculo = 1 THEN 'vinculo'
+                ELSE 'nao-emitido'
+              END Etapa
+            FROM base
+            )
+            SELECT TOP (500) * FROM etapas
+            WHERE @Etapa = 'todas' OR Etapa = @Etapa
+            ORDER BY Vencimento, Codigo;
             """, new { ctx.Empresa, Inicio = inicio.Date, Fim = fim.Date.AddDays(1),
-                Busca = busca.Trim(), Termo = "%" + busca.Trim() + "%", Situacao = situacao })).ToList();
+                Busca = busca.Trim(), Termo = "%" + busca.Trim() + "%", Situacao = situacao,
+                Digitos = SomenteNumeros(busca),
+                Etapa = string.IsNullOrWhiteSpace(etapa) ? "todas" : etapa })).ToList();
     }
 
     public async Task<BoletoInterResultado> EmitirAsync(int titulo, int configuracao)
     {
         var ctx = await AutorizarAsync();
+        return await EmitirInternoAsync(ctx, titulo, configuracao);
+    }
+
+    // Também usado pela emissão em lote (sem usuário logado: o contexto vem de quem iniciou o lote)
+    private async Task<BoletoInterResultado> EmitirInternoAsync(Contexto ctx, int titulo, int configuracao)
+    {
         return await ComBloqueioAsync(ctx, titulo, async conn =>
         {
             var dados = await LerTituloAsync(conn, ctx, titulo);
@@ -135,7 +182,8 @@ public sealed class BoletoInterService(
                 throw new InvalidOperationException($"O Inter registrou a cobrança {codigo}, mas não foi possível salvar o identificador. Guarde esse código e use Vincular solicitação; não emita novamente.");
             }
             await LogAsync(ctx, "BOLETO_INTER_EMITIDO", $"Título {titulo}; solicitação {codigo}.");
-            return await SalvarDocumentoAsync(conn, ctx, dados, codigo, banco);
+            // Logo após registrar, o Inter ainda está gerando o PDF: tenta por alguns segundos
+            return await SalvarDocumentoAsync(conn, ctx, dados, codigo, banco, tentativas: 5);
         });
     }
 
@@ -185,15 +233,25 @@ public sealed class BoletoInterService(
         await GravarIdentificadorAsync(conn, ctx, dados.Codigo, cfg.Codigo, codigo, nossoNumeroAntigo: nossoNumeroAntigo);
         await GravarConsultaAsync(conn, ctx, dados.Codigo, consulta.RootElement);
         await LogAsync(ctx, "BOLETO_INTER_RECUPERADO", $"Título {dados.Codigo}; solicitação {codigo}.");
-        return await SalvarDocumentoAsync(conn, ctx, dados, codigo, banco);
+        return await SalvarDocumentoAsync(conn, ctx, dados, codigo, banco, tentativas: 3);
     }
 
     private async Task<BoletoInterResultado> SalvarDocumentoAsync(SqlConnection conn, Contexto ctx,
-        BoletoInterDados dados, string codigo, BancoInterClient banco)
+        BoletoInterDados dados, string codigo, BancoInterClient banco, int tentativas = 1)
     {
         try
         {
-            var pdf = await banco.BaixarPdfAsync(codigo);
+            // O Inter leva alguns segundos para gerar o PDF depois de registrar a cobrança:
+            // em vez de desistir na primeira tentativa, espera 2s, 3s, 4s... e tenta de novo.
+            byte[] pdf = null!;
+            for (int tentativa = 1; ; tentativa++)
+            {
+                try { pdf = await banco.BaixarPdfAsync(codigo); break; }
+                catch (Exception) when (tentativa < tentativas)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(tentativa + 1));
+                }
+            }
             var nome = $"boleto-{ctx.Empresa}-{dados.Codigo}-{codigo}.pdf";
             var alterados = await conn.ExecuteAsync("""
                 UPDATE dbo.ContaReceber SET BoletoPdf = @Pdf, BoletoPdfNome = @Nome,
@@ -246,28 +304,61 @@ public sealed class BoletoInterService(
             """, new { ctx.Empresa })).ToList();
     }
 
-    // Chamada explícita pelo usuário. Nunca há envio automático ao emitir ou consultar.
+    // Chamada explícita pelo usuário, ou pelo lote que ele mesmo iniciou. Emitir ou consultar nunca envia sozinho.
     public async Task EnviarWhatsAppAsync(int titulo, int instancia, string telefone)
     {
         var ctx = await AutorizarAsync();
+        await EnviarWhatsAppInternoAsync(ctx, titulo, instancia, telefone, null);
+    }
+
+    /// <summary>
+    /// Telefone no formato do WhatsApp. Mesmo formato usado nos tickets: DDD 11–30 com o 9, DDD 31–99 sem o 9.
+    /// Com o 9 no lugar errado o WhatsApp aceita o envio, mas a mensagem vai para um número que não existe.
+    /// </summary>
+    private static string NumeroWhatsApp(string telefone)
+    {
         var numero = SomenteNumeros(telefone);
         if (numero.Length is 10 or 11) numero = "55" + numero;
         if (numero.Length is < 12 or > 15) throw new InvalidOperationException("Informe o telefone com DDI e DDD.");
-        using var conn = Conexao();
-        var conectada = await conn.ExecuteScalarAsync<int>("""
-            SELECT COUNT(*) FROM WhatsAppInstancia WHERE CodEmp = @Empresa
-              AND Codigo = @Instancia AND Status = 'conectado';
-            """, new { ctx.Empresa, Instancia = instancia });
-        if (conectada != 1) throw new InvalidOperationException("Selecione uma instância conectada da empresa atual.");
-        var pdf = await ObterPdfInternoAsync(ctx, titulo);
-        using var client = httpFactory.CreateClient();
-        client.Timeout = TimeSpan.FromMinutes(3);
-        var baseUrl = configuration["BoletoInter:WhatsAppBaseUrl"] ?? "http://localhost:3333";
-        using var response = await client.PostAsJsonAsync(baseUrl.TrimEnd('/') + "/enviar-documento", new
+        if (numero.StartsWith("55") && numero.Length is 12 or 13)
+            numero = EvolutCRM.Helpers.TelefoneBR.Normalizar(numero);
+        return numero;
+    }
+
+    /// <summary>Como o telefone vai sair (para mostrar na tela antes de enviar). Vazio se não for válido.</summary>
+    public static string PreverNumeroWhatsApp(string? telefone)
+    {
+        try { return NumeroWhatsApp(telefone ?? ""); } catch { return ""; }
+    }
+
+    /// <summary>
+    /// Mensagem de texto pela instância escolhida (Comercial, Suporte...): cobrança, lembrete e link PIX
+    /// da tela Baixa a receber → Cobrança. Mesma permissão e mesma integração do envio de boletos.
+    /// Retorna o número que recebeu.
+    /// </summary>
+    public async Task<string> EnviarTextoWhatsAppAsync(int instancia, string telefone, string mensagem)
+    {
+        var ctx = await AutorizarAsync();
+        var texto = (mensagem ?? "").Trim();
+        if (texto.Length == 0) throw new InvalidOperationException("A mensagem está vazia.");
+        if (texto.Length > 4000) throw new InvalidOperationException("Mensagem muito longa (máximo 4000 caracteres).");
+        var numero = NumeroWhatsApp(telefone);
+
+        using (var conn = Conexao())
         {
-            contact_phone_number = numero, base64 = Convert.ToBase64String(pdf.Conteudo),
-            mimetype = "application/pdf", filename = pdf.Nome,
-            caption = $"Segue o boleto referente ao título {titulo}.", cod_instancia = instancia
+            var conectada = await conn.ExecuteScalarAsync<int>("""
+                SELECT COUNT(*) FROM WhatsAppInstancia WHERE CodEmp = @Empresa
+                  AND Codigo = @Instancia AND Status = 'conectado';
+                """, new { ctx.Empresa, Instancia = instancia });
+            if (conectada != 1) throw new InvalidOperationException("Selecione uma instância conectada da empresa atual.");
+        }
+
+        using var client = httpFactory.CreateClient();
+        client.Timeout = TimeSpan.FromSeconds(60);
+        var baseUrl = configuration["BoletoInter:WhatsAppBaseUrl"] ?? "http://localhost:3333";
+        using var response = await client.PostAsJsonAsync(baseUrl.TrimEnd('/') + "/enviar-mensagem", new
+        {
+            contact_phone_number = numero, message_body = texto, cod_instancia = instancia
         });
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Envio sem confirmação (HTTP {(int)response.StatusCode}). Confira o WhatsApp antes de reenviar.");
@@ -276,7 +367,90 @@ public sealed class BoletoInterService(
             p => p.Name.Equals("sucesso", StringComparison.OrdinalIgnoreCase)).Value;
         if (sucesso.ValueKind != JsonValueKind.True)
             throw new InvalidOperationException("A integração WhatsApp não confirmou o envio. Confira a conversa antes de reenviar.");
-        await LogAsync(ctx, "BOLETO_INTER_WHATSAPP", $"Título {titulo}; instância {instancia}; destino {numero}.");
+        return numero;
+    }
+
+    private async Task EnviarWhatsAppInternoAsync(Contexto ctx, int titulo, int instancia, string telefone, int? lote)
+    {
+        var numero = NumeroWhatsApp(telefone);
+        using var conn = Conexao();
+        var conectada = await conn.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM WhatsAppInstancia WHERE CodEmp = @Empresa
+              AND Codigo = @Instancia AND Status = 'conectado';
+            """, new { ctx.Empresa, Instancia = instancia });
+        if (conectada != 1) throw new InvalidOperationException("Selecione uma instância conectada da empresa atual.");
+        var pdf = await ObterPdfInternoAsync(ctx, titulo);
+        var dados = await conn.QuerySingleOrDefaultAsync<DadosMensagemBoleto>("""
+            SELECT ISNULL(NomeCliente, '') Cliente, ISNULL(Valor, 0) Valor, DataVencimento Vencimento,
+                   ISNULL(BoletoInterLinhaDigitavel, '') LinhaDigitavel
+            FROM dbo.ContaReceber WHERE Codigo = @Titulo AND CodEmp = @Empresa;
+            """, new { Titulo = titulo, ctx.Empresa }) ?? new DadosMensagemBoleto();
+        var nomeArquivo = dados.Vencimento is { } venc
+            ? $"Boleto {titulo} - vencimento {venc:dd-MM-yyyy}.pdf" : $"Boleto {titulo}.pdf";
+        using var client = httpFactory.CreateClient();
+        client.Timeout = TimeSpan.FromMinutes(3);
+        var baseUrl = configuration["BoletoInter:WhatsAppBaseUrl"] ?? "http://localhost:3333";
+        using var response = await client.PostAsJsonAsync(baseUrl.TrimEnd('/') + "/enviar-documento", new
+        {
+            contact_phone_number = numero, base64 = Convert.ToBase64String(pdf.Conteudo),
+            mimetype = "application/pdf", filename = nomeArquivo,
+            caption = MensagemBoleto(titulo, dados, ctx.NomeEmpresa), cod_instancia = instancia
+        });
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Envio sem confirmação (HTTP {(int)response.StatusCode}). Confira o WhatsApp antes de reenviar.");
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var sucesso = result.RootElement.EnumerateObject().FirstOrDefault(
+            p => p.Name.Equals("sucesso", StringComparison.OrdinalIgnoreCase)).Value;
+        if (sucesso.ValueKind != JsonValueKind.True)
+            throw new InvalidOperationException("A integração WhatsApp não confirmou o envio. Confira a conversa antes de reenviar.");
+        await LogAsync(ctx, "BOLETO_INTER_WHATSAPP", $"Título {titulo}; instância {instancia}; destino {numero}"
+            + (lote is { } l ? $"; lote {l}." : "."));
+    }
+
+    private sealed class DadosMensagemBoleto
+    {
+        public string Cliente { get; set; } = "";
+        public decimal Valor { get; set; }
+        public DateTime? Vencimento { get; set; }
+        public string LinhaDigitavel { get; set; } = "";
+    }
+
+    // Texto que acompanha o PDF no WhatsApp (*texto* = negrito no WhatsApp)
+    private static string MensagemBoleto(int titulo, DadosMensagemBoleto d, string nomeEmpresa)
+    {
+        var br = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        var nome = NomeApresentavel(d.Cliente);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine(nome.Length > 0 ? $"Olá, {nome}!" : "Olá!");
+        sb.AppendLine();
+        sb.AppendLine($"Segue em anexo o boleto referente ao título nº {titulo}.");
+        sb.AppendLine();
+        if (d.Valor > 0) sb.AppendLine($"*Valor:* {d.Valor.ToString("C", br)}");
+        if (d.Vencimento is { } venc) sb.AppendLine($"*Vencimento:* {venc:dd/MM/yyyy}");
+        var linha = d.LinhaDigitavel.Trim();
+        if (linha.Length > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("*Linha digitável:*");
+            sb.AppendLine(linha);
+        }
+        sb.AppendLine();
+        sb.AppendLine("Caso o pagamento já tenha sido efetuado, por favor, desconsidere esta mensagem.");
+        sb.AppendLine("Permanecemos à disposição para qualquer dúvida.");
+        sb.AppendLine();
+        sb.AppendLine("Atenciosamente,");
+        sb.Append(string.IsNullOrWhiteSpace(nomeEmpresa) ? "Equipe Financeira" : $"Equipe Financeira · {nomeEmpresa.Trim()}");
+        return sb.ToString();
+    }
+
+    // "CLAUDIOMAR LEONEL DA SILVA" -> "Claudiomar Leonel da Silva"
+    private static string NomeApresentavel(string? nome)
+    {
+        var minusculas = new HashSet<string> { "da", "de", "do", "das", "dos", "e" };
+        var partes = (nome ?? "").Trim().ToLowerInvariant()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select((p, i) => i > 0 && minusculas.Contains(p) ? p : char.ToUpperInvariant(p[0]) + p[1..]);
+        return string.Join(" ", partes);
     }
 
     private async Task<T> ComBloqueioAsync<T>(Contexto ctx, int titulo, Func<SqlConnection, Task<T>> action)
@@ -291,7 +465,7 @@ public sealed class BoletoInterService(
                 @LockOwner='Session', @LockTimeout=0;
             SELECT @r;
             """, new { Recurso = recurso });
-        if (status < 0) throw new InvalidOperationException("Este título já está sendo processado. Aguarde e atualize a lista.");
+        if (status < 0) throw new TituloOcupadoException();
         try { return await action(conn); }
         finally
         {
@@ -494,6 +668,9 @@ public sealed class BoletoInterService(
 
     private Task LogAsync(Contexto ctx, string tipo, string detalhe) => financeiroLog.RegistrarAsync(
         ctx.Usuario, ctx.Empresa, ctx.NomeEmpresa, tipo, detalhe, null);
+
+    private sealed class TituloOcupadoException()
+        : InvalidOperationException("Este título já está sendo processado. Aguarde e atualize a lista.");
 
     internal static string SomenteNumeros(string? value) => new((value ?? "").Where(char.IsAsciiDigit).ToArray());
 }

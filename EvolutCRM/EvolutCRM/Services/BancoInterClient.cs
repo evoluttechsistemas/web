@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
@@ -47,20 +48,52 @@ internal sealed class BancoInterClient : IDisposable
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
     }
 
+    // Token reaproveitado entre operações (vale ~1h no Inter). Antes era pedido um token novo a cada
+    // emitir/recuperar/consultar, e o Inter limita os pedidos de token: passava do limite e devolvia HTTP 429.
+    private sealed record TokenCache(string Token, DateTime ValidoAte);
+    private static readonly ConcurrentDictionary<string, TokenCache> _tokens = new();
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> _travasToken = new();
+    private string ChaveToken => $"{_base}|{_config.ClientId}|{_config.Scope}";
+
     public async Task AutenticarAsync()
     {
         if (_token is not null) return;
-        using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+        var chave = ChaveToken;
+        if (_tokens.TryGetValue(chave, out var cache) && cache.ValidoAte > DateTime.UtcNow) { _token = cache.Token; return; }
+
+        // Um pedido de token por vez para a mesma conta (a tela e o lote podem pedir ao mesmo tempo)
+        var trava = _travasToken.GetOrAdd(chave, _ => new SemaphoreSlim(1, 1));
+        await trava.WaitAsync();
+        try
         {
-            ["client_id"] = _config.ClientId, ["client_secret"] = _config.ClientSecret,
-            ["grant_type"] = "client_credentials", ["scope"] = _config.Scope
-        });
-        using var response = await _http.PostAsync(_base + "/oauth/v2/token", content);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Falha na autenticação do Inter (HTTP {(int)response.StatusCode}). Verifique credenciais, certificado e escopos.");
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        _token = Texto(json.RootElement, "access_token");
-        if (string.IsNullOrWhiteSpace(_token)) throw new InvalidOperationException("O Inter não retornou o token de acesso.");
+            if (_tokens.TryGetValue(chave, out cache) && cache.ValidoAte > DateTime.UtcNow) { _token = cache.Token; return; }
+            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["client_id"] = _config.ClientId, ["client_secret"] = _config.ClientSecret,
+                ["grant_type"] = "client_credentials", ["scope"] = _config.Scope
+            });
+            using var response = await _http.PostAsync(_base + "/oauth/v2/token", content);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                throw new InvalidOperationException("O Inter limitou temporariamente os pedidos de acesso (HTTP 429). Aguarde 1 a 2 minutos e tente de novo. A cobrança não será emitida em duplicidade.");
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Falha na autenticação do Inter (HTTP {(int)response.StatusCode}). Verifique credenciais, certificado e escopos.");
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var token = Texto(json.RootElement, "access_token");
+            if (string.IsNullOrWhiteSpace(token)) throw new InvalidOperationException("O Inter não retornou o token de acesso.");
+            var segundos = int.TryParse(Texto(json.RootElement, "expires_in"), out var s) && s > 0 ? s : 3600;
+            // Renova 5 minutos antes de vencer
+            _tokens[chave] = new TokenCache(token, DateTime.UtcNow.AddSeconds(Math.Max(60, segundos - 300)));
+            _token = token;
+        }
+        finally { trava.Release(); }
+    }
+
+    // Token recusado (revogado ou trocado no Inter): descarta para a próxima operação pedir outro
+    private void DescartarTokenSeRecusado(HttpStatusCode status)
+    {
+        if (status is HttpStatusCode.Unauthorized && _token is not null
+            && _tokens.TryGetValue(ChaveToken, out var c) && c.Token == _token)
+            _tokens.TryRemove(ChaveToken, out _);
     }
 
     // NUNCA repetir automaticamente este POST: timeout/5xx não garantem que o banco recusou a emissão.
@@ -69,6 +102,7 @@ internal sealed class BancoInterClient : IDisposable
         using var request = Requisicao(HttpMethod.Post, "/cobranca/v3/cobrancas");
         request.Content = new StringContent(json, Encoding.UTF8, "application/json");
         using var response = await _http.SendAsync(request);
+        DescartarTokenSeRecusado(response.StatusCode);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Emissão sem confirmação (HTTP {(int)response.StatusCode}). Confira no Inter antes de qualquer nova emissão.");
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -111,6 +145,7 @@ internal sealed class BancoInterClient : IDisposable
             using var response = await _http.SendAsync(request);
             if (response.IsSuccessStatusCode) return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var status = response.StatusCode;
+            DescartarTokenSeRecusado(status);
             bool temporario = status is HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError
                 or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
             if (!temporario || i >= 2)
@@ -130,6 +165,7 @@ internal sealed class BancoInterClient : IDisposable
             var response = await _http.SendAsync(request);
             if (response.IsSuccessStatusCode) return response;
             var status = response.StatusCode;
+            DescartarTokenSeRecusado(status);
             response.Dispose();
             bool temporario = status is HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests
                 or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway

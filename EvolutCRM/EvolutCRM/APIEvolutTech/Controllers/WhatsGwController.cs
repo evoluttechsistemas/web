@@ -709,15 +709,19 @@ WHERE Codigo = @Cod AND CodEmp = @CodEmp", conn, transaction);
 
             if (!string.IsNullOrWhiteSpace(contextWaid))
             {
+                // Procura a mensagem marcada pelo id do WhatsApp (gravado em WaidWhatsApp ou MessageIdWhatsApp).
+                // Primeiro neste ticket; senão em qualquer ticket da empresa (cliente respondendo uma mensagem
+                // de um atendimento anterior). Guarda o código nos dois casos: no ticket, se for deste, a tela
+                // rola até ela; se for de outro, abre o trecho daquela conversa ali mesmo.
                 using var cmdQuoted = new SqlCommand(@"
-            SELECT TOP 1 Codigo,
+            SELECT TOP 1
+                   Codigo,
                    ISNULL(Anotacao, ''),
                    ISNULL(Usuario, '')
             FROM TicketChamadoD
-            WHERE WaidWhatsApp = @ContextWaid
-              AND CodTicketChamadoC = @CodTicket
-              AND CodEmp = @CodEmp
-            ORDER BY Codigo DESC", conn, transaction);
+            WHERE CodEmp = @CodEmp
+              AND (WaidWhatsApp = @ContextWaid OR MessageIdWhatsApp = @ContextWaid)
+            ORDER BY CASE WHEN CodTicketChamadoC = @CodTicket THEN 0 ELSE 1 END, Codigo DESC", conn, transaction);
 
                 cmdQuoted.Parameters.AddWithValue("@ContextWaid", contextWaid);
                 cmdQuoted.Parameters.AddWithValue("@CodTicket", codTicketChamadoC);
@@ -726,9 +730,11 @@ WHERE Codigo = @Cod AND CodEmp = @CodEmp", conn, transaction);
                 using var rdQ = await cmdQuoted.ExecuteReaderAsync();
                 if (await rdQ.ReadAsync())
                 {
-                    codMensagemRespondida = rdQ.GetInt32(0);
+                    codMensagemRespondida = rdQ.IsDBNull(0) ? null : rdQ.GetInt32(0);
                     textoMensagemRespondida = rdQ.IsDBNull(1) ? "" : rdQ.GetString(1);
                     usuarioMensagemRespondida = rdQ.IsDBNull(2) ? "" : rdQ.GetString(2);
+                    // Mídia sem texto no banco: usa a descrição que veio do Baileys
+                    if (string.IsNullOrWhiteSpace(textoMensagemRespondida)) textoMensagemRespondida = contextQuotedTexto ?? "";
                 }
                 else
                 {
@@ -736,6 +742,10 @@ WHERE Codigo = @Cod AND CodEmp = @CodEmp", conn, transaction);
                     // Usa o texto que veio do Node como fallback
                     textoMensagemRespondida = contextQuotedTexto ?? "";
                 }
+
+                // Mesmo sem achar nada, mostra no ticket que o cliente respondeu marcando uma mensagem
+                if (string.IsNullOrWhiteSpace(textoMensagemRespondida))
+                    textoMensagemRespondida = "Mensagem anterior (não disponível no HELP)";
             }
 
             // O número que veio do webhook JÁ é o JID real do WhatsApp.
@@ -998,7 +1008,7 @@ WHERE CodEmp = @CodEmp
         WHERE CodEmp = @CodEmp
           AND ({LIMPA_WA} IN ({inTel}) OR {LIMPA_CEL} IN ({inTel}))
           AND (
-                UPPER(ISNULL(Status,'')) NOT IN ('FECHADO','CONCLUIDO','PERDIDO')
+                UPPER(ISNULL(Status,'')) NOT IN ('FECHADO','CONCLUIDO','PERDIDO','FINALIZADO')
                 OR DataHoraUltimaGravacao >= DATEADD(HOUR, -24, GETDATE())
               )
         ORDER BY Codigo DESC", conn, transaction))
@@ -1018,10 +1028,10 @@ WHERE CodEmp = @CodEmp
 
             if (codCardExistente.HasValue)
             {
-                // Card finalizado (CONCLUIDO/PERDIDO/FECHADO) que recebeu mensagem: reabre
+                // Card finalizado (CONCLUIDO/PERDIDO/FINALIZADO/FECHADO) que recebeu mensagem: reabre
                 // para voltar ao funil. Mantém o responsável (se não tiver, vai para NOVO).
                 var stFinalizado = (statusAtual ?? "").Trim().ToUpperInvariant();
-                if (stFinalizado is "FECHADO" or "CONCLUIDO" or "PERDIDO")
+                if (stFinalizado is "FECHADO" or "CONCLUIDO" or "PERDIDO" or "FINALIZADO")
                 {
                     using var cmdReabre = new SqlCommand(@"
                 UPDATE CRMC
@@ -1428,11 +1438,11 @@ VALUES
 
             using (var cmd = new SqlCommand($@"
         SELECT TOP 1 Codigo,
-               CASE WHEN UPPER(ISNULL(Status,'')) IN ('FECHADO','CONCLUIDO','PERDIDO','CANCELADO') THEN 1 ELSE 0 END AS Finalizado
+               CASE WHEN UPPER(ISNULL(Status,'')) IN ('FECHADO','CONCLUIDO','PERDIDO','FINALIZADO','CANCELADO') THEN 1 ELSE 0 END AS Finalizado
         FROM CRMC
         WHERE CodEmp = @CodEmp
           AND ({LIMPA_WA} IN ({inTel}) OR {LIMPA_CEL} IN ({inTel}))
-        ORDER BY CASE WHEN UPPER(ISNULL(Status,'')) IN ('FECHADO','CONCLUIDO','PERDIDO','CANCELADO') THEN 1 ELSE 0 END,
+        ORDER BY CASE WHEN UPPER(ISNULL(Status,'')) IN ('FECHADO','CONCLUIDO','PERDIDO','FINALIZADO','CANCELADO') THEN 1 ELSE 0 END,
                  Codigo DESC", conn, transaction))
             {
                 cmd.Parameters.AddWithValue("@CodEmp", codEmp);

@@ -132,9 +132,12 @@ WHERE CodTicketChamadoC = @Id
         var numeroImagem = new Dictionary<int, int>();
         foreach (var cod in codigosImagens)
         {
-            await using var cmd = new SqlCommand("SELECT Imagem FROM TicketChamadoD WHERE Codigo = @Cod", conn);
+            await using var cmd = new SqlCommand("SELECT Imagem, ArquivoImagem FROM TicketChamadoD WHERE Codigo = @Cod", conn);
             cmd.Parameters.Add("@Cod", SqlDbType.Int).Value = cod;
-            var dataUrl = await ImagemIA.ParaDataUrlAsync(await cmd.ExecuteScalarAsync() as byte[]);
+            byte[]? bytesImg = null;
+            await using (var rdImg = await cmd.ExecuteReaderAsync())
+                if (await rdImg.ReadAsync()) bytesImg = await MidiaArquivo.ResolverAsync(rdImg[0], rdImg[1] as string);
+            var dataUrl = await ImagemIA.ParaDataUrlAsync(bytesImg);
             if (dataUrl == null) continue;
             imagens.Add(dataUrl);
             numeroImagem[cod] = imagens.Count;
