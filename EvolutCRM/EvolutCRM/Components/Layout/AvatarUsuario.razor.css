@@ -1,0 +1,9 @@
+.avatar-foto {
+    display: block;
+    height: 100%;
+    width: 100%;
+    min-width: 0;
+    border-radius: inherit;
+    object-fit: cover;
+    object-position: center;
+}

@@ -1,0 +1,64 @@
+@inject FotoPerfilUsuarioService Fotos
+@inject UserState Sessao
+@inject ILogger<FotoUsuarioMenu> Logger
+
+<div class="perfil-foto">
+    <label class="sb-logo perfil-foto-controle" title="Alterar minha foto">
+        <AvatarUsuario Usuario="@Sessao.CurrentUser" Iniciais="@Iniciais" />
+        <InputFile OnChange="SalvarFotoAsync" aria-label="Alterar minha foto" disabled="@(_salvando || !Sessao.IsReady)"
+                   accept="image/jpeg,image/png,image/webp" />
+        <i class="fas fa-camera perfil-camera" aria-hidden="true"></i>
+    </label>
+    @if (_mensagem is not null)
+    {
+        <small class="perfil-retorno" role="status">@_mensagem</small>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Iniciais { get; set; } = "";
+    private const long LimiteArquivo = 8 * 1024 * 1024;
+    private bool _salvando;
+    private string? _mensagem;
+
+    private async Task SalvarFotoAsync(InputFileChangeEventArgs e)
+    {
+        if (_salvando || !Sessao.IsReady) return;
+        var arquivo = e.File;
+        if (arquivo.Size > LimiteArquivo)
+        {
+            _mensagem = "Selecione uma foto de até 8 MB.";
+            return;
+        }
+
+        var usuario = Sessao.CurrentUser;
+        var empresa = Sessao.CurrentCompanyId;
+        _salvando = true;
+        _mensagem = "Salvando foto…";
+        try
+        {
+            var avatar = await arquivo.RequestImageFileAsync("image/jpeg",
+                FotoPerfilUsuarioService.LimiteDimensao, FotoPerfilUsuarioService.LimiteDimensao);
+            await using var entrada = avatar.OpenReadStream(FotoPerfilUsuarioService.LimiteBytes);
+            using var memoria = new MemoryStream();
+            await entrada.CopyToAsync(memoria);
+            if (Sessao.CurrentUser != usuario || Sessao.CurrentCompanyId != empresa)
+                throw new InvalidOperationException("Sua sessão mudou. Selecione a foto novamente.");
+            await Fotos.SalvarAsync(memoria.ToArray());
+            _mensagem = "Foto atualizada.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            _mensagem = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Falha ao atualizar foto de perfil da empresa {Empresa}", empresa);
+            _mensagem = "Não foi possível atualizar a foto. Tente com outro arquivo JPG, PNG ou WebP.";
+        }
+        finally
+        {
+            _salvando = false;
+        }
+    }
+}

@@ -13,7 +13,16 @@
             class="ms-btn @(EstouOffline ? "off" : "")"
             title="Alterar meu status"
             @onclick="Alternar">
-        <span class="ms-dot" style="background:@CorAtual"></span>
+        @if (Compacto && !string.IsNullOrWhiteSpace(UserState.CurrentUser))
+        {
+            <span class="ms-avatar" style="--ms-status-cor:@CorAtual">
+                <AvatarUsuario Usuario="@UserState.CurrentUser" Iniciais="@UserState.CurrentUser.Trim()[..1].ToUpperInvariant()" />
+            </span>
+        }
+        else
+        {
+            <span class="ms-dot" style="background:@CorAtual"></span>
+        }
         <span class="ms-txt">@TextoAtual</span>
         @if (!Compacto && !string.IsNullOrEmpty(TempoAtual))
         {
@@ -96,6 +105,20 @@
         border-radius: 50%;
         flex-shrink: 0;
         box-shadow: 0 0 0 2px rgba(255,255,255,.25);
+    }
+
+    .ms-avatar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        background: #156494;
+        color: white;
+        box-shadow: 0 0 0 1.5px var(--ms-status-cor);
+        font-size: 9px;
     }
 
     .ms-txt {

@@ -26,7 +26,7 @@
                             style="background:@CorAvatar(membro.Usuario); box-shadow:0 0 0 2px #e9edf2, 0 0 0 4px @membro.StatusCorFinal;"
                             title="@DicaAvatar(membro, naoLidas)"
                             @onclick="() => ClicarAvatarAsync(membro)">
-                        @Iniciais(membro.Usuario)
+                        <AvatarUsuario Usuario="@membro.Usuario" Iniciais="@Iniciais(membro.Usuario)" />
                         @if (naoLidas > 0)
                         {
                             <span class="eq-badge">@(naoLidas > 9 ? "9+" : naoLidas.ToString())</span>
@@ -76,7 +76,7 @@
                      title="@(EhEu(membro) ? "" : "Conversar com " + membro.Usuario)"
                      @onclick="() => ClicarAvatarAsync(membro)">
                     <span class="eq-av eq-av-p" style="background:@CorAvatar(membro.Usuario); box-shadow:0 0 0 2px #fff, 0 0 0 4px @membro.StatusCorFinal;">
-                        @Iniciais(membro.Usuario)
+                        <AvatarUsuario Usuario="@membro.Usuario" Iniciais="@Iniciais(membro.Usuario)" />
                     </span>
                     <span class="eq-nome">@NomeExibicao(membro)</span>
 

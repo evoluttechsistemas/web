@@ -1,0 +1,51 @@
+@implements IDisposable
+@inject FotoPerfilUsuarioService Fotos
+@inject UserState Sessao
+
+@if (_foto is not null && !_falhou)
+{
+    <img class="avatar-foto" src="@_foto" alt="" draggable="false" @key="_foto" @onerror="() => _falhou = true" />
+}
+else
+{
+    <span aria-hidden="true">@Iniciais</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Usuario { get; set; } = "";
+    [Parameter, EditorRequired] public string Iniciais { get; set; } = "";
+
+    private string? _foto;
+    private bool _falhou;
+
+    protected override void OnInitialized()
+    {
+        Fotos.FotosAlteradas += Atualizar;
+        Sessao.OnChange += Atualizar;
+    }
+
+    protected override void OnParametersSet() => AtualizarFoto();
+
+    protected override Task OnAfterRenderAsync(bool firstRender) =>
+        string.IsNullOrWhiteSpace(Usuario) ? Task.CompletedTask : Fotos.CarregarAsync();
+
+    private void Atualizar() => _ = InvokeAsync(() =>
+    {
+        AtualizarFoto();
+        StateHasChanged();
+    });
+
+    private void AtualizarFoto()
+    {
+        var nova = Fotos.Obter(Usuario);
+        if (_foto == nova) return;
+        _foto = nova;
+        _falhou = false;
+    }
+
+    public void Dispose()
+    {
+        Fotos.FotosAlteradas -= Atualizar;
+        Sessao.OnChange -= Atualizar;
+    }
+}

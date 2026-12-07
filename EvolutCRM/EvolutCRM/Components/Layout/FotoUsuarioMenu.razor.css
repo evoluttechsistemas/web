@@ -1,0 +1,32 @@
+.perfil-foto { display: contents; }
+.perfil-foto-controle { position: relative; cursor: pointer; font-weight: 800; color: white; }
+.perfil-foto-controle:focus-within { outline: 2px solid white; outline-offset: 2px; }
+.perfil-foto-controle ::deep input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+.perfil-camera {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    border-radius: 50%;
+    padding: 3px;
+    font-size: 8px;
+    line-height: 1;
+    background: #156494;
+    color: white;
+    pointer-events: none;
+}
+.perfil-retorno {
+    order: 3;
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+    padding: 4px 6px;
+    color: #183347;
+    background: #f0fefd;
+    border-radius: 4px;
+}

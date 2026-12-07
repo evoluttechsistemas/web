@@ -39,6 +39,7 @@ builder.WebHost.ConfigureKestrel(options =>
 
 // CRM services
 builder.Services.AddScoped<UserState>();
+builder.Services.AddScoped<FotoPerfilUsuarioService>();
 builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<CardService>();
 builder.Services.AddScoped<MenuCRMService>();
