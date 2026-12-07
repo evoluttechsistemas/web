@@ -1,5 +1,6 @@
 ﻿@page "/chat-interno"
 @using EvolutCRM.Models
+@using EvolutCRM.Components.Layout
 @using EvolutCRM.Services
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.AspNetCore.Components.Forms
@@ -1636,7 +1637,7 @@
                             @oncontextmenu:preventDefault="true"
                             @oncontextmenu="e => AbrirContextoConversa(e, conv)">
                         <div class="ct-av @(isGrupo ? "grupo" : "")">
-                            @inicial
+                            <AvatarUsuario Usuario="@(isGrupo ? "" : conv.Titulo)" Iniciais="@inicial" />
                             @if (outroOnline)
                             {
                                 <span class="ct-av-online"></span>
@@ -1691,7 +1692,9 @@
                 <!-- header da conversa -->
                 <div class="ct-main-head">
                     <div class="ct-main-left" @onclick="() => mostrarInfoGrupo = !mostrarInfoGrupo">
-                        <div class="ct-main-av @(ConversaEhGrupo ? "grupo" : "")">@ConversaInicial</div>
+                        <div class="ct-main-av @(ConversaEhGrupo ? "grupo" : "")">
+                            <AvatarUsuario Usuario="@(ConversaEhGrupo ? "" : conversaSelecionada.Titulo)" Iniciais="@ConversaInicial" />
+                        </div>
                         <div style="min-width:0">
                             <div class="ct-main-name">@conversaSelecionada.Titulo</div>
                             <div class="ct-main-sub @(OutroEstaOnline ? "online" : "")">
@@ -1733,7 +1736,9 @@
                             {
                                 bool onP = usuarios.Any(u => u.Online && u.Usuario.Equals(p, StringComparison.OrdinalIgnoreCase));
                                 <div class="ct-member-chip">
-                                    <div class="ct-member-chip-av">@(p.Length > 0 ? p[0].ToString().ToUpper() : "?")</div>
+                                    <div class="ct-member-chip-av">
+                                        <AvatarUsuario Usuario="@p" Iniciais="@(p.Length > 0 ? p[..1].ToUpperInvariant() : "?")" />
+                                    </div>
                                     @p
                                     @if (onP)
                                     {

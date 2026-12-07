@@ -28,6 +28,7 @@ let previaAtiva = false;
 let previaNivelTimer = null;
 const peers = new Map();
 const estadosPendentes = new Map();
+const fotosParticipantes = new Map();
 const medidores = new Map();
 const LOCAL = "local";
 
@@ -248,6 +249,21 @@ function pararNivelPrevia() {
 // ---------------------------------------------------------------------
 // Entrar / sair
 // ---------------------------------------------------------------------
+export function configurarTelaInteira(sala) {
+    const botao = sala?.querySelector("[data-rn-tela-inteira]");
+    if (!botao || !document.fullscreenEnabled || typeof sala.requestFullscreen !== "function") return;
+
+    botao.hidden = false;
+    botao.onclick = async () => {
+        try {
+            if (document.fullscreenElement === sala) await document.exitFullscreen();
+            else await sala.requestFullscreen();
+        } catch {
+            avisar("Aviso", "O navegador não conseguiu alternar a tela inteira.", "info");
+        }
+    };
+}
+
 export async function entrar(token, referenciaDotNet, dono, usuario, iceServers) {
     const extras = Array.isArray(iceServers) ? iceServers.filter(s => s && s.urls) : [];
     rtcConfig = { iceServers: [STUN_PADRAO, ...extras] };
@@ -379,6 +395,7 @@ async function encerrarChamada(manterMidia) {
     for (const id of [...peers.keys()]) removerPeer(id);
     removerTile(LOCAL);
     estadosPendentes.clear();
+    fotosParticipantes.clear();
     if (timerDuracao) clearInterval(timerDuracao);
     if (timerFala) clearInterval(timerFala);
     timerDuracao = null;
@@ -790,6 +807,35 @@ function removerPeer(connectionId) {
 // ---------------------------------------------------------------------
 // Grade de vídeos
 // ---------------------------------------------------------------------
+export function atualizarFotos(dono, fotos) {
+    if (!dono || dono !== donoAtual) return;
+
+    fotosParticipantes.clear();
+    for (const [usuario, foto] of Object.entries(fotos ?? {})) {
+        if (typeof foto === "string" && foto.startsWith("data:image/jpeg;base64,"))
+            fotosParticipantes.set(usuario.trim().toUpperCase(), foto);
+    }
+    document.querySelectorAll("#rn-grid .rn-tile").forEach(aplicarFotoNoTile);
+}
+
+function aplicarFotoNoTile(tile) {
+    const avatar = tile.querySelector(".rn-tile-avatar > span");
+    if (!avatar) return;
+
+    const foto = fotosParticipantes.get(tile.dataset.usuario);
+    const atual = avatar.querySelector("img");
+    if (atual?.getAttribute("src") === foto) return;
+    atual?.remove();
+    if (!foto) return;
+
+    const nova = document.createElement("img");
+    nova.alt = "";
+    nova.draggable = false;
+    nova.addEventListener("error", () => nova.remove(), { once: true });
+    nova.src = foto;
+    avatar.append(nova);
+}
+
 function criarTile(id, usuario, local) {
     const grid = document.getElementById("rn-grid");
     if (!grid || document.getElementById(`rn-tile-${id}`)) return;
@@ -799,10 +845,11 @@ function criarTile(id, usuario, local) {
     tile.id = `rn-tile-${id}`;
     tile.className = "rn-tile sem-video" + (local ? " local" : " conectando");
     tile.dataset.id = id;
+    tile.dataset.usuario = (usuario || "").trim().toUpperCase();
     tile.innerHTML = `
         <video autoplay playsinline muted></video>
         ${local ? "" : `<audio autoplay></audio>`}
-        <div class="rn-tile-avatar"><span style="background:${corUsuario(usuario)}">${iniciais(nomeBonito(usuario))}</span></div>
+        <div class="rn-tile-avatar"><span style="background:${corUsuario(usuario)}"></span></div>
         <div class="rn-tile-mao" title="Mão levantada"><i class="fa-solid fa-hand"></i></div>
         <div class="rn-tile-rodape">
             <span class="rn-tile-mic" title="Microfone desligado"><i class="fa-solid fa-microphone-slash"></i></span>
@@ -811,6 +858,8 @@ function criarTile(id, usuario, local) {
         <button type="button" class="rn-tile-fixar" title="Destacar"><i class="fa-solid fa-thumbtack"></i></button>
         <div class="rn-tile-reacoes"></div>`;
     tile.querySelector(".rn-tile-nome").textContent = nome;
+    tile.querySelector(".rn-tile-avatar > span").textContent = iniciais(nomeBonito(usuario));
+    aplicarFotoNoTile(tile);
     tile.querySelector(".rn-tile-fixar").addEventListener("click", () => {
         fixadoId = fixadoId === id ? null : id;
         atualizarLayout();

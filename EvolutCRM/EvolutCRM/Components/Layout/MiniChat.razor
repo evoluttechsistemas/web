@@ -14,7 +14,9 @@
 
 <div class="mc-win">
     <div class="mc-head">
-        <span class="mc-av" style="background:@CorAvatar(Titulo)">@Iniciais(Titulo)</span>
+        <span class="mc-av" style="background:@CorAvatar(Titulo)">
+            <AvatarUsuario Usuario="@(EhGrupo ? "" : Titulo)" Iniciais="@Iniciais(Titulo)" />
+        </span>
         <div class="mc-head-txt">
             <div class="mc-titulo">@Titulo</div>
             @if (!string.IsNullOrWhiteSpace(SubTitulo))

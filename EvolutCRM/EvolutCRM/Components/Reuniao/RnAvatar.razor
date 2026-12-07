@@ -1,7 +1,9 @@
-@* Avatar redondo com iniciais e cor fixa por usuário (a mesma cor usada nos vídeos) *@
+@using EvolutCRM.Components.Layout
 <span class="rn-av @ClasseTamanho @(NaSala ? "na-sala" : "")"
       style="background:@ReuniaoVisual.Cor(Usuario)"
-      title="@(Titulo ?? ReuniaoVisual.Nome(Usuario))">@ReuniaoVisual.Iniciais(ReuniaoVisual.Nome(Usuario))</span>
+      title="@(Titulo ?? ReuniaoVisual.Nome(Usuario))">
+    <AvatarUsuario Usuario="@Usuario" Iniciais="@ReuniaoVisual.Iniciais(ReuniaoVisual.Nome(Usuario))" />
+</span>
 
 @code {
     [Parameter] public string Usuario { get; set; } = "";

@@ -7,6 +7,7 @@
 @inject IHubContext<ReuniaoHub> HubContext
 @inject AbaService Abas
 @inject UserState UserState
+@inject FotoPerfilUsuarioService Fotos
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @using Microsoft.Extensions.Configuration
@@ -107,7 +108,7 @@
         break;
 
     case EtapaSala.Sala:
-        <div class="rn-sala">
+        <div class="rn-sala" @ref="_salaElement">
             <div class="rn-toasts" aria-live="polite">
                 @foreach (var t in Toasts)
                 {
@@ -135,6 +136,11 @@
                         <span class="rn-conexao erro"><i class="fa-solid fa-plug-circle-xmark"></i>@TextoConexao()</span>
                     }
                     <span class="rn-conexao"><i class="fa-solid fa-user-group"></i>@NaSala.Count na sala</span>
+                    <button type="button" class="rn-tela-inteira" data-rn-tela-inteira hidden
+                            title="Alternar tela inteira" aria-label="Alternar tela inteira">
+                        <i class="fa-solid fa-expand" aria-hidden="true"></i>
+                        <i class="fa-solid fa-compress" aria-hidden="true"></i>
+                    </button>
                 </div>
             </header>
 
@@ -164,7 +170,11 @@
                                     {
                                         var minha = m.Usuario.Equals(UsuarioAtual, StringComparison.OrdinalIgnoreCase);
                                         <div class="rn-msg @(minha ? "minha" : "")">
-                                            <p class="rn-msg-autor"><strong>@(minha ? "Você" : ReuniaoVisual.Nome(m.Usuario))</strong> · @m.DataHora.ToString("HH:mm")</p>
+                                            <div class="rn-msg-autor">
+                                                <RnAvatar Usuario="@m.Usuario" Tamanho="chat" />
+                                                <strong>@(minha ? "Você" : ReuniaoVisual.Nome(m.Usuario))</strong>
+                                                <span>@m.DataHora.ToString("HH:mm")</span>
+                                            </div>
                                             <div class="rn-msg-texto">@m.Mensagem</div>
                                         </div>
                                     }
@@ -376,6 +386,7 @@
     private DispositivosJs Dispositivos = new();
 
     private IJSObjectReference? js;
+    private ElementReference _salaElement;
 
     // Servidores TURN/STUN extras (appsettings "Reuniao:IceServers"). Sem TURN, pessoas em redes
     // diferentes (4G, casa x escritório, firewall) podem não se ver nem se ouvir.
@@ -506,7 +517,10 @@
             {
                 await GarantirJsAsync();
                 var token = AcessoStore.Emitir(CodReuniao, UserState.CurrentCompanyId, UsuarioAtual);
-                await js!.InvokeVoidAsync("entrar", token, dotNetRef, _idAba, UsuarioAtual, ServidoresIce());
+                var modulo = js!;
+                await modulo.InvokeVoidAsync("entrar", token, dotNetRef, _idAba, UsuarioAtual, ServidoresIce());
+                try { await modulo.InvokeVoidAsync("configurarTelaInteira", _salaElement); }
+                catch (JSException) { /* O modo tela inteira é opcional para a chamada. */ }
                 EmChamada = true;
                 Conexao = "conectado";
                 await RecarregarPessoasAsync();
@@ -531,7 +545,7 @@
 
     private async Task GarantirJsAsync()
     {
-        js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/reunioes.js?v=5");
+        js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/reunioes.js?v=7");
         dotNetRef ??= DotNetObjectReference.Create(this);
     }
 
@@ -560,7 +574,22 @@
         try { Participantes = await ReuniaoService.ListarParticipantesAsync(CodReuniao); }
         catch { }
         finally { Interlocked.Exchange(ref _recarregandoPessoas, 0); }
+        await AtualizarFotosNaGradeAsync();
         StateHasChanged();
+    }
+
+    private async Task AtualizarFotosNaGradeAsync()
+    {
+        if (!EmChamada || _descartado || js is not { } modulo) return;
+
+        await Fotos.CarregarAsync();
+        var fotosSala = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var usuario in Participantes.Select(p => p.Usuario).Append(UsuarioAtual))
+            if (Fotos.Obter(usuario) is { } foto)
+                fotosSala.TryAdd(usuario.Trim(), foto);
+
+        try { await modulo.InvokeVoidAsync("atualizarFotos", _idAba, fotosSala); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
     }
 
     // ------------------------------------------------------------------
