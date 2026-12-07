@@ -629,6 +629,8 @@ input, select, textarea {
     box-shadow: 0 0 0 3px rgba(229,57,53,.15) !important;
 }
 
+.ticket-info-row .motivo-perda-erro { grid-column: 2; color: #9b2c24; }
+
 .hint {
     font-size: 9px !important;
     color: var(--tk-muted) !important;
@@ -3254,13 +3256,32 @@ textarea[id^="obsAnotacao_"] {
             <!-- SITUAÇÃO (status do card) -->
             <div class="ticket-info-row">
                 <label>Situação</label>
-                <select @bind="cardModel.Status" disabled="@(!PodeEditarCRM)">
+                <select @bind="cardModel.Status" @bind:after="AlterarSituacaoCard" disabled="@(!PodeEditarCRM)">
                     <option value="ABERTO">Aberto</option>
                     <option value="CONCLUIDO">Concluído</option>
                     <option value="PERDIDO">Perdido</option>
                     <option value="FINALIZADO">Conversa finalizada</option>
                 </select>
             </div>
+
+            @if (StatusCard == "PERDIDO")
+            {
+                <div class="ticket-info-row">
+                    <label for="@IdMotivoPerda">Motivo de perda</label>
+                    <textarea id="@IdMotivoPerda"
+                              @bind="cardModel.MotivoPerdido" @bind:event="oninput"
+                              disabled="@(!PodeEditarCRM)" required
+                              aria-invalid="@(MotivoPerdidoInvalido ? "true" : "false")"
+                              aria-describedby="@(MotivoPerdidoInvalido ? IdMotivoPerda + "-erro" : null)"
+                              class="@(MotivoPerdidoInvalido ? "select-erro" : "")"
+                              placeholder="Informe por que o lead foi perdido"
+                              rows="2"></textarea>
+                    @if (MotivoPerdidoInvalido)
+                    {
+                        <small id="@(IdMotivoPerda + "-erro")" class="motivo-perda-erro" role="alert">Informe o motivo de perda para salvar.</small>
+                    }
+                </div>
+            }
 
             <!-- FUNIL (comercial) -->
             <div class="ticket-info-row">
@@ -3672,6 +3693,11 @@ textarea[id^="obsAnotacao_"] {
     private DateTime _ultimoRenderKpi = DateTime.Now;
     private readonly Dictionary<string, string> _cacheAnexos = new();
 
+    private string IdMotivoPerda => $"motivo-perda-{id ?? 0}";
+    private bool _validarMotivoPerda;
+    private bool MotivoPerdidoInvalido =>
+        _validarMotivoPerda && StatusCard == "PERDIDO" && string.IsNullOrWhiteSpace(cardModel.MotivoPerdido);
+
     private string StatusCard => string.IsNullOrWhiteSpace(cardModel.Status) ? "ABERTO" : cardModel.Status.Trim().ToUpperInvariant();
 
     private string TelefoneDoCard =>
@@ -3708,6 +3734,7 @@ textarea[id^="obsAnotacao_"] {
         CancelarEdicaoMensagem();
         AlterandoCliente = false;
         Mensagem = "";
+        _validarMotivoPerda = false;
         _composerIniciado = false;
         _rascunhoCarregado = false;
 
@@ -4004,7 +4031,7 @@ textarea[id^="obsAnotacao_"] {
 
         try
         {
-            if (!ValidarCardAntesDeSalvar())
+            if (!ValidarMotivoPerda() || !ValidarCardAntesDeSalvar())
                 return;
 
             PrepararCardParaSalvar();
@@ -4056,6 +4083,22 @@ textarea[id^="obsAnotacao_"] {
             Abas.Fechar("card");
 
         Nav.NavigateTo($"/card/{cardModel.Codigo}");
+    }
+
+    private void AlterarSituacaoCard()
+    {
+        _validarMotivoPerda = false;
+        if (StatusCard != "PERDIDO")
+            cardModel.MotivoPerdido = null;
+    }
+
+    private bool ValidarMotivoPerda()
+    {
+        _validarMotivoPerda = true;
+        if (!MotivoPerdidoInvalido) return true;
+
+        ExibirMensagem("Informe o motivo de perda para finalizar o card como Perdido.", false);
+        return false;
     }
 
     private bool ValidarCardAntesDeSalvar()
@@ -4158,7 +4201,7 @@ textarea[id^="obsAnotacao_"] {
             return false;
         }
 
-        if (!ValidarCardAntesDeSalvar())
+        if ((cardModel.Codigo == 0 && !ValidarMotivoPerda()) || !ValidarCardAntesDeSalvar())
         {
             await InvokeAsync(StateHasChanged);
             return false;

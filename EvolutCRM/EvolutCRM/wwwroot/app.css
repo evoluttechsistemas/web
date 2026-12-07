@@ -233,3 +233,9 @@ h1:focus {
             pointer-events: none !important;
         }
 }
+
+/* Temperatura dos cards do Comercial */
+.lead-quente { --lead-fundo: #fff0ed; --lead-borda: #e8a7a0; --lead-destaque: #b63427; }
+.lead-morno { --lead-fundo: #fff6df; --lead-borda: #e4c27b; --lead-destaque: #9a610a; }
+.lead-frio { --lead-fundo: #c4e2fa; --lead-borda: #3b75ab; --lead-destaque: #174e85; --lead-faixa: 5px; }
+.lead-muito-frio { --lead-fundo: #ddd3fa; --lead-borda: #7652b3; --lead-destaque: #493091; --lead-faixa: 5px; }

@@ -26,6 +26,7 @@
 
         public string Usuario { get; set; }
         public string Status { get; set; }
+        public string? MotivoPerdido { get; set; }
         public string Funil { get; set; }
 
         /// <summary>

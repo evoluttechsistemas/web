@@ -1,4 +1,4 @@
-﻿using EvolutCRM.Helpers;
+using EvolutCRM.Helpers;
 using EvolutCRM.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -1001,6 +1001,7 @@ WHERE CodEmp = @CodEmp
 
             int? codCardExistente = null;
             string? statusAtual = null;
+            bool emRecuperacao = false;
 
             using (var cmdBusca = new SqlCommand($@"
         SELECT TOP 1 Codigo, Status, Funil
@@ -1011,7 +1012,8 @@ WHERE CodEmp = @CodEmp
                 UPPER(ISNULL(Status,'')) NOT IN ('FECHADO','CONCLUIDO','PERDIDO','FINALIZADO')
                 OR DataHoraUltimaGravacao >= DATEADD(HOUR, -24, GETDATE())
               )
-        ORDER BY Codigo DESC", conn, transaction))
+        ORDER BY CASE WHEN UPPER(ISNULL(Status, '')) IN ('FECHADO', 'CONCLUIDO', 'PERDIDO', 'FINALIZADO') THEN 1 ELSE 0 END,
+                 Codigo DESC", conn, transaction))
             {
                 cmdBusca.CommandTimeout = 10;
                 cmdBusca.Parameters.AddWithValue("@CodEmp", codEmp);
@@ -1026,12 +1028,39 @@ WHERE CodEmp = @CodEmp
                 }
             }
 
+            // Se não houver um card em andamento, a resposta pode pertencer a uma recuperação ativa,
+            // inclusive quando o envio aconteceu há mais de 24 horas.
+            if (!codCardExistente.HasValue || (statusAtual?.Trim().ToUpperInvariant() is "FECHADO" or "CONCLUIDO" or "PERDIDO" or "FINALIZADO"))
+            {
+                using var cmdTabela = new SqlCommand(
+                    "SELECT OBJECT_ID(N'dbo.CRMRecuperacaoLead', N'U')", conn, transaction);
+                if (await cmdTabela.ExecuteScalarAsync() is int)
+                {
+                    using var cmdRecuperacao = new SqlCommand($@"
+                        SELECT TOP 1 c.Codigo
+                        FROM dbo.CRMC c WITH (UPDLOCK, ROWLOCK)
+                        INNER JOIN dbo.CRMRecuperacaoLead r ON r.CodEmp = c.CodEmp AND r.CodCRMC = c.Codigo
+                        WHERE c.CodEmp = @CodEmp AND c.Status = 'PERDIDO' AND r.Situacao = 'Aguardando'
+                          AND ({LIMPA_WA} IN ({inTel}) OR (NULLIF({LIMPA_WA}, '') IS NULL AND {LIMPA_CEL} IN ({inTel})))
+                        ORDER BY r.AlteradoEm DESC, c.Codigo DESC", conn, transaction);
+                    cmdRecuperacao.CommandTimeout = 10;
+                    cmdRecuperacao.Parameters.AddWithValue("@CodEmp", codEmp);
+                    for (int i = 0; i < variantes.Count; i++)
+                        cmdRecuperacao.Parameters.AddWithValue(pTel[i], variantes[i]);
+                    if (await cmdRecuperacao.ExecuteScalarAsync() is int codigoRecuperacao)
+                    {
+                        codCardExistente = codigoRecuperacao;
+                        emRecuperacao = true;
+                    }
+                }
+            }
+
             if (codCardExistente.HasValue)
             {
                 // Card finalizado (CONCLUIDO/PERDIDO/FINALIZADO/FECHADO) que recebeu mensagem: reabre
                 // para voltar ao funil. Mantém o responsável (se não tiver, vai para NOVO).
                 var stFinalizado = (statusAtual ?? "").Trim().ToUpperInvariant();
-                if (stFinalizado is "FECHADO" or "CONCLUIDO" or "PERDIDO" or "FINALIZADO")
+                if (!emRecuperacao && (stFinalizado is "FECHADO" or "CONCLUIDO" or "PERDIDO" or "FINALIZADO"))
                 {
                     using var cmdReabre = new SqlCommand(@"
                 UPDATE CRMC

@@ -1,4 +1,4 @@
-﻿using EvolutCRM.Abas;
+using EvolutCRM.Abas;
 using EvolutCRM.APIEvolutTech.Services;
 using EvolutCRM.Blog;
 using EvolutCRM.Components;
@@ -42,6 +42,7 @@ builder.Services.AddScoped<UserState>();
 builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<CardService>();
 builder.Services.AddScoped<MenuCRMService>();
+builder.Services.AddScoped<RecuperacaoLeadService>();
 builder.Services.AddSingleton<ResumoTransferenciaService>();   // resumo da conversa ao transferir o ticket (gpt-4.1-mini)
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ResumoTransferenciaService>());
 builder.Services.AddScoped<TicketService>();
@@ -205,6 +206,7 @@ AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.DocumentacaoEditor), 
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Documentacoes), "Documentações", "fas fa-book", "documentacoes");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Error), "Erro", "fas fa-triangle-exclamation", "error");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.MenuCRM), "Menu CRM", "fas fa-bars", "menu");
+AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.RecuperacaoLeads), "Recuperar leads", "fas fa-rotate-left", "comercial/recuperacao");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Permissoes), "Permissões", "fas fa-lock", "admin/permissoes");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Tarefas), "Tarefas", "fas fa-list-check", "admin/tarefas");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Ticket), "Ticket", "fas fa-headset", "ticket");

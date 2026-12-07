@@ -29,11 +29,12 @@
     }
 
     .card-item {
-        background: white;
+        background: var(--lead-fundo, white);
         border-radius: 12px;
         padding: 18px;
         box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-        border: 1px solid #e3f2fd;
+        border: 1px solid var(--lead-borda, #e3f2fd);
+        border-inline-start: var(--lead-faixa, 4px) solid var(--lead-destaque, #e3f2fd);
         cursor: pointer;
         transition: all 0.2s;
         position: relative;
@@ -44,26 +45,15 @@
             box-shadow: 0 6px 20px rgba(0,0,0,0.15);
         }
 
-        .card-item.novo-ticket {
-            background: #fee2e2;
-            border: 2px solid #dc2626;
-            box-shadow: 0 6px 18px rgba(220,38,38,0.35);
-            animation: blink-red 0.9s infinite;
-        }
-
-    @@keyframes blink-red {
-        0% {
-            opacity: 1;
-        }
-
-        50% {
-            opacity: .45;
-        }
-
-        100% {
-            opacity: 1;
-        }
+    .card-item.novo-ticket {
+        outline: 2px solid #156494;
+        outline-offset: 2px;
     }
+
+    .cards-filtros { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+    .cards-filtros button { background: #f0fefd; color: #156494; border: 1px solid #0196aa; border-radius: 6px; padding: 6px 12px; }
+    .cards-filtros button[aria-pressed="true"] { background: #156494; color: white; }
+    .card-novo { color: #156494; font-size: 12px; font-weight: 700; }
 
     /* 🌡️ Badge de temperatura do lead */
     .temperatura-badge {
@@ -190,30 +180,34 @@
         + Novo Card
     </button>
 
+    <div class="cards-filtros" role="group" aria-label="Etapa do funil">
+        <button type="button" aria-pressed="@(!_somenteImplantacao ? "true" : "false")"
+                @onclick="() => _somenteImplantacao = false">Todos</button>
+        <button type="button" aria-pressed="@(_somenteImplantacao ? "true" : "false")"
+                @onclick="() => _somenteImplantacao = true">Implantação (@ListaCards.Count(EmImplantacao))</button>
+    </div>
+
     @if (Carregando)
     {
         <div class="msg-vazio">Carregando cards...</div>
     }
-    else if (!ListaCards.Any())
+    else if (!CardsExibidos.Any())
     {
         <div class="msg-vazio">
-            Nenhum card encontrado. Clique em "Novo Card" para começar.
+            @(_somenteImplantacao ? "Nenhum card em Implantação." : "Nenhum card encontrado.")
         </div>
     }
     else
     {
         <div class="cards-grid">
-            @foreach (var card in ListaCards)
+            @foreach (var card in CardsExibidos)
             {
-                <div class="card-item @(
-                     card.Novo == "S"
-                         ? "novo-ticket"
-                         : (NovosCards.Contains(card.Codigo)
-                             ? "novo-ticket"
-                             : "")
-)"
-                 @click="() => AbrirCard(card.Codigo)">
-                <!-- 🌡️ Badge de temperatura -->
+                <div class="card-item @FunilComercial.ClasseTemperatura(card.FaixaLead) @ObterClasseNovo(card)"
+                     @onclick="() => AbrirCard(card.Codigo)">
+                    @if (ObterClasseNovo(card).Length > 0)
+                    {
+                        <span class="card-novo">Novo</span>
+                    }
             @if (!string.IsNullOrWhiteSpace(card.FaixaLead))
                     {
                         <span class="temperatura-badge @ObterClasseTemperatura(card.FaixaLead)">
@@ -234,7 +228,7 @@
 
                         <div class="info-linha">
                             <span class="info-label">Funil:</span>
-                            <span class="info-valor">@card.Funil</span>
+                            <span class="info-valor">@FunilComercial.NomeEtapa(card.Funil)</span>
                         </div>
 
                         <div class="info-linha">
@@ -273,6 +267,10 @@
 
 @code {
     private List<CardModels> ListaCards = new();
+    private bool _somenteImplantacao;
+    private IEnumerable<CardModels> CardsExibidos => _somenteImplantacao ? ListaCards.Where(EmImplantacao) : ListaCards;
+    private static bool EmImplantacao(CardModels card) =>
+        string.Equals(card.Funil?.Trim(), FunilComercial.Implantacao, StringComparison.OrdinalIgnoreCase);
     private bool Carregando = true;
     private readonly HashSet<int> NovosCards = new();
     private HashSet<int> _idsConhecidos = new();

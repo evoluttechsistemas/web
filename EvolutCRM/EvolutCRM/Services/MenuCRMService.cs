@@ -94,23 +94,15 @@ ORDER BY Codigo";
 BuscaCRM(int companyId, string user)
     {
         user = (user ?? "").Trim().ToUpper();
-        var columns = new List<FunnelColumn>
-    {
-        new("SC","Sem Contato"),
-        new("EP","Em Progresso"),
-        new("FU","Follow Up"),
-        new("FC","Fechamento"),
-        new("IM","Implantação"),
-        new("NO","Negociação"),
-        new("RA","Reunião Agendada"),
-        new("PF","Pendente Fechamento"),
-        new("CC","Conversa Cliente"),
-    };
+        var columns = FunilComercial.Etapas
+            .Select(etapa => new FunnelColumn(etapa.Codigo, etapa.Titulo)).ToList();
 
         decimal totalProducts = 0m, totalServices = 0m;
 
         string sql = @"
-    SELECT C.Codigo, C.Descricao, C.Funil, C.FaixaLead, ISNULL(C.Novo,'N') AS Novo,
+    SELECT C.Codigo, C.Descricao,
+        CASE WHEN C.Status IN ('CONCLUIDO', 'PERDIDO') THEN C.Status ELSE C.Funil END AS Funil,
+        C.FaixaLead, ISNULL(C.Novo,'N') AS Novo,
         CONVERT(varchar,
             CASE 
                 WHEN A.UltimaDataHora > C.DataHoraUltimaGravacao THEN A.UltimaDataHora
@@ -133,10 +125,15 @@ BuscaCRM(int companyId, string user)
           AND X.Anotacao NOT LIKE 'WhatsApp visualizado pelo usuário%'
         ORDER BY X.DataHora DESC
     ) A
-    WHERE ISNULL(C.Status,'ABERTO') NOT IN ('CONCLUIDO','PERDIDO','FINALIZADO','CANCELADO')
-    AND C.CodEmp = @CodEmp
+    WHERE C.CodEmp = @CodEmp
     AND (
-        C.Funil = 'IM'
+        ISNULL(C.Status,'ABERTO') NOT IN ('CONCLUIDO','PERDIDO','FINALIZADO','CANCELADO')
+        OR (C.Status IN ('CONCLUIDO', 'PERDIDO')
+            AND C.DataFinalizacao >= CAST(GETDATE() AS date)
+            AND C.DataFinalizacao < DATEADD(day, 1, CAST(GETDATE() AS date)))
+    )
+    AND (
+        (C.Funil = 'IM' AND ISNULL(C.Status,'ABERTO') NOT IN ('CONCLUIDO','PERDIDO'))
         OR @Usuario = ''
         OR UPPER(LTRIM(RTRIM(C.UsuarioCard))) = @Usuario
         OR UPPER(LTRIM(RTRIM(C.UsuarioCard))) = 'IMPORTACAO'
@@ -189,11 +186,13 @@ BuscaCRM(int companyId, string user)
             item.AgendaCount = agendaCounts.TryGetValue(item.Codigo, out var c) ? c : 0;
 
             var col = columns.FirstOrDefault(x => x.FunnelCode == funil);
-            if (col != null)
+            if (col == null)
             {
-                col.Items.Add(item);
-                col.Count++;
+                col = new FunnelColumn(funil, funil);
+                columns.Add(col);
             }
+            col.Items.Add(item);
+            col.Count++;
         }
 
         var totalGeneral = totalProducts + totalServices;

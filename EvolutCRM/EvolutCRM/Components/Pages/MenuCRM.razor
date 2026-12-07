@@ -1,4 +1,4 @@
-﻿@page "/menu"
+@page "/menu"
 @using EvolutCRM.Models
 @using EvolutCRM.Services
 @using EvolutCRM.Components.Layout
@@ -155,6 +155,41 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
+    }
+
+    .cm.cm-cards {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+    }
+
+    .cm-cards .cm-shell {
+        box-sizing: border-box;
+        width: 100%;
+        flex: 1;
+        min-height: 0;
+        padding-bottom: 10px;
+        gap: 5px;
+    }
+
+    .cm-cards .cm-shell > :not(.cm-board-area) { flex: none; }
+
+    .cm-board-area {
+        display: grid;
+        grid-template-rows: minmax(0, 1fr);
+        flex: 1 1 0;
+        min-height: 10rem;
+        --funil-alinhamento: stretch;
+        --funil-altura-coluna: none;
+        --funil-espaco-inferior: 4px;
+    }
+
+    @@media (max-width: 768px) {
+        .cm.cm-cards {
+            height: auto;
+            min-height: calc(100dvh - 96px);
+        }
     }
 
     /* ─── TOPBAR ─── */
@@ -363,6 +398,13 @@
         font-size: 11px;
         font-weight: 700;
     }
+
+    .cm-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; }
+    .cm-toolbar-group { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+    .cm-toolbar-etapas { border-inline-start: 1px solid var(--line); padding-inline-start: 7px; }
+    .cm-board-item .cm-board-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 4px; margin-top: 3px; }
+    .cm-board-item .cc-code { white-space: normal; }
+    .cm-board-item .cm-open { max-width: 100%; height: auto; min-height: 20px; padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; }
 
     /* ─── TABS ─── */
     .cm-tabs {
@@ -1071,7 +1113,7 @@
         }
 </style>
 
-<div class="cm">
+<div class="cm @(_visaoCards ? "cm-cards" : "")">
     <div class="cm-shell">
 
         <!-- TOPBAR -->
@@ -1133,6 +1175,9 @@
                         WhatsApp
                     </button>
                 }
+                <NavLink href="/comercial/recuperacao" class="cm-btn cm-btn-ghost" activeClass="">
+                    Recuperar leads
+                </NavLink>
                 <NavLink href="/comercial-fluxo" class="cm-btn cm-btn-fluxo" activeClass="">
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
                     Fluxo Comercial
@@ -1152,48 +1197,69 @@
             </div>
         </header>
 
+        <div class="cm-toolbar">
+            <div class="cm-toolbar-group" role="group" aria-label="Visualização do Comercial">
+                <button type="button" class="cm-tab @(!_visaoCards ? "active" : "")" aria-pressed="@(!_visaoCards ? "true" : "false")"
+                        @onclick="() => _visaoCards = false">Lista</button>
+                <button type="button" class="cm-tab @(_visaoCards ? "active" : "")" aria-pressed="@(_visaoCards ? "true" : "false")"
+                        @onclick="() => _visaoCards = true">Cards</button>
+            </div>
+            @if (_visaoCards)
+            {
+                <div class="cm-toolbar-group cm-toolbar-etapas" role="group" aria-label="Etapas exibidas no quadro">
+                    <button type="button" class="cm-tab @(_etapaQuadro is null ? "active" : "")"
+                            aria-pressed="@(_etapaQuadro is null ? "true" : "false")"
+                            @onclick="() => _etapaQuadro = null">Todas as etapas</button>
+                    <button type="button" class="cm-tab @(_etapaQuadro == FunilComercial.Implantacao ? "active" : "")"
+                            aria-pressed="@(_etapaQuadro == FunilComercial.Implantacao ? "true" : "false")"
+                            @onclick="() => _etapaQuadro = FunilComercial.Implantacao">
+                        Implantação <span class="cm-tab-n">@FiltrarCards(FunilComercial.Implantacao).Count()</span>
+                    </button>
+                </div>
+            }
+        </div>
+
+        @if (_visaoCards)
+        {
+            <div class="cm-board-area">
+                <VisaoFunil TLead="CardListaRow" Leads="CardsDoQuadro()" Identificar="row => row.Item.Codigo"
+                            Etapa="row => row.Funil" SomenteEtapa="@_etapaQuadro"
+                            ClasseLead="row => FunilComercial.ClasseTemperatura(row.Item.FaixaLead)">
+                    <Conteudo Context="row">
+                      <div class="cm-board-item">
+                        <div class="cm-board-meta">
+                            <span class="cc-code">#@row.Item.Codigo</span>
+                            @if (string.Equals(row.Item.Novo?.Trim(), "S", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <span class="bx-novo">NOVO</span>
+                            }
+                        </div>
+                        <div class="cc-title" title="@row.Item.Descricao">@row.Item.Descricao</div>
+                        <div class="cc-sub">@GetUltimaAtividadeLabel(row.Item.UltimaDataHora)</div>
+                        <div class="cm-board-meta">
+                            <span class="temp-text @GetTempCss(row.Item.FaixaLead)">@ObterTextoTemperaturaMini(row.Item.FaixaLead)</span>
+                            <button type="button" class="cm-open" @onclick="() => AbrirCard(row.Item.Codigo)">Abrir</button>
+                        </div>
+                      </div>
+                    </Conteudo>
+                </VisaoFunil>
+            </div>
+        }
+        else
+        {
         <!-- TABS -->
         <nav class="cm-tabs">
             <button type="button" class="cm-tab @(FunilSelecionado == "TODOS" ? "active" : "") @(TemNovoNoFunil("TODOS") ? "cm-tab-novo" : "")"
                     @onclick='() => SelecionarFunil("TODOS")'>
                 Todos <span class="cm-tab-n">@CountPorFunil("TODOS")</span>
             </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "RA" ? "active" : "") @(TemNovoNoFunil("RA") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("RA")'>
-                Novo Lead <span class="cm-tab-n">@CountPorFunil("RA")</span>
-            </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "EP" ? "active" : "") @(TemNovoNoFunil("EP") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("EP")'>
-                Contato Feito <span class="cm-tab-n">@CountPorFunil("EP")</span>
-            </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "FU" ? "active" : "") @(TemNovoNoFunil("FU") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("FU")'>
-                Qualificado <span class="cm-tab-n">@CountPorFunil("FU")</span>
-            </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "NO" ? "active" : "") @(TemNovoNoFunil("NO") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("NO")'>
-                Nutrição <span class="cm-tab-n">@CountPorFunil("NO")</span>
-            </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "PF" ? "active" : "") @(TemNovoNoFunil("PF") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("PF")'>
-                Pendente Fechamento <span class="cm-tab-n">@CountPorFunil("PF")</span>
-            </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "IM" ? "active" : "") @(TemNovoNoFunil("IM") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("IM")'>
-                Implantação <span class="cm-tab-n">@CountPorFunil("IM")</span>
-            </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "CC" ? "active" : "") @(TemNovoNoFunil("CC") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("CC")'>
-                Conversa Cliente <span class="cm-tab-n">@CountPorFunil("CC")</span>
-            </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "CONCLUIDO" ? "active" : "") @(TemNovoNoFunil("CONCLUIDO") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("CONCLUIDO")'>
-                Concluídos <span class="cm-tab-n">@CountPorFunil("CONCLUIDO")</span>
-            </button>
-            <button type="button" class="cm-tab @(FunilSelecionado == "PERDIDO" ? "active" : "") @(TemNovoNoFunil("PERDIDO") ? "cm-tab-novo" : "")"
-                    @onclick='() => SelecionarFunil("PERDIDO")'>
-                Perdidos <span class="cm-tab-n">@CountPorFunil("PERDIDO")</span>
-            </button>
+            @foreach (var (codigo, titulo) in FunilComercial.Etapas)
+            {
+                <button type="button" class="cm-tab @(FunilSelecionado == codigo ? "active" : "") @(TemNovoNoFunil(codigo) ? "cm-tab-novo" : "")"
+                        @onclick="() => SelecionarFunil(codigo)">
+                    @titulo <span class="cm-tab-n">@CountPorFunil(codigo)</span>
+                </button>
+            }
 
             @if (!string.IsNullOrWhiteSpace(buscaGlobal))
             {
@@ -1315,8 +1381,10 @@
             }
         </div>
 
+        }
+
         <footer class="cm-footer">
-            <span>Total exibido: @FiltrarCards().Count()</span>
+            <span>Total exibido: @(_visaoCards ? CardsDoQuadro().Count() : FiltrarCards().Count())</span>
             <span>Atualização automática a cada 3 segundos</span>
         </footer>
 
@@ -1395,8 +1463,6 @@
     private List<CardModels> resultadosBusca = new();
 
     private List<FunnelColumn> funnelColumns = new();
-    private List<CardResumo> concluidos = new();
-    private List<CardResumo> perdidos = new();
     private List<ImplantacaoItem> implantacao = new();
     private List<AgendaItem> agenda = new();
     private int countImplantacao;
@@ -1405,6 +1471,9 @@
 
     private string _usuarioSelecionado = "";
     private string FunilSelecionado = "TODOS";
+    private bool _visaoCards;
+    private string? _etapaQuadro;
+    private string FiltroQuadro => _etapaQuadro ?? "TODOS";
 
     private string UserInitial =>
         string.IsNullOrWhiteSpace(currentUser) ? "?" : currentUser.Trim()[0].ToString().ToUpper();
@@ -1497,7 +1566,6 @@
                 string.IsNullOrWhiteSpace(_usuarioSelecionado) ? null : _usuarioSelecionado);
         (implantacao, countImplantacao) = await Service.UpdateImplantacao(UserState.CurrentCompanyId);
         agenda = await Service.UpdateAgenda(UserState.CurrentCompanyId, currentUser, showOnlyScheduled);
-        (concluidos, perdidos) = await Service.LoadConcluidosPerdidos(UserState.CurrentCompanyId, currentUser);
     }
 
     private IEnumerable<CardListaRow> TodosCards()
@@ -1528,6 +1596,9 @@
             .ThenByDescending(x => GetDataUltimaAtividade(x.Item.UltimaDataHora))
             .ThenBy(x => x.Item.Descricao);
     }
+
+    private IEnumerable<CardListaRow> CardsDoQuadro() =>
+        FiltrarCards(FiltroQuadro).Where(card => FunilComercial.EtapasQuadro.Any(etapa => etapa.Codigo == card.Funil));
 
     private int CountPorFunil(string funil)
     {
@@ -1618,6 +1689,8 @@
     static string ObterTextoFunil(string f) => f switch
     {
         "RA" => "Novo Lead",
+        "SC" => "Sem Contato",
+        "FC" => "Fechamento",
         "EP" => "Contato Feito",
         "FU" => "Qualificado",
         "NO" => "Nutrição",

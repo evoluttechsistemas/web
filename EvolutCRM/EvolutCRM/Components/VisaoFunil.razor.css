@@ -1,0 +1,71 @@
+.funil-quadro {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: var(--funil-alinhamento, start);
+    gap: clamp(2px, .5vw, 8px);
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    padding: 4px 2px var(--funil-espaco-inferior, 12px);
+    color: var(--card-texto, #183347);
+}
+.funil-coluna {
+    min-width: 0;
+    min-height: 0;
+    max-height: var(--funil-altura-coluna, clamp(14rem, 48vh, 32rem));
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    overflow-wrap: anywhere;
+    background: var(--card-coluna, #f0fefd);
+    border: 1px solid var(--card-borda, #b7d9df);
+    border-top: 3px solid #0196aa;
+    border-radius: 10px;
+    padding: clamp(1px, .45vw, 6px);
+}
+.funil-coluna:only-child {
+    box-sizing: border-box;
+    width: min(100%, 18rem);
+}
+.funil-coluna > header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card-coluna, #f0fefd);
+    box-shadow: 0 -6px 0 var(--card-coluna, #f0fefd);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-content: center;
+    align-items: center;
+    gap: 2px 4px;
+    min-height: 2.4em;
+    color: var(--card-titulo, #156494);
+    margin: 1px 0 5px;
+    font-size: clamp(9px, 1.05vw, 13px);
+    line-height: 1.2;
+}
+.funil-coluna > header strong { min-width: 0; }
+.funil-coluna > header span {
+    background: var(--card-superficie, white);
+    border: 1px solid var(--card-borda, #b7d9df);
+    border-radius: 12px;
+    padding-inline: clamp(2px, .3vw, 5px);
+    white-space: nowrap;
+}
+.funil-lead {
+    border: 1px solid var(--lead-borda, var(--card-borda, #b7d9df));
+    border-inline-start: var(--lead-faixa, 3px) solid var(--lead-destaque, var(--card-borda, #b7d9df));
+    background: var(--lead-fundo, var(--card-superficie, white));
+    border-radius: 7px;
+    padding: clamp(2px, .45vw, 6px);
+    margin: 0 0 5px;
+    overflow-wrap: anywhere;
+}
+.funil-lead:last-child { margin-bottom: 0; }
+.funil-vazio { padding: 4px 1px; font-size: clamp(9px, 1vw, 12px); }
+.funil-quadro:focus-visible { outline: 2px solid #0196aa; outline-offset: 2px; }

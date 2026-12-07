@@ -35,7 +35,8 @@ SELECT Codigo, Descricao, CodCliente, NomeCliente, EmailCliente,
        Telefone, Celular, Whats, Ligacao, Telegram,
        DataCriacao, DataHoraUltimaGravacao, DataPrevisaoFechamento,
               UsuarioCard, Status, Funil, FaixaLead, TelefoneWhatsApp,
-       ObservacaoCliente, ISNULL(CodInstanciaWhatsApp, 0) AS CodInstanciaWhatsApp
+       ObservacaoCliente, ISNULL(CodInstanciaWhatsApp, 0) AS CodInstanciaWhatsApp,
+       CASE WHEN Status = 'PERDIDO' THEN CONVERT(nvarchar(max), MotivoPerdido) END AS MotivoPerdido
 FROM CRMC
 WHERE Codigo = @Codigo 
   AND CodEmp = @Empresa";
@@ -69,6 +70,7 @@ WHERE Codigo = @Codigo
                 PrevisaoFechamento = GetDateSafe(reader, 12),
                 Usuario = reader.IsDBNull(13) ? "" : reader.GetString(13),
                 Status = reader.IsDBNull(14) ? "" : reader.GetString(14),
+                MotivoPerdido = reader["MotivoPerdido"] as string,
                 Funil = reader.IsDBNull(15) ? "" : reader.GetString(15),
                 TelefoneWhatsApp = reader.IsDBNull(17) ? "" : reader.GetString(17),
                 ObservacaoCliente = reader.IsDBNull(18) ? "" : reader.GetString(18),
@@ -86,6 +88,13 @@ WHERE Codigo = @Codigo
 
         public async Task<int> SaveCardAsync(CardModels card)
         {
+            var perdido = string.Equals(card.Status?.Trim(), "PERDIDO", StringComparison.OrdinalIgnoreCase);
+            var motivoPerdido = perdido && !string.IsNullOrWhiteSpace(card.MotivoPerdido)
+                ? card.MotivoPerdido.Trim()
+                : null;
+            if (card.Codigo == 0 && perdido && motivoPerdido is null)
+                throw new InvalidOperationException("Informe o motivo de perda antes de finalizar o card como Perdido.");
+
             var usuarioParaGravar = string.IsNullOrWhiteSpace(card.Usuario)
                 ? _userState.CurrentUser.Trim().ToUpper()
                 : card.Usuario.Trim().ToUpper();
@@ -101,7 +110,9 @@ WHERE Codigo = @Codigo
 
                 if (card.Codigo == 0)
                 {
-                    var sql = @"
+                    var colunaMotivo = motivoPerdido is null ? "" : ", MotivoPerdido";
+                    var valorMotivo = motivoPerdido is null ? "" : ", @MotivoPerdido";
+                    var sql = $@"
 INSERT INTO CRMC 
 (
     Descricao,
@@ -122,7 +133,7 @@ INSERT INTO CRMC
     Funil,
     TelefoneWhatsApp,
     ObservacaoCliente,
-    CodEmp
+    CodEmp{colunaMotivo}
 )
 OUTPUT INSERTED.Codigo
 VALUES 
@@ -149,11 +160,11 @@ VALUES
     @Funil,
     @TelefoneWhatsApp,
     @ObservacaoCliente,
-    @Empresa
+    @Empresa{valorMotivo}
 );";
 
                     using var cmd = new SqlCommand(sql, conn);
-                    BuildCommonParams(cmd, card, usuarioParaGravar, previsao);
+                    BuildCommonParams(cmd, card, usuarioParaGravar, previsao, motivoPerdido);
                     LogParams(cmd);
 
                     var result = await cmd.ExecuteScalarAsync();
@@ -166,7 +177,8 @@ VALUES
                 }
                 else
                 {
-                    var sql = @"
+                    var campoMotivo = motivoPerdido is null ? "" : ", MotivoPerdido = @MotivoPerdido";
+                    var sql = $@"
 UPDATE CRMC SET
     Descricao = @Descricao,
     CodCliente = @CodCliente,
@@ -192,12 +204,14 @@ UPDATE CRMC SET
             THEN NULL
             ELSE DataFinalizacao
         END,
-    Funil = @Funil,
-    CodEmp = @Empresa
-WHERE Codigo = @Codigo;";
+    Funil = @Funil{campoMotivo}
+WHERE Codigo = @Codigo
+  AND CodEmp = @Empresa
+  AND (ISNULL(@Status, '') <> 'PERDIDO' OR @MotivoPerdido IS NOT NULL OR Status = 'PERDIDO');
+SELECT @@ROWCOUNT;";
 
                     using var cmd = new SqlCommand(sql, conn);
-                    BuildCommonParams(cmd, card, usuarioParaGravar, previsao);
+                    BuildCommonParams(cmd, card, usuarioParaGravar, previsao, motivoPerdido);
 
                     cmd.Parameters.Add(new SqlParameter("@Codigo", SqlDbType.Int)
                     {
@@ -206,13 +220,21 @@ WHERE Codigo = @Codigo;";
 
                     LogParams(cmd);
 
-                    await cmd.ExecuteNonQueryAsync();
+                    if (Convert.ToInt32(await cmd.ExecuteScalarAsync()) == 0)
+                        throw new InvalidOperationException(perdido && motivoPerdido is null
+                            ? "Informe o motivo de perda antes de finalizar o card como Perdido."
+                            : "O card não está disponível na empresa atual.");
 
                     _monitor.Log(LogCategory.CRM, LogSeverity.Info,
                         $"Card #{card.Codigo} atualizado por {usuarioParaGravar}");
 
                     return card.Codigo;
                 }
+            }
+            catch (SqlException ex) when (motivoPerdido is not null && ex.Number is 8152 or 2628)
+            {
+                _monitor.LogException(LogCategory.CRM, ex, $"Tamanho de campo ao salvar o card #{card.Codigo}");
+                throw new InvalidOperationException("Um dos campos é maior do que o banco aceita. Revise o tamanho do motivo e dos dados do card.", ex);
             }
             catch (Exception ex)
             {
@@ -222,7 +244,7 @@ WHERE Codigo = @Codigo;";
             }
         }
 
-        private void BuildCommonParams(SqlCommand cmd, CardModels card, string usuario, object previsao)
+        private void BuildCommonParams(SqlCommand cmd, CardModels card, string usuario, object previsao, string? motivoPerdido)
         {
             cmd.Parameters.Add(new SqlParameter("@Descricao", SqlDbType.NVarChar, 200) { Value = (object?)card.Descricao ?? DBNull.Value });
             cmd.Parameters.Add(new SqlParameter("@CodCliente", SqlDbType.Int) { Value = (object?)card.CodCliente ?? DBNull.Value });
@@ -234,7 +256,14 @@ WHERE Codigo = @Codigo;";
             cmd.Parameters.Add(new SqlParameter("@Telegram", SqlDbType.Char, 1) { Value = card.Telegram ? "S" : "N" });
             cmd.Parameters.Add(new SqlParameter("@DataPrevisaoFechamento", SqlDbType.Date) { Value = previsao });
             cmd.Parameters.Add(new SqlParameter("@Usuario", SqlDbType.NVarChar, 100) { Value = usuario });
-            cmd.Parameters.Add(new SqlParameter("@Status", SqlDbType.NVarChar, 50) { Value = (object?)card.Status ?? DBNull.Value });
+            cmd.Parameters.Add(new SqlParameter("@Status", SqlDbType.NVarChar, 50)
+            {
+                Value = (object?)card.Status?.Trim().ToUpperInvariant() ?? DBNull.Value
+            });
+            cmd.Parameters.Add(new SqlParameter("@MotivoPerdido", SqlDbType.NVarChar, -1)
+            {
+                Value = (object?)motivoPerdido ?? DBNull.Value
+            });
             cmd.Parameters.Add(new SqlParameter("@Funil", SqlDbType.NVarChar, 50) { Value = (object?)card.Funil ?? DBNull.Value });
             cmd.Parameters.Add(new SqlParameter("@Empresa", SqlDbType.Int) { Value = card.CodEmp });
             cmd.Parameters.Add(new SqlParameter("@ObservacaoCliente", SqlDbType.NVarChar, -1)
@@ -266,6 +295,7 @@ WHERE Codigo = @Codigo;";
             Console.WriteLine("\n=== SQL PARAMS ===");
             foreach (SqlParameter p in cmd.Parameters)
             {
+                if (p.ParameterName == "@MotivoPerdido") continue;
                 Console.WriteLine($"{p.ParameterName} = {(p.Value == DBNull.Value ? "NULL" : p.Value)}  | Tipo={p.SqlDbType}");
             }
             Console.WriteLine("===================\n");

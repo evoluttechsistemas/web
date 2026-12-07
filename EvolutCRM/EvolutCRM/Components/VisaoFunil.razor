@@ -1,0 +1,46 @@
+@typeparam TLead
+
+<div class="funil-quadro" tabindex="0" role="region" aria-label="Cards por etapa do funil">
+    @foreach (var coluna in _colunas)
+    {
+        <section class="funil-coluna" aria-label="@coluna.Titulo" @key="coluna.Codigo">
+            <header>
+                <strong>@coluna.Titulo</strong>
+                <span>@coluna.Leads.Count</span>
+            </header>
+            @if (coluna.Leads.Count == 0)
+            {
+                <p class="funil-vazio">Nenhum lead</p>
+            }
+            @foreach (var lead in coluna.Leads)
+            {
+                <article class="funil-lead @ClasseLead?.Invoke(lead)" @key="Identificar(lead)">
+                    @Conteudo(lead)
+                </article>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<TLead> Leads { get; set; } = Array.Empty<TLead>();
+    [Parameter, EditorRequired] public Func<TLead, int> Identificar { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<TLead, string> Etapa { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<TLead> Conteudo { get; set; } = default!;
+
+    [Parameter] public Func<TLead, string>? ClasseLead { get; set; }
+    [Parameter] public string? SomenteEtapa { get; set; }
+
+    private readonly List<(string Codigo, string Titulo, IReadOnlyList<TLead> Leads)> _colunas = new();
+
+    protected override void OnParametersSet()
+    {
+        var etapas = Leads.ToLookup(lead => Etapa(lead).Trim(), StringComparer.OrdinalIgnoreCase);
+        _colunas.Clear();
+        foreach (var (codigo, titulo) in FunilComercial.EtapasQuadro)
+        {
+            if (SomenteEtapa is null || string.Equals(codigo, SomenteEtapa, StringComparison.OrdinalIgnoreCase))
+                _colunas.Add((codigo, titulo, etapas[codigo].ToList()));
+        }
+    }
+}

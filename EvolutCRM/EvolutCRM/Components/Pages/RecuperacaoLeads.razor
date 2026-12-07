@@ -1,0 +1,375 @@
+@page "/comercial/recuperacao"
+@using EvolutCRM.Helpers
+@inject RecuperacaoLeadService Service
+@inject AdminService Admin
+@inject UserState User
+@inject ILogger<RecuperacaoLeads> Log
+
+<main class="recuperacao">
+    <header>
+        <a href="/menu">Voltar ao Funil Comercial</a>
+        <h1>Recuperação de leads</h1>
+        <p>Confira o histórico no card e registre o próximo passo. Os leads já acompanhados continuam visíveis mesmo fora do período escolhido.</p>
+    </header>
+    @if (_acesso)
+    {
+        <form class="filtros" @onsubmit="AtualizarAsync" @onsubmit:preventDefault>
+            <label>Perdidos desde <input type="date" @bind="_desde" required /></label>
+            <label>Buscar no resultado
+                <input type="search" placeholder="Nome, celular ou código" value="@_busca" @oninput="AlterarBusca" />
+            </label>
+            <label>Situação
+                <select value="@_filtro" @onchange="AlterarFiltro">
+                    <option value="">Todas</option>
+                    <option value="Resposta">Resposta nova</option>
+                    <option value="Vencidos">Retorno vencido</option>
+                    @foreach (var (valor, texto) in RecuperacaoLead.Situacoes)
+                    {
+                        <option value="@valor">@texto</option>
+                    }
+                </select>
+            </label>
+            <label>Ordem
+                <select @bind="_ordem" @bind:after="VoltarInicio">
+                    <option value="prioridade">Prioridade de contato</option>
+                    <option value="antigos">Perdas mais antigas primeiro</option>
+                </select>
+            </label>
+            <label class="check"><input type="checkbox" @bind="_meus" @bind:after="VoltarInicio" /> Meus cards</label>
+            <button type="submit" disabled="@(_carregando || _salvando)">Atualizar fila</button>
+        </form>
+        <div class="visao-recuperacao" role="group" aria-label="Visualização da recuperação">
+            <button type="button" class="@(_visaoCards ? "secundario" : "")" aria-pressed="@(!_visaoCards ? "true" : "false")"
+                    @onclick="() => MudarVisao(false)">Lista</button>
+            <button type="button" class="@(!_visaoCards ? "secundario" : "")" aria-pressed="@(_visaoCards ? "true" : "false")"
+                    @onclick="() => MudarVisao(true)">Cards</button>
+        </div>
+        <p class="resumo">
+            @_leads.Count leads na fila
+            <span>@_leads.Count(x => x.Situacao == "Pendente") a contatar</span>
+            <span>@_leads.Count(RespostaNova) com resposta nova</span>
+            <span>@_leads.Count(RetornoVencido) com retorno vencido</span>
+            <span>@_leads.Count(x => x.Situacao == "Reaberta") reabertos</span>
+        </p>
+    }
+    @if (_erro is not null)
+    {
+        <p class="erro" role="alert">@_erro</p>
+    }
+    @if (_aviso is not null)
+    {
+        <p class="aviso" role="status">@_aviso</p>
+    }
+    @if (_carregando)
+    {
+        <p role="status">Carregando a fila…</p>
+    }
+    else if (_acesso && _erroCarga == false)
+    {
+        var filtrados = Filtrados();
+        var pagina = filtrados.Skip(_pagina * TamanhoPagina).Take(TamanhoPagina).ToList();
+        @if (_visaoCards)
+        {
+            @if (_editando is { } editando)
+            {
+                <section class="editor editor-quadro" aria-label="Registrar ação">
+                    <h2>Registrar ação · @editando.Nome</h2>
+                    @FormularioAcao()
+                </section>
+            }
+            <VisaoFunil TLead="RecuperacaoLead" Leads="filtrados" Identificar="lead => lead.Codigo" Etapa="lead => lead.Funil">
+                <Conteudo Context="lead">
+                    <div class="lead-quadro">
+                        <strong>#@lead.Codigo · @(string.IsNullOrWhiteSpace(lead.Nome) ? "Nome a confirmar" : lead.Nome)</strong>
+                        <small>@(string.IsNullOrWhiteSpace(lead.Celular) ? "Celular ausente" : lead.Celular)</small>
+                        <small>@RecuperacaoLead.Situacoes[lead.Situacao]</small>
+                        @if (lead.DataRetorno.HasValue)
+                        {
+                            <small class="@(RetornoVencido(lead) ? "pendencia" : "")">Retorno @Data(lead.DataRetorno)</small>
+                        }
+                        @if (RespostaNova(lead))
+                        {
+                            <small class="pendencia">Resposta nova</small>
+                        }
+                        @if (TelefonesParaRevisar(lead) is { } revisao)
+                        {
+                            <small class="pendencia">@revisao</small>
+                        }
+                        @if (lead.UltimaResposta.Length > 0)
+                        {
+                            <p class="contexto">@lead.UltimaResposta</p>
+                        }
+                        <div class="acoes">
+                            <a class="botao" href="@($"/card/{lead.Codigo}")">Abrir conversa</a>
+                            @if (_podeEditar)
+                            {
+                                <button type="button" class="secundario" disabled="@_salvando"
+                                        @onclick="() => Editar(lead)">Registrar ação</button>
+                            }
+                        </div>
+                    </div>
+                </Conteudo>
+            </VisaoFunil>
+        }
+        else if (pagina.Count == 0)
+        {
+            <p>Nenhum lead encontrado para os filtros selecionados.</p>
+        }
+        else
+        {
+            <div class="grade" tabindex="0" aria-label="Fila de recuperação">
+                <table>
+                    <thead>
+                        <tr><th>Lead</th><th>Histórico</th><th>Acompanhamento</th><th>Ações</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var lead in pagina)
+                        {
+                            <tr @key="lead.Codigo">
+                                <td>
+                                    <strong>@(string.IsNullOrWhiteSpace(lead.Nome) ? "Nome a confirmar" : lead.Nome)</strong>
+                                    <small>#@lead.Codigo · @(string.IsNullOrWhiteSpace(lead.Responsavel) ? "Sem responsável" : lead.Responsavel)</small>
+                                    <small>@(string.IsNullOrWhiteSpace(lead.Celular) ? "Celular ausente" : lead.Celular)</small>
+                                    @if (TelefonesParaRevisar(lead) is { } revisao)
+                                    {
+                                        <small class="pendencia">@revisao</small>
+                                    }
+                                </td>
+                                <td>
+                                    <small>Perda @Data(lead.DataPerda) · @lead.Funil</small>
+                                    <small>Motivo: @(string.IsNullOrWhiteSpace(lead.MotivoPerdido) ? "sem registro" : lead.MotivoPerdido)</small>
+                                    @if (lead.UltimaResposta.Length > 0)
+                                    {
+                                        <small><strong>Última anotação de cliente</strong> @Data(lead.DataUltimaResposta)</small>
+                                        <div class="contexto">@lead.UltimaResposta</div>
+                                    }
+                                </td>
+                                <td>
+                                    <strong>@RecuperacaoLead.Situacoes[lead.Situacao]</strong>
+                                    @if (RespostaNova(lead))
+                                    {
+                                        <small class="pendencia">Resposta nova</small>
+                                    }
+                                    @if (lead.DataRetorno.HasValue)
+                                    {
+                                        <small class="@(RetornoVencido(lead) ? "pendencia" : "")">Retorno @Data(lead.DataRetorno)</small>
+                                    }
+                                    @if (lead.ProximoPasso.Length > 0)
+                                    {
+                                        <small class="contexto">@lead.ProximoPasso</small>
+                                    }
+                                </td>
+                                <td class="acoes">
+                                    <a class="botao" href="@($"/card/{lead.Codigo}")">Abrir conversa</a>
+                                    @if (_podeEditar)
+                                    {
+                                        <button type="button" class="secundario" disabled="@_salvando"
+                                                @onclick="() => Editar(lead)">Registrar ação</button>
+                                    }
+                                </td>
+                            </tr>
+                            @if (_editando?.Codigo == lead.Codigo)
+                            {
+                                <tr @key="@($"editar-{lead.Codigo}")" class="editor">
+                                    <td colspan="4">
+                                        @FormularioAcao()
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <nav class="paginas" aria-label="Páginas da fila">
+                <button type="button" class="secundario" disabled="@(_pagina == 0 || _salvando)" @onclick="() => TrocarPagina(-1)">Anterior</button>
+                <span>@(_pagina * TamanhoPagina + 1)–@(_pagina * TamanhoPagina + pagina.Count) de @filtrados.Count</span>
+                <button type="button" class="secundario" disabled="@((_pagina + 1) * TamanhoPagina >= filtrados.Count || _salvando)" @onclick="() => TrocarPagina(1)">Próxima</button>
+            </nav>
+        }
+    }
+</main>
+
+@code {
+    private const int TamanhoPagina = 25;
+    private bool _visaoCards;
+    private string _ordem = "prioridade";
+
+    private RenderFragment FormularioAcao() => @<form @onsubmit="SalvarAsync" @onsubmit:preventDefault>
+        <label>Situação
+            <select @bind="_situacao">
+                @foreach (var (valor, texto) in RecuperacaoLead.Situacoes)
+                {
+                    <option value="@valor">@texto</option>
+                }
+            </select>
+        </label>
+        <label>Data de retorno <input type="date" @bind="_dataRetorno" /></label>
+        <label class="passo">Próximo passo ou desfecho
+            <textarea @bind="_proximoPasso" maxlength="500" rows="2"></textarea>
+        </label>
+        @if (_situacao == "Reaberta")
+        {
+            <p class="confirmacao">Ao salvar, o card volta ao funil aberto. Registre o próximo passo combinado com o cliente.</p>
+        }
+        else if (_situacao == "Aguardando")
+        {
+            <p class="confirmacao">Salve antes de enviar pelo card para vincular a resposta à recuperação.</p>
+        }
+        @if (_erro is not null)
+        {
+            <p class="erro confirmacao">@_erro</p>
+        }
+        <button type="submit" disabled="@_salvando">@(_salvando ? "Salvando…" : "Salvar ação")</button>
+        <button type="button" class="secundario" disabled="@_salvando" @onclick="CancelarEdicao">Cancelar</button>
+    </form>;
+    private IReadOnlyList<RecuperacaoLead> _leads = Array.Empty<RecuperacaoLead>();
+    private HashSet<string> _duplicados = new();
+    private DateTime _desde = DateTime.Today.AddDays(-90);
+    private string _busca = "", _filtro = "", _situacao = "", _proximoPasso = "";
+    private bool _meus, _acesso, _podeEditar, _salvando, _erroCarga;
+    private bool _carregando = true;
+    private int _pagina;
+    private RecuperacaoLead? _editando;
+    private DateTime? _dataRetorno;
+    private string? _erro, _aviso;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            for (var tentativas = 0; !User.IsReady && tentativas < 100; tentativas++)
+                await Task.Delay(50);
+            if (!User.IsReady || string.IsNullOrWhiteSpace(User.CurrentUser))
+                throw new UnauthorizedAccessException();
+            var permissoes = await Admin.GetPermissoesUsuarioAsync(User.CurrentUser);
+            _acesso = permissoes.Contains("COMERCIAL_ACESSAR");
+            _podeEditar = permissoes.Contains("CRM_CLIENTES_EDITAR");
+            if (!_acesso)
+                throw new UnauthorizedAccessException();
+            await AtualizarAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _erro = "Seu usuário não tem acesso à fila comercial.";
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Falha ao abrir a fila de recuperação");
+            _erro = "Não foi possível verificar o acesso à fila comercial.";
+        }
+        finally { _carregando = false; }
+    }
+
+    private async Task AtualizarAsync()
+    {
+        _carregando = true;
+        _erro = null;
+        _erroCarga = false;
+        _editando = null;
+        try
+        {
+            _leads = await Service.ListarAsync(_desde);
+            _duplicados = _leads.Select(x => NumeroCanonico(x.Celular)).Where(x => x.Length > 0)
+                .GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            _pagina = 0;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
+        {
+            _erroCarga = true;
+            _erro = "A fila ainda precisa da atualização de banco CRMRecuperacaoLead.";
+            Log.LogError(ex, "Tabela da recuperação indisponível");
+        }
+        catch (Exception ex)
+        {
+            _erroCarga = true;
+            _erro = "Não foi possível carregar a fila de recuperação.";
+            Log.LogError(ex, "Falha ao carregar a fila de recuperação");
+        }
+        finally { _carregando = false; }
+    }
+
+    private List<RecuperacaoLead> Filtrados()
+    {
+        var busca = _busca.Trim();
+        var digitos = new string(busca.Where(char.IsAsciiDigit).ToArray());
+        var candidatos = _leads.Where(x =>
+            (_filtro switch { "" => true, "Vencidos" => RetornoVencido(x), "Resposta" => RespostaNova(x), _ => x.Situacao == _filtro }) &&
+            (!_meus || string.Equals(User.CurrentUser.Trim(), x.Responsavel.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+            (busca.Length == 0 || x.Nome.Contains(busca, StringComparison.OrdinalIgnoreCase) ||
+             x.Codigo.ToString().Contains(busca) || x.Celular.Contains(busca, StringComparison.Ordinal) ||
+             (digitos.Length >= 4 && NumeroCanonico(x.Celular).Contains(digitos, StringComparison.Ordinal))));
+        if (_ordem == "antigos")
+            return candidatos.OrderBy(x => x.DataPerda ?? DateTime.MaxValue).ThenBy(x => x.Codigo).ToList();
+
+        return candidatos
+            .OrderByDescending(RespostaNova)
+            .ThenByDescending(RetornoVencido)
+            .ThenBy(x => x.Situacao is "Encerrada" or "Reaberta")
+            .ThenByDescending(x => x.DataUltimaResposta.HasValue)
+            .ThenByDescending(x => x.DataPerda)
+            .ToList();
+    }
+
+    private void Editar(RecuperacaoLead lead)
+    {
+        _editando = lead;
+        _situacao = lead.Situacao;
+        _proximoPasso = lead.ProximoPasso;
+        _dataRetorno = lead.DataRetorno;
+        _aviso = _erro = null;
+    }
+
+    private async Task SalvarAsync()
+    {
+        if (_salvando || _editando is not { } lead) return;
+        _salvando = true;
+        _erro = _aviso = null;
+        try
+        {
+            await Service.SalvarAsync(lead.Codigo, lead.Versao, _situacao, _dataRetorno, _proximoPasso);
+            _aviso = _situacao == "Reaberta" ? $"Card #{lead.Codigo} reaberto." : $"Acompanhamento do card #{lead.Codigo} registrado.";
+            await AtualizarAsync();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            _erro = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Falha ao salvar a recuperação do card {Codigo}", lead.Codigo);
+            _erro = "Não foi possível registrar a ação. Tente atualizar a fila.";
+        }
+        finally { _salvando = false; }
+    }
+
+    private string? TelefonesParaRevisar(RecuperacaoLead lead)
+    {
+        var celular = NumeroCanonico(lead.Celular);
+        if (celular.Length == 0) return "Validar celular";
+        if (_duplicados.Contains(celular)) return "Celular repetido na fila";
+        var whatsapp = NumeroCanonico(lead.TelefoneWhatsApp);
+        return whatsapp.Length > 0 && whatsapp != celular ? "Conferir destino no card" : null;
+    }
+
+    private static string NumeroCanonico(string numero)
+    {
+        var normalizado = TelefoneBR.Normalizar(numero);
+        return normalizado.Length is 12 or 13 ? normalizado : "";
+    }
+    private static bool RetornoVencido(RecuperacaoLead lead) =>
+        lead.Situacao is "Aguardando" or "Retomar" or "Reaberta" && lead.DataRetorno < DateTime.Today;
+    private static bool RespostaNova(RecuperacaoLead lead) =>
+        lead.Situacao == "Aguardando" && lead.DataUltimaResposta > lead.AlteradoEm;
+    private static string Data(DateTime? data) => data?.ToString("dd/MM/yyyy") ?? "—";
+    private void MudarVisao(bool cards)
+    {
+        _visaoCards = cards;
+        _pagina = 0;
+    }
+
+    private void CancelarEdicao() { _editando = null; _erro = null; }
+    private void VoltarInicio() { _pagina = 0; CancelarEdicao(); }
+    private void AlterarBusca(ChangeEventArgs e) { _busca = e.Value?.ToString() ?? ""; VoltarInicio(); }
+    private void AlterarFiltro(ChangeEventArgs e) { _filtro = e.Value?.ToString() ?? ""; VoltarInicio(); }
+    private void TrocarPagina(int sentido) { _pagina += sentido; CancelarEdicao(); }
+}
