@@ -376,8 +376,8 @@
                 <!-- Campo Contato -->
                 <div class="campo-grupo">
                     <label>Contato</label>
-                    <input value="@_termo"
-                           @oninput="OnTermoChange"
+                    <input @bind="_termo" @bind:event="oninput"
+                           @bind:after="AposDigitarTermo"
                            placeholder="Telefone, nome do lead ou do cliente..."
                            class="input-campo @(_cardSelecionado != null || _forcarNovo ? "input-selecionado" : "")"
                            autocomplete="off" />
@@ -496,8 +496,8 @@
                 {
                     <div class="campo-grupo">
                         <label>WhatsApp do contato</label>
-                        <input value="@_telefoneExtra"
-                               @oninput="OnTelefoneExtraChange"
+                        <input @bind="_telefoneExtra" @bind:event="oninput"
+                               @bind:after="AposDigitarTelefoneExtra"
                                placeholder="(73) 99999-9999"
                                class="input-campo"
                                inputmode="tel" />
@@ -766,6 +766,10 @@
     // Contato — busca enquanto digita
     // ─────────────────────────────────────────────────────────────────────
 
+    // @bind + @bind:after: o Blazor não devolve o texto antigo para a caixa enquanto a busca roda
+    // (com value= + @oninput, digitando rápido, as letras novas eram apagadas)
+    private Task AposDigitarTermo() => OnTermoChange(new ChangeEventArgs { Value = _termo });
+
     private async Task OnTermoChange(ChangeEventArgs e)
     {
         _termo = e.Value?.ToString() ?? "";
@@ -808,6 +812,10 @@
             StateHasChanged();
         }
     }
+
+    // @bind + @bind:after: o Blazor não devolve o texto antigo para a caixa enquanto a busca roda
+    // (com value= + @oninput, digitando rápido, as letras novas eram apagadas)
+    private Task AposDigitarTelefoneExtra() => OnTelefoneExtraChange(new ChangeEventArgs { Value = _telefoneExtra });
 
     private async Task OnTelefoneExtraChange(ChangeEventArgs e)
     {

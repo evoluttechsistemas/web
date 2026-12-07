@@ -1198,6 +1198,15 @@
         border-top: 1px solid var(--c-border);
     }
 
+    /* Áudio */
+    .ct-msg-audio { display: block; width: 260px; max-width: 100%; height: 40px; margin: 2px 0; }
+    .ct-gravando { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px;
+        border-radius: 18px; background: #fef2f2; color: #991b1b; font-size: .82rem; }
+    .ct-grav-ponto { width: 10px; height: 10px; border-radius: 50%; background: #dc2626; animation: ct-grav-pisca 1s infinite; }
+    @@keyframes ct-grav-pisca { 50% { opacity: .25; } }
+    .ct-grav-cancelar { margin-left: auto; border: 0; background: transparent; color: #991b1b; font-weight: 700; cursor: pointer; font-size: .78rem; }
+    .ct-grav-cancelar:hover { text-decoration: underline; }
+
     .ct-compose-attach {
         width: 34px;
         height: 34px;
@@ -1819,6 +1828,10 @@
                                          @onclick="() => AbrirLightbox(msg.ArquivoUrl!)"
                                          @onclick:stopPropagation="true" />
                                 }
+                                else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl) && ChatAudio.EhAudio(msg.ArquivoMime, msg.ArquivoNome))
+                                {
+                                    <audio class="ct-msg-audio" controls preload="metadata" src="@msg.ArquivoUrl" @onclick:stopPropagation="true"></audio>
+                                }
                                 else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl))
                                 {
                                     <a class="ct-msg-file" href="@msg.ArquivoUrl" target="_blank" download="@msg.ArquivoNome">
@@ -1914,7 +1927,22 @@
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
                     </button>
 
-                    <div class="ct-input-wrap">
+                    @if (gravandoAudio)
+                    {
+                        <div class="ct-gravando" role="status">
+                            <span class="ct-grav-ponto"></span>
+                            <span>Gravando <strong>@ChatAudio.Duracao(segundosAudio)</strong></span>
+                            <button type="button" class="ct-grav-cancelar" title="Descartar áudio" @onclick="CancelarAudio">Cancelar</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <button class="ct-compose-attach" title="Gravar áudio" disabled="@uploadando" @onclick="IniciarAudio">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v1a7 7 0 0 0 14 0v-1" /><line x1="12" y1="18" x2="12" y2="22" /></svg>
+                        </button>
+                    }
+
+                    <div class="ct-input-wrap" style="@(gravandoAudio ? "display:none" : "")">
                         <textarea class="ct-input"
                                   rows="1"
                                   placeholder="Digite uma mensagem…"
@@ -1923,7 +1951,7 @@
                                   id="ct-textarea"></textarea>
                     </div>
 
-                    <button class="ct-send-btn" @onclick="EnviarMensagem" title="Enviar">
+                    <button class="ct-send-btn" @onclick="() => gravandoAudio ? EnviarAudio() : EnviarMensagem()" title="@(gravandoAudio ? "Enviar áudio" : "Enviar")">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <line x1="22" y1="2" x2="11" y2="13" />
                             <polygon points="22 2 15 22 11 13 2 9 22 2" />
@@ -2244,8 +2272,72 @@
         });
     }
 
+    // ── Áudio ──────────────────────────────────────
+    private bool gravandoAudio;
+    private int segundosAudio;
+    private CancellationTokenSource? audioCts;
+
+    private async Task IniciarAudio()
+    {
+        if (conversaSelecionada == null || gravandoAudio) return;
+        string erro;
+        try { erro = await JS.InvokeAsync<string>("chatAudio.iniciar"); }
+        catch (Exception ex) { erro = "Não foi possível gravar: " + ex.Message; }
+        if (!string.IsNullOrEmpty(erro))
+        {
+            await JS.InvokeVoidAsync("crmToast", erro, "danger");
+            return;
+        }
+        gravandoAudio = true;
+        segundosAudio = 0;
+        audioCts?.Cancel();
+        audioCts = new CancellationTokenSource();
+        _ = ContarAudioAsync(audioCts.Token);
+    }
+
+    private async Task ContarAudioAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var t = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (await t.WaitForNextTickAsync(ct))
+            {
+                segundosAudio++;
+                await InvokeAsync(StateHasChanged);
+                if (segundosAudio >= ChatAudio.MaxSegundos) { await InvokeAsync(EnviarAudio); break; }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task CancelarAudio()
+    {
+        audioCts?.Cancel();
+        gravandoAudio = false;
+        try { await JS.InvokeVoidAsync("chatAudio.cancelar"); } catch { }
+    }
+
+    private async Task EnviarAudio()
+    {
+        if (!gravandoAudio) return;
+        audioCts?.Cancel();
+        gravandoAudio = false;
+        StateHasChanged();
+
+        ChatAudioGravado? audio = null;
+        try { audio = await JS.InvokeAsync<ChatAudioGravado?>("chatAudio.finalizar"); }
+        catch (Exception ex) { await JS.InvokeVoidAsync("crmToast", "Erro ao gravar áudio: " + ex.Message, "danger"); return; }
+        if (audio == null || string.IsNullOrWhiteSpace(audio.Base64) || audio.Ms < 700) return;   // toque sem querer
+
+        var bytes = Convert.FromBase64String(audio.Base64);
+        var mime = string.IsNullOrWhiteSpace(audio.Mime) ? "audio/webm" : audio.Mime!;
+        await EnviarArquivo(new MemoryStream(bytes), ChatAudio.NomeArquivo(audio.Ms, mime), mime);
+    }
+
     public void Dispose()
     {
+        audioCts?.Cancel();
+        if (gravandoAudio) { try { _ = JS.InvokeVoidAsync("chatAudio.cancelar"); } catch { } }
         cts?.Cancel();
         pollingTimer?.Dispose();
         cts?.Dispose();

@@ -9,6 +9,8 @@
 @inject UserState UserState
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@using Microsoft.Extensions.Configuration
+@inject IConfiguration Config
 @implements IAsyncDisposable
 
 @switch (Etapa)
@@ -374,6 +376,26 @@
     private DispositivosJs Dispositivos = new();
 
     private IJSObjectReference? js;
+
+    // Servidores TURN/STUN extras (appsettings "Reuniao:IceServers"). Sem TURN, pessoas em redes
+    // diferentes (4G, casa x escritório, firewall) podem não se ver nem se ouvir.
+    public sealed class ServidorIce
+    {
+        public string[] Urls { get; set; } = Array.Empty<string>();
+        public string? Username { get; set; }
+        public string? Credential { get; set; }
+    }
+
+    private List<ServidorIce> ServidoresIce()
+    {
+        try
+        {
+            return (Config.GetSection("Reuniao:IceServers").Get<List<ServidorIce>>() ?? new())
+                .Where(s => s.Urls is { Length: > 0 })
+                .ToList();
+        }
+        catch { return new(); }
+    }
     private DotNetObjectReference<ReuniaoSala>? dotNetRef;
     private readonly string _idAba = Guid.NewGuid().ToString("N");
     private int _carregado = -1;
@@ -484,7 +506,7 @@
             {
                 await GarantirJsAsync();
                 var token = AcessoStore.Emitir(CodReuniao, UserState.CurrentCompanyId, UsuarioAtual);
-                await js!.InvokeVoidAsync("entrar", token, dotNetRef, _idAba, UsuarioAtual);
+                await js!.InvokeVoidAsync("entrar", token, dotNetRef, _idAba, UsuarioAtual, ServidoresIce());
                 EmChamada = true;
                 Conexao = "conectado";
                 await RecarregarPessoasAsync();
@@ -509,7 +531,7 @@
 
     private async Task GarantirJsAsync()
     {
-        js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/reunioes.js?v=4");
+        js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/reunioes.js?v=5");
         dotNetRef ??= DotNetObjectReference.Create(this);
     }
 

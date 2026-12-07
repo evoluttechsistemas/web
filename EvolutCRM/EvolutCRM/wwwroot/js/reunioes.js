@@ -4,13 +4,12 @@
 // =====================================================================
 const SIGNALR_URL = "/lib/signalr/signalr.min.js";
 
-const rtcConfig = {
-    iceServers: [
-        { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
-        // Produção (redes diferentes / 4G): inclua seu servidor coturn.
-        // { urls: "turn:turn.seudominio.com:3478", username: "USUARIO", credential: "SENHA" }
-    ]
-};
+const STUN_PADRAO = { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] };
+// Servidores ICE: STUN do Google + TURN vindo do appsettings (Reuniao:IceServers), passado pelo Blazor ao entrar.
+// Sem TURN, duas pessoas em redes "difíceis" (4G, NAT simétrico, firewall de empresa) não conseguem se ligar.
+let rtcConfig = { iceServers: [STUN_PADRAO] };
+
+const MAX_TENTATIVAS = 3;   // reconexões automáticas de mídia por participante
 
 let hub = null;
 let localStream = null;      // microfone + câmera
@@ -249,7 +248,9 @@ function pararNivelPrevia() {
 // ---------------------------------------------------------------------
 // Entrar / sair
 // ---------------------------------------------------------------------
-export async function entrar(token, referenciaDotNet, dono, usuario) {
+export async function entrar(token, referenciaDotNet, dono, usuario, iceServers) {
+    const extras = Array.isArray(iceServers) ? iceServers.filter(s => s && s.urls) : [];
+    rtcConfig = { iceServers: [STUN_PADRAO, ...extras] };
     // Só uma reunião por vez: se outra aba estava em chamada, ela é avisada e encerrada
     if (hub && donoAtual && donoAtual !== dono) {
         avisar("ReuniaoEncerradaPorOutraAba");
@@ -298,8 +299,14 @@ export async function entrar(token, referenciaDotNet, dono, usuario) {
     });
 
     hub.on("receberSinal", (remetente, usuarioRemoto, sinal) => {
+        // Só uma OFERTA abre conexão nova. ICE/resposta de uma conexão que já foi fechada
+        // criava um participante "fantasma" (fica "conectando" para sempre, sem som nem imagem).
+        let peer = peers.get(remetente);
+        if (!peer) {
+            if (sinal?.tipo !== "oferta") return;
+            peer = criarPeer(remetente, usuarioRemoto);
+        }
         // Sinais de cada participante em fila (ICE pode chegar antes da oferta terminar)
-        const peer = peers.get(remetente) ?? criarPeer(remetente, usuarioRemoto);
         peer.fila = peer.fila.then(() => processarSinal(peer, sinal)).catch(e => console.warn("[Reunião] sinal", e));
     });
 
@@ -542,18 +549,39 @@ function iniciarDuracao() {
 async function criarOferta(connectionId, usuario) {
     if (peers.has(connectionId) || !hub) return;
     const peer = criarPeer(connectionId, usuario);
+    await enviarOferta(peer);
+}
+
+// Cria os 2 transceivers (áudio e vídeo) e manda a oferta da conexão atual do peer
+async function enviarOferta(peer) {
     const pc = peer.connection;
     pc.addTransceiver(localStream?.getAudioTracks()[0] ?? "audio", { direction: "sendrecv" });
     pc.addTransceiver(faixaVideoAtual() ?? "video", { direction: "sendrecv" });
     const oferta = await pc.createOffer();
+    if (pc !== peer.connection) return;   // foi recriada no meio do caminho
     await pc.setLocalDescription(oferta);
-    await hub.invoke("EnviarSinal", connectionId, { tipo: "oferta", sdp: pc.localDescription });
+    await hub?.invoke("EnviarSinal", peer.connectionId, { tipo: "oferta", sdp: pc.localDescription, sessao: peer.sessaoLocal });
 }
 
+// Quem tem o connectionId "menor" lidera: refaz a conexão quando ela cai.
+// O outro é o "educado": se as duas ofertas se cruzarem, ele cede e responde a do líder.
+function souLider(remotoId) { return (hub?.connectionId ?? "") < remotoId; }
+
 async function processarSinal(peer, sinal) {
-    const pc = peer.connection;
+    let pc = peer.connection;
 
     if (sinal.tipo === "oferta") {
+        if (pc.signalingState === "have-local-offer") {
+            // Ofertas cruzadas: duas pessoas entraram quase juntas e as duas ofereceram.
+            // Antes isso deixava a dupla sem se ver nem se ouvir.
+            if (souLider(peer.connectionId)) return;   // o outro lado vai responder a MINHA oferta
+            novaConexao(peer);                         // educado: descarta a minha e responde a dele
+        } else if (pc.remoteDescription && sinal.sessao && sinal.sessao !== peer.sessaoRemota) {
+            novaConexao(peer);                         // o outro lado recriou a conexão (reconexão)
+        }
+        pc = peer.connection;
+        peer.sessaoRemota = sinal.sessao ?? null;
+
         await pc.setRemoteDescription(new RTCSessionDescription(sinal.sdp));
         for (const t of pc.getTransceivers()) {
             const tipo = t.receiver.track?.kind;
@@ -563,50 +591,83 @@ async function processarSinal(peer, sinal) {
         }
         const resposta = await pc.createAnswer();
         await pc.setLocalDescription(resposta);
-        await hub?.invoke("EnviarSinal", peer.connectionId, { tipo: "resposta", sdp: pc.localDescription });
+        await hub?.invoke("EnviarSinal", peer.connectionId, { tipo: "resposta", sdp: pc.localDescription, sessao: peer.sessaoLocal });
         await aplicarIcePendentes(peer);
         return;
     }
 
     if (sinal.tipo === "resposta") {
+        if (pc.signalingState !== "have-local-offer") return;   // resposta atrasada de uma oferta já descartada
+        peer.sessaoRemota = sinal.sessao ?? null;
         await pc.setRemoteDescription(new RTCSessionDescription(sinal.sdp));
         await aplicarIcePendentes(peer);
         return;
     }
 
     if (sinal.tipo === "ice" && sinal.candidato) {
-        if (!pc.remoteDescription) peer.icePendentes.push(sinal.candidato);
-        else await pc.addIceCandidate(new RTCIceCandidate(sinal.candidato));
+        const item = { c: sinal.candidato, sessao: sinal.sessao ?? null };
+        if (!pc.remoteDescription) { peer.icePendentes.push(item); return; }
+        if (item.sessao && peer.sessaoRemota && item.sessao !== peer.sessaoRemota) return;   // de conexão antiga
+        try { await pc.addIceCandidate(new RTCIceCandidate(item.c)); } catch (e) { console.warn("[Reunião] ICE", e); }
     }
 }
 
 async function aplicarIcePendentes(peer) {
-    for (const c of peer.icePendentes.splice(0)) {
-        try { await peer.connection.addIceCandidate(new RTCIceCandidate(c)); } catch (e) { console.warn("[Reunião] ICE", e); }
+    for (const item of peer.icePendentes.splice(0)) {
+        if (item.sessao && peer.sessaoRemota && item.sessao !== peer.sessaoRemota) continue;
+        try { await peer.connection.addIceCandidate(new RTCIceCandidate(item.c)); } catch (e) { console.warn("[Reunião] ICE", e); }
     }
 }
 
+function novoIdSessao() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+
 function criarPeer(connectionId, usuario) {
-    const connection = new RTCPeerConnection(rtcConfig);
     const peer = {
         connectionId,
-        connection,
+        connection: null,
         usuario: usuario || "Participante",
         streamRemoto: new MediaStream(),
         estado: estadosPendentes.get(connectionId) ?? { mic: true, cam: false, tela: false, mao: false },
         icePendentes: [],
-        fila: Promise.resolve()
+        fila: Promise.resolve(),
+        sessaoLocal: "",
+        sessaoRemota: null,
+        tentativas: 0,
+        timerFalha: null
     };
     estadosPendentes.delete(connectionId);
     peers.set(connectionId, peer);
     criarTile(connectionId, peer.usuario, false);
     aplicarEstadoTile(connectionId, peer.estado);
+    novaConexao(peer);
+    return peer;
+}
+
+// (Re)cria o RTCPeerConnection do participante, mantendo o quadro dele na tela.
+function novaConexao(peer) {
+    const antiga = peer.connection;
+    if (antiga) {
+        antiga.onicecandidate = null;
+        antiga.ontrack = null;
+        antiga.onconnectionstatechange = null;
+        try { antiga.close(); } catch { }
+    }
+    if (peer.timerFalha) { clearTimeout(peer.timerFalha); peer.timerFalha = null; }
+
+    const connectionId = peer.connectionId;
+    const connection = new RTCPeerConnection(rtcConfig);
+    peer.connection = connection;
+    peer.sessaoLocal = novoIdSessao();
+    peer.sessaoRemota = null;
+    peer.streamRemoto = new MediaStream();
+    const sessao = peer.sessaoLocal;
 
     connection.onicecandidate = ev => {
-        if (ev.candidate && hub)
-            hub.invoke("EnviarSinal", connectionId, { tipo: "ice", candidato: ev.candidate }).catch(() => { });
+        if (ev.candidate && hub && peer.connection === connection)
+            hub.invoke("EnviarSinal", connectionId, { tipo: "ice", candidato: ev.candidate, sessao }).catch(() => { });
     };
     connection.ontrack = ev => {
+        if (peer.connection !== connection) return;
         peer.streamRemoto.addTrack(ev.track);
         const tile = document.getElementById(`rn-tile-${connectionId}`);
 
@@ -629,12 +690,63 @@ function criarPeer(connectionId, usuario) {
         }
     };
     connection.onconnectionstatechange = () => {
+        if (peer.connection !== connection) return;
+        const estado = connection.connectionState;
         const tile = document.getElementById(`rn-tile-${connectionId}`);
-        tile?.classList.toggle("conectando", ["new", "connecting"].includes(connection.connectionState));
-        tile?.classList.toggle("instavel", connection.connectionState === "disconnected");
-        if (["failed", "closed"].includes(connection.connectionState)) removerPeer(connectionId);
+        tile?.classList.toggle("conectando", ["new", "connecting"].includes(estado));
+        tile?.classList.toggle("instavel", estado === "disconnected" || estado === "failed");
+
+        if (estado === "connected") {
+            peer.tentativas = 0;
+            if (peer.timerFalha) { clearTimeout(peer.timerFalha); peer.timerFalha = null; }
+            ajustarQualidade();
+        }
+        // "disconnected" às vezes volta sozinho; se passar de 10s, trata como queda
+        if (estado === "disconnected" && !peer.timerFalha)
+            peer.timerFalha = setTimeout(() => { peer.timerFalha = null; if (connection.connectionState !== "connected") reconectarMidia(peer); }, 10000);
+        // Antes a pessoa simplesmente sumia da tela quando a conexão falhava. Agora tenta de novo.
+        if (estado === "failed") reconectarMidia(peer);
     };
-    return peer;
+}
+
+// Conexão de mídia caiu/falhou: o líder da dupla refaz do zero (até 3 vezes); o outro espera a nova oferta.
+function reconectarMidia(peer) {
+    if (!hub || !peers.has(peer.connectionId)) return;
+    if (!souLider(peer.connectionId)) return;
+    if (peer.tentativas >= MAX_TENTATIVAS) {
+        console.warn("[Reunião] sem conexão de mídia com", peer.usuario, "- verifique o servidor TURN (Reuniao:IceServers)");
+        avisar("Aviso", `Não foi possível conectar com ${nomeBonito(peer.usuario)} (rede bloqueando a chamada)`, "saiu");
+        return;
+    }
+    peer.tentativas++;
+    setTimeout(() => {
+        if (!hub || !peers.has(peer.connectionId)) return;
+        peer.fila = peer.fila.then(async () => {
+            novaConexao(peer);
+            await enviarOferta(peer);
+        }).catch(e => console.warn("[Reunião] reconexão", e));
+    }, 1000 * peer.tentativas);
+}
+
+// Malha: cada pessoa manda o vídeo separado para cada outra. Com 4 ou mais, a internet de quem
+// envia não aguenta 720p para todos e trava. Limita o vídeo conforme o tamanho da sala.
+async function ajustarQualidade() {
+    const n = peers.size;
+    const tela = !!screenStream;
+    const max = tela ? (n <= 2 ? 1_500_000 : 900_000)
+                     : (n <= 1 ? 1_500_000 : n === 2 ? 900_000 : n <= 4 ? 500_000 : 350_000);
+    for (const peer of peers.values()) {
+        for (const sender of peer.connection.getSenders()) {
+            if (sender.track?.kind !== "video") continue;
+            try {
+                const p = sender.getParameters();
+                if (!p.encodings || !p.encodings.length) continue;   // ainda negociando
+                if (p.encodings[0].maxBitrate === max) continue;
+                p.encodings[0].maxBitrate = max;
+                await sender.setParameters(p);
+            } catch { }
+        }
+    }
 }
 
 // Toca o áudio; se o navegador bloquear (política de autoplay), tenta de novo no próximo clique/tecla
@@ -657,16 +769,22 @@ async function aplicarFaixaEmTodos(tipo, faixa) {
             try { await t.sender.replaceTrack(faixa); } catch (e) { console.warn("[Reunião] replaceTrack", e); }
         }
     }
+    if (tipo === "video") ajustarQualidade();
 }
 
 function removerPeer(connectionId) {
     const peer = peers.get(connectionId);
     if (!peer) return;
-    try { peer.connection.close(); } catch { }
+    if (peer.timerFalha) clearTimeout(peer.timerFalha);
+    if (peer.connection) {
+        peer.connection.onconnectionstatechange = null;
+        try { peer.connection.close(); } catch { }
+    }
     peers.delete(connectionId);
     medidores.delete(connectionId);
     if (fixadoId === connectionId) fixadoId = null;
     removerTile(connectionId);
+    ajustarQualidade();
 }
 
 // ---------------------------------------------------------------------

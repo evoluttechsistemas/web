@@ -257,6 +257,30 @@ namespace HelpMobile.Services
 
         private class ChaveDto { public string Chave { get; set; } = ""; }
 
+        // ───────────────────────── Agenda ─────────────────────────
+
+        public Task<MobileAgendaOpcoesDto?> AgendaOpcoesAsync() => GetAsync<MobileAgendaOpcoesDto>("api/mobile/agenda/opcoes");
+
+        /// <param name="usuario">vazio = minhas, TODOS = de todos, ou o nome do colaborador.</param>
+        /// <param name="status">PENDENTE, RESOLVIDO ou TODOS.</param>
+        public async Task<List<MobileAgendaItemDto>> AgendaAsync(DateTime de, DateTime ate, string usuario, string status) =>
+            await GetAsync<List<MobileAgendaItemDto>>(
+                $"api/mobile/agenda?de={de:yyyy-MM-dd}&ate={ate:yyyy-MM-dd}&usuario={Uri.EscapeDataString(usuario ?? "")}&status={status}") ?? new();
+
+        public async Task<List<MobileClienteDto>> AgendaClientesAsync(string termo) =>
+            await GetAsync<List<MobileClienteDto>>($"api/mobile/agenda/clientes?busca={Uri.EscapeDataString(termo)}") ?? new();
+
+        public async Task<MobileAgendaResultado> AgendaCriarAsync(MobileAgendaCriarRequest req) =>
+            await PostJsonAsync<MobileAgendaResultado>("api/mobile/agenda", req) ?? new();
+
+        public async Task<MobileAgendaResultado> AgendaFinalizarAsync(MobileAgendaItemDto a) =>
+            await PostJsonAsync<MobileAgendaResultado>("api/mobile/agenda/finalizar",
+                new MobileAgendaAcaoRequest { Origem = a.Origem, Codigo = a.Codigo, Data = a.DataHora.Date }) ?? new();
+
+        public async Task<MobileAgendaResultado> AgendaReabrirAsync(MobileAgendaItemDto a) =>
+            await PostJsonAsync<MobileAgendaResultado>("api/mobile/agenda/reabrir",
+                new MobileAgendaAcaoRequest { Origem = a.Origem, Codigo = a.Codigo, Data = a.DataHora.Date }) ?? new();
+
         // ───────────────────────── Base ─────────────────────────
 
         private async Task<T?> GetAsync<T>(string url)

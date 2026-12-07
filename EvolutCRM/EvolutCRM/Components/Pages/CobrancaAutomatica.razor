@@ -111,6 +111,12 @@
                     <option value="0">Escolha a instância…</option>
                     @foreach (var i in Instancias) { <option value="@i.Codigo">@i.Nome</option> }
                 </select></label>
+                <label style="display:flex;align-items:flex-start;gap:8px;font-weight:500;max-width:420px;cursor:pointer">
+                    <input type="checkbox" style="margin-top:3px" @bind="ComPagamento" disabled="@(Ocupado || ConfirmandoLote)" />
+                    <span>Enviar com a forma de pagamento
+                        <small style="display:block;opacity:.75">Link PIX (Mercado Pago, vale 24 h) para quem paga por PIX · PDF do boleto para quem paga por boleto</small>
+                    </span>
+                </label>
                 <div class="bi-lote-total">
                     <strong>@marcados.Count</strong> clientes · @(marcados.Sum(p => p.Valor).ToString("C", Br))
                     <small>cerca de @TempoEstimado(marcados.Count), 1 por minuto (seg–sex, 08h–18h) · envia uma vez e termina</small>
@@ -118,7 +124,7 @@
                 @if (ConfirmandoLote)
                 {
                     <div class="bi-lote-confirmar">
-                        <span>Enviar a cobrança para <strong>@marcados.Count</strong> clientes pelo WhatsApp <strong>@nomeInstancia</strong>?</span>
+                        <span>Enviar a cobrança para <strong>@marcados.Count</strong> clientes pelo WhatsApp <strong>@nomeInstancia</strong>@(ComPagamento ? ", com o link PIX ou o boleto de cada um" : "")?</span>
                         <div class="bi-actions">
                             <button disabled="@Ocupado" @onclick="IniciarLoteAsync">Sim, iniciar</button>
                             <button class="bi-secondary" disabled="@Ocupado" @onclick="() => ConfirmandoLote = false">Voltar</button>
@@ -208,6 +214,14 @@
                             else { <span class="bi-ponto ponto-pulado"></span> }
                             <div class="bi-lote-quem"><strong>#@p.CodCliente · @p.Cliente</strong>
                                 <small>@p.Titulos título(s) · @p.Valor.ToString("C", Br) · @(p.MaiorAtraso + " dia(s) de atraso" + (p.Telefone.Length > 0 ? " · " + p.Telefone : ""))</small>
+                                @if (ComPagamento && entra)
+                                {
+                                    <small>@(p.FormaPagamento == "BOLETO"
+                                        ? (p.BoletosComPdf == 0 ? "🧾 Boleto · nenhum boleto emitido no HELP (vai só a mensagem)"
+                                           : p.BoletosComPdf < p.Titulos ? $"🧾 Boleto · {p.BoletosComPdf} de {p.Titulos} com PDF"
+                                           : "🧾 Boleto · PDF junto")
+                                        : "⚡ PIX · link de pagamento junto")</small>
+                                }
                                 @if (MensagemAberta == p.CodCliente)
                                 {
                                     <pre class="ca-mensagem">@p.Mensagem</pre>
@@ -267,6 +281,7 @@
     private List<CobrancaLotePrevia>? Previa;
     private List<BoletoWhatsAppOpcao> Instancias = new();
     private int InstanciaLote, LoteDispensado, MensagemAberta;
+    private bool ComPagamento;   // link PIX / boleto junto com a cobrança
     // Sem filtro de dias: entra todo mundo que está devendo (a mesma lista da aba Cobrança).
     // Não há contagem nem repetição: só cobra quando o financeiro monta a lista e inicia.
     private const int DiasMinimos = 0;
@@ -336,7 +351,7 @@
         ConfirmandoLote = false;
         var marcados = (Previa ?? new()).Where(p => p.Acao == "ENVIAR" && !Desmarcados.Contains(p.CodCliente))
             .Select(p => p.CodCliente).ToList();
-        var codigo = await Boletos.IniciarCobrancaAsync(DiasPrevia, InstanciaLote, marcados);
+        var codigo = await Boletos.IniciarCobrancaAsync(DiasPrevia, InstanciaLote, marcados, ComPagamento);
         FecharPrevia(); FiltroLote = ""; MostrarListaLote = false;
         await AtualizarLoteAsync();
         Mensagem = $"Cobrança automática #{codigo} iniciada. A primeira mensagem sai em instantes; depois, 1 por minuto.";

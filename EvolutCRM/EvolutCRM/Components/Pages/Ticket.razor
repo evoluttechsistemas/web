@@ -33,6 +33,7 @@
 @inject AdminService AdminService
 @inject RespostaRapidaService RespostasRapidas
 @inject EvolutCRM.Services.AssistenteAtendenteService AssistenteIA
+@inject EvolutCRM.Services.BackupFtpService BackupFtp
 
 
 <style>
@@ -1646,6 +1647,20 @@ input, select, textarea {
     line-height: 1;
 }
 
+/* Backups do cliente (botão Backups do topo do ticket) */
+.bkt-resumo { margin: 4px 0 10px; padding: 9px 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: .8rem; font-weight: 600; }
+.bkt-lista { display: flex; flex-direction: column; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+.bkt-linha { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid #f1f5f9; }
+.bkt-linha:last-child { border-bottom: 0; }
+.bkt-linha:hover { background: #f8fbff; }
+.bkt-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bkt-info strong { font-size: .84rem; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bkt-info small { font-size: .74rem; color: #64748b; }
+.bkt-baixar { flex: none; padding: 7px 13px; border-radius: 9px; background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    color: #fff !important; font-weight: 700; font-size: .78rem; text-decoration: none; white-space: nowrap; }
+.bkt-baixar:hover { filter: brightness(1.08); }
+.bkt-novo { color: #16a34a; } .bkt-medio { color: #d97706; } .bkt-velho { color: #dc2626; }
+
 .modal-acesso-remoto {
     width: 650px !important;
     max-width: 92vw !important;
@@ -2996,6 +3011,13 @@ else
                         <span class="btn-acesso-remoto-icon">▶</span>
                         <span>Acesso remoto</span>
                     </button>
+                    @if (PodeVerBackupsCliente && TicketAtual?.CodCliente > 0)
+                    {
+                        <button type="button" class="btn-acesso-remoto" title="Backups automáticos deste cliente" @onclick="AbrirModalBackupsCliente">
+                            <span class="btn-acesso-remoto-icon">💾</span>
+                            <span>Backups</span>
+                        </button>
+                    }
                     <button type="button" class="btn-tickets-cliente" @onclick="AbrirModalTicketsCliente">
                         📁 Tickets do cliente
                     </button>
@@ -4443,6 +4465,90 @@ else
 }
 
 
+@* Backups automáticos do cliente do ticket (FTP BackupClientes), com download ali mesmo *@
+@if (_mostrarBackupsCliente)
+{
+    <div class="modal-backdrop-custom" @onclick="FecharModalBackupsCliente">
+        <div class="modal-custom modal-acesso-remoto" @onclick:stopPropagation="true">
+            <div class="modal-header-custom">
+                <div>
+                    <strong>Backups do cliente</strong>
+                    <div class="modal-subtitle">
+                        Cliente: @TicketAtual?.CodCliente - @NomeCliente
+                        @if (_backupsCliente?.Documentos.Count > 0)
+                        {
+                            <text> · @string.Join(" / ", _backupsCliente.Documentos.Select(FormatarDocumentoBackup))</text>
+                        }
+                    </div>
+                </div>
+                <button type="button" class="modal-close-x" @onclick="FecharModalBackupsCliente">×</button>
+            </div>
+
+            <div class="modal-acesso-remoto-body">
+                <div class="acesso-remoto-toolbar">
+                    <button type="button" class="btn-atualizar-acesso @(_carregandoBackups ? "girando" : "")"
+                            disabled="@_carregandoBackups" @onclick="() => CarregarBackupsClienteAsync(true)">
+                        ↻ Atualizar
+                    </button>
+                </div>
+
+                @if (!string.IsNullOrEmpty(_erroBackups))
+                {
+                    <div class="hint" style="color:#b91c1c;">@_erroBackups</div>
+                }
+                else if (_carregandoBackups && _backupsCliente == null)
+                {
+                    <div class="hint">Procurando os backups no servidor...</div>
+                }
+                else if (_backupsCliente != null && _backupsCliente.Arquivos.Count == 0)
+                {
+                    @if (_backupsCliente.UltimoRegistro is DateTime regBkp)
+                    {
+                        <div class="bkt-resumo @ClasseIdadeBackup(regBkp)">
+                            Último backup registrado: <strong>@regBkp.ToString("dd/MM/yyyy HH:mm")</strong> (@IdadeBackup(regBkp))
+                            @if (!string.IsNullOrWhiteSpace(_backupsCliente.ComputadorUltimo)) { <text> · @_backupsCliente.ComputadorUltimo</text> }
+                            @if (!string.IsNullOrWhiteSpace(_backupsCliente.ArquivoUltimo)) { <text> · @_backupsCliente.ArquivoUltimo</text> }
+                        </div>
+                        <div class="hint">O arquivo não foi encontrado no servidor de backup. Clique em Atualizar ou confira na tela Backups dos Clientes.</div>
+                    }
+                    else
+                    {
+                        <div class="hint">Nenhum backup registrado para este cliente.</div>
+                    }
+                }
+                else if (_backupsCliente != null)
+                {
+                    var ultimoBkp = _backupsCliente.Arquivos.FirstOrDefault(x => x.Modificado != null)?.Modificado;
+                    if (ultimoBkp is DateTime dataUltimoBkp)
+                    {
+                        <div class="bkt-resumo @ClasseIdadeBackup(dataUltimoBkp)">
+                            Último backup: <strong>@dataUltimoBkp.ToString("dd/MM/yyyy HH:mm")</strong> (@IdadeBackup(dataUltimoBkp))
+                            · @_backupsCliente.Arquivos.Count arquivo(s)
+                            @if (!string.IsNullOrWhiteSpace(_backupsCliente.ComputadorUltimo)) { <text> · enviado por @_backupsCliente.ComputadorUltimo</text> }
+                        </div>
+                    }
+                    <div class="bkt-lista">
+                        @foreach (var bkp in _backupsCliente.Arquivos)
+                        {
+                            <div class="bkt-linha" @key="bkp.Caminho">
+                                <div class="bkt-info">
+                                    <strong title="@bkp.Caminho">@bkp.Nome</strong>
+                                    <small>
+                                        @(bkp.Modificado?.ToString("dd/MM/yyyy HH:mm") ?? "sem data")
+                                        @if (bkp.Modificado is DateTime dataBkp) { <span class="@ClasseIdadeBackup(dataBkp)"> · @IdadeBackup(dataBkp)</span> }
+                                        · @TamanhoBackup(bkp.Tamanho)
+                                    </small>
+                                </div>
+                                <a class="bkt-baixar" href="@EvolutCRM.Services.BackupFtpService.LinkDownload(bkp.Caminho, _usuarioBackups)" download="@bkp.Nome">⬇ Baixar</a>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
 @if (MostrarModalAcessoRemoto)
 {
     <div class="modal-backdrop-custom">
@@ -5232,6 +5338,73 @@ private bool _finalizandoViaF2ComInsight = false;
         return $"{partes[0][0]}{partes[^1][0]}".ToUpper();
     }
 
+    // ───────────── Backups do cliente ─────────────
+    private bool PodeVerBackupsCliente;
+    private bool _mostrarBackupsCliente;
+    private bool _carregandoBackups;
+    private string _erroBackups = "";
+    private string _usuarioBackups = "";
+    private EvolutCRM.Services.BackupsClienteResultado? _backupsCliente;
+    private int _codClienteBackups;
+
+    private async Task AbrirModalBackupsCliente()
+    {
+        if (TicketAtual == null || TicketAtual.CodCliente <= 0) return;
+        _mostrarBackupsCliente = true;
+        if (_codClienteBackups != TicketAtual.CodCliente) _backupsCliente = null;   // trocou o cliente do ticket
+        await CarregarBackupsClienteAsync(false);
+    }
+
+    private void FecharModalBackupsCliente() => _mostrarBackupsCliente = false;
+
+    private async Task CarregarBackupsClienteAsync(bool forcar)
+    {
+        if (TicketAtual == null || TicketAtual.CodCliente <= 0 || _carregandoBackups) return;
+        var codCliente = TicketAtual.CodCliente;
+        _carregandoBackups = true;
+        _erroBackups = "";
+        _usuarioBackups = (UserState.CurrentUser ?? "").Trim().ToUpperInvariant();
+        StateHasChanged();
+        try
+        {
+            _backupsCliente = await BackupFtp.ListarDoClienteAsync(codCliente, UserState.CurrentCompanyId, forcar);
+            _codClienteBackups = codCliente;
+        }
+        catch (Exception ex)
+        {
+            _erroBackups = "Não consegui ler o servidor de backup: " + ex.Message;
+        }
+        finally { _carregandoBackups = false; }
+    }
+
+    private static string TamanhoBackup(long bytes) => bytes switch
+    {
+        <= 0 => "—",
+        < 1024 => $"{bytes} B",
+        < 1024L * 1024 => $"{bytes / 1024d:0.#} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / 1024d / 1024:0.#} MB",
+        _ => $"{bytes / 1024d / 1024 / 1024:0.##} GB"
+    };
+
+    private static string IdadeBackup(DateTime m)
+    {
+        var d = (DateTime.Now - m).TotalDays;
+        return d < 1 ? "hoje" : d < 2 ? "ontem" : $"há {(int)d} dias";
+    }
+
+    private static string ClasseIdadeBackup(DateTime m)
+    {
+        var d = (DateTime.Now - m).TotalDays;
+        return d <= 2 ? "bkt-novo" : d <= 7 ? "bkt-medio" : "bkt-velho";
+    }
+
+    private static string FormatarDocumentoBackup(string d) => d.Length switch
+    {
+        14 => $"{d[..2]}.{d[2..5]}.{d[5..8]}/{d[8..12]}-{d[12..]}",
+        11 => $"{d[..3]}.{d[3..6]}.{d[6..9]}-{d[9..]}",
+        _ => d
+    };
+
     private async Task AbrirModalAcessoRemoto()
     {
         if (TicketAtual == null || TicketAtual.CodCliente <= 0)
@@ -5500,6 +5673,22 @@ private bool _finalizandoViaF2ComInsight = false;
 
     private async Task AlternarGravacao()
     {
+        try
+        {
+            await AlternarGravacaoInternoAsync();
+        }
+        catch (Exception ex)
+        {
+            gravandoAudio = false;
+            audioGravado = null;
+            previewAudio = "";
+            Sucesso = false;
+            Mensagem = "Erro na gravação de áudio: " + (ex is JSException ? ex.Message.Split('\n')[0] : ex.Message);
+        }
+    }
+
+    private async Task AlternarGravacaoInternoAsync()
+    {
         if (!gravandoAudio)
         {
             gravandoAudio = true;
@@ -5520,6 +5709,13 @@ private bool _finalizandoViaF2ComInsight = false;
             audioGravado =
                 Convert.FromBase64String(
                     retorno.base64);
+
+            // Só aceita OGG/Opus de verdade (o formato da mensagem de voz do WhatsApp)
+            if (!AudioWhatsApp.EhOggOpus(audioGravado))
+            {
+                audioGravado = null;
+                throw new InvalidOperationException(AudioWhatsApp.MensagemFormatoInvalido);
+            }
 
             audioMimeType =
                 retorno.mimeType;
@@ -5952,9 +6148,13 @@ private bool _finalizandoViaF2ComInsight = false;
         var tResponder = AdminService.UsuarioTemPermissaoAsync(usuarioLogado, "TICKETS_RESPONDER");
         var tStatus = AdminService.UsuarioTemPermissaoAsync(usuarioLogado, "TICKETS_ALTERAR_STATUS");
         var tVerTodos = AdminService.UsuarioTemPermissaoAsync(usuarioLogado, "TICKETS_VER_TODOS");
+        var tBackups = AdminService.UsuarioTemPermissaoAsync(usuarioLogado, EvolutCRM.Services.BackupFtpService.PermissaoTicket);
+        var tAdmin = AdminService.UsuarioTemPermissaoAsync(usuarioLogado, "ADMIN_ACESSAR");
         var tUsuarios = TicketService.ListarUsuariosAsync();
 
-        await Task.WhenAll(tVisualizar, tResponder, tStatus, tVerTodos, tUsuarios);
+        await Task.WhenAll(tVisualizar, tResponder, tStatus, tVerTodos, tBackups, tAdmin, tUsuarios);
+
+        PodeVerBackupsCliente = BackupFtp.Configurado && (tBackups.Result || tAdmin.Result);
 
         PodeVerTodosTickets = tVerTodos.Result;
         PodeVisualizarTickets = tVisualizar.Result;

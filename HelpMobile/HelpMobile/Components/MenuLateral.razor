@@ -24,6 +24,10 @@
             <Icone Nome="chat" /> Chat da equipe
             @if (Menu.ChatNaoLidas > 0) { <span class="mb-badge mb-gaveta-badge">@(Menu.ChatNaoLidas > 99 ? "99+" : Menu.ChatNaoLidas.ToString())</span> }
         </a>
+        @if (Menu.PodeAgenda == true)
+        {
+            <a class="mb-gaveta-item @Ativo("agenda")" href="agenda" @onclick="Menu.Fechar"><Icone Nome="calendario" /> Agenda</a>
+        }
         @if (Menu.PodeAcessoRemoto == true)
         {
             <a class="mb-gaveta-item @Ativo("acesso-remoto")" href="acesso-remoto" @onclick="Menu.Fechar"><Icone Nome="computador" /> Acesso remoto</a>
@@ -73,6 +77,7 @@
             var eu = await Api.EuAsync();
             Menu.PodeFinanceiro = eu?.PodeFinanceiro ?? false;
             Menu.PodeAcessoRemoto = eu?.PodeAcessoRemoto ?? false;
+            Menu.PodeAgenda = eu?.PodeAgenda ?? false;
             StateHasChanged();
         }
         catch { /* sem conexão: tenta de novo ao abrir o menu */ }

@@ -1,0 +1,323 @@
+﻿@page "/contrato/{Token}"
+@layout TutorialPublicLayout
+@attribute [AllowAnonymous]
+@using EvolutCRM.Components.Layout
+@using Microsoft.AspNetCore.Authorization
+@inject ContratoService Contratos
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>@(Contrato?.Titulo ?? "Contrato") · EvolutTech</PageTitle>
+<HeadContent>
+    <meta name="theme-color" content="#0A3A8F" />
+    <meta name="robots" content="noindex, nofollow" />
+</HeadContent>
+
+<style>
+    .cs { --azul:#0A3A8F; --azul2:#1768DF; --verde:#0F8F5E; --tinta:#11163A; --texto:#4A5276; --suave:#8A91B2; --borda:#E3E6F2; --fundo:#F3F5FB;
+          min-height:100vh; background:var(--fundo); color:var(--tinta); font-family:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; }
+    .cs * { box-sizing:border-box; }
+    .cs-topo { background:var(--azul); color:#fff; padding:18px 0 70px; }
+    .cs-wrap { max-width:860px; margin:0 auto; padding:0 18px; }
+    .cs-marca { display:flex; align-items:center; gap:12px; }
+    .cs-marca img { height:46px; background:#fff; border-radius:12px; padding:4px 8px; }
+    .cs-marca b { font-size:1.05rem; }
+    .cs-tit { margin:22px 0 4px; font-size:clamp(1.4rem,3.6vw,2rem); font-weight:700; letter-spacing:-.02em; }
+    .cs-sub { margin:0; color:#CFE0FF; }
+    .cs-corpo { margin-top:-48px; padding-bottom:48px; }
+    .cs-card { background:#fff; border:1px solid var(--borda); border-radius:18px; box-shadow:0 20px 40px -30px rgba(17,22,58,.35); }
+    .cs-doc { padding:28px clamp(18px,4vw,44px); line-height:1.6; font-size:15px; color:#1E2440; max-height:62vh; overflow:auto; }
+    .cs-doc h1,.cs-doc h2,.cs-doc h3 { color:var(--tinta); line-height:1.25; }
+    .cs-doc table { border-collapse:collapse; width:100%; } .cs-doc td,.cs-doc th { border:1px solid var(--borda); padding:6px 8px; }
+    .cs-faixa { display:flex; align-items:center; gap:10px; padding:12px 18px; border-top:1px solid var(--borda); color:var(--texto); font-size:13px; }
+    .cs-ass { margin-top:18px; padding:22px clamp(18px,4vw,32px); }
+    .cs-ass h2 { margin:0 0 4px; font-size:1.15rem; }
+    .cs-ass p.cs-ajuda { margin:0 0 16px; color:var(--texto); font-size:14px; }
+    .cs-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .cs-campo label { display:block; font-size:12.5px; font-weight:600; color:var(--texto); margin-bottom:5px; }
+    .cs-campo input { width:100%; padding:12px 13px; border:1.5px solid var(--borda); border-radius:11px; font-size:15px; font-family:inherit; }
+    .cs-campo input:focus { outline:none; border-color:var(--azul2); box-shadow:0 0 0 3px rgba(23,104,223,.15); }
+    .cs-aceite { display:flex; gap:10px; align-items:flex-start; margin:16px 0; font-size:14px; color:var(--tinta); cursor:pointer; }
+    .cs-aceite input { width:20px; height:20px; margin-top:1px; flex:none; }
+    .cs-codigo { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; }
+    .cs-codigo .cs-campo { flex:1 1 180px; }
+    .cs-codigo input { letter-spacing:.35em; font-size:20px; font-weight:700; text-align:center; }
+    .cs-btn { border:none; border-radius:12px; padding:13px 20px; font-size:15px; font-weight:700; font-family:inherit; cursor:pointer; }
+    .cs-btn:disabled { opacity:.55; cursor:not-allowed; }
+    .cs-btn.prim { background:var(--azul2); color:#fff; } .cs-btn.prim:hover:not(:disabled) { background:var(--azul); }
+    .cs-btn.sec { background:#EEF3FF; color:var(--azul); }
+    .cs-btn.ok { background:var(--verde); color:#fff; width:100%; margin-top:14px; padding:15px; font-size:16px; }
+    .cs-msg { margin-top:12px; padding:11px 13px; border-radius:11px; font-size:14px; }
+    .cs-msg.erro { background:#FDECEC; color:#9B1C1C; } .cs-msg.info { background:#E9F7EF; color:#14532D; }
+    .cs-aviso { padding:34px 24px; text-align:center; } .cs-aviso h2 { margin:6px 0; } .cs-aviso p { color:var(--texto); margin:0; }
+    .cs-selo { display:flex; gap:14px; align-items:center; padding:18px 22px; background:#E9F7EF; border:1px solid #BFE6CF; border-radius:16px; margin-bottom:16px; }
+    .cs-selo i { font-size:30px; color:var(--verde); }
+    .cs-comp { margin-top:18px; padding:20px clamp(18px,4vw,32px); font-size:13.5px; }
+    .cs-comp h3 { margin:0 0 10px; font-size:1rem; }
+    .cs-comp dl { display:grid; grid-template-columns:180px 1fr; gap:6px 14px; margin:0 0 14px; }
+    .cs-comp dt { color:var(--texto); } .cs-comp dd { margin:0; word-break:break-all; }
+    .cs-comp table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .cs-comp th,.cs-comp td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--borda); vertical-align:top; }
+    .cs-rod { text-align:center; color:var(--suave); font-size:12px; margin-top:22px; }
+    @@media (max-width:620px) { .cs-grid { grid-template-columns:1fr; } .cs-comp dl { grid-template-columns:1fr; } .cs-doc { max-height:none; } }
+    @@media print {
+        .cs-topo, .cs-ass, .cs-naoimprime { display:none !important; }
+        .cs-corpo { margin-top:0; } .cs-doc { max-height:none; overflow:visible; } .cs-card { box-shadow:none; }
+        .cs { background:#fff; }
+    }
+</style>
+
+<div class="cs">
+    <div class="cs-topo">
+        <div class="cs-wrap">
+            <div class="cs-marca"><img src="/images/logo-evoluttech-recorte.png" alt="EvolutTech" /><b>EvolutTech</b></div>
+            <h1 class="cs-tit">@(Contrato?.Titulo ?? "Contrato")</h1>
+            @if (Contrato != null)
+            {
+                <p class="cs-sub">@Contrato.NomeCliente · contrato nº @Contrato.Codigo</p>
+            }
+        </div>
+    </div>
+
+    <div class="cs-wrap cs-corpo">
+        @if (Carregando)
+        {
+            <div class="cs-card cs-aviso"><p>Carregando o contrato...</p></div>
+        }
+        else if (Contrato == null)
+        {
+            <div class="cs-card cs-aviso">
+                <h2>Link inválido</h2>
+                <p>Confira se o endereço foi copiado inteiro ou peça um novo link à EvolutTech.</p>
+            </div>
+        }
+        else if (Contrato.Status == "CANCELADO")
+        {
+            <div class="cs-card cs-aviso">
+                <h2>Contrato cancelado</h2>
+                <p>Este contrato não está mais disponível para assinatura. Fale com a EvolutTech se tiver dúvidas.</p>
+            </div>
+        }
+        else
+        {
+            @if (Contrato.Status == "ASSINADO")
+            {
+                <div class="cs-selo">
+                    <i class="fa-solid fa-circle-check"></i>
+                    <div>
+                        <b>Contrato assinado</b><br />
+                        <span>por @Contrato.AssinanteNome (@ContratoTexto.MascararDocumento(Contrato.AssinanteDocumento)) em @Contrato.DataAssinatura?.ToString("dd/MM/yyyy 'às' HH:mm")</span>
+                    </div>
+                </div>
+            }
+
+            <div class="cs-card">
+                <div class="cs-doc">@((MarkupString)Contrato.Conteudo)</div>
+                <div class="cs-faixa cs-naoimprime">
+                    <i class="fa-solid fa-scroll"></i>
+                    <span>Role para ler o contrato inteiro antes de assinar.</span>
+                </div>
+            </div>
+
+            @if (Contrato.Status == "PENDENTE" && Contrato.Expirado)
+            {
+                <div class="cs-card cs-aviso" style="margin-top:18px">
+                    <h2>Link vencido</h2>
+                    <p>O prazo para assinar este contrato terminou. Peça um novo link à EvolutTech.</p>
+                </div>
+            }
+            else if (Contrato.Status == "PENDENTE")
+            {
+                <div class="cs-card cs-ass">
+                    <h2>Assinar contrato</h2>
+                    <p class="cs-ajuda">Preencha seus dados, marque o aceite e confirme com o código que vamos enviar para o WhatsApp @Contrato.TelefoneMascarado.</p>
+
+                    <div class="cs-grid">
+                        <div class="cs-campo">
+                            <label for="cs-nome">Nome completo de quem assina</label>
+                            <input id="cs-nome" @bind="Nome" @bind:event="oninput" autocomplete="name" maxlength="150" disabled="@Assinando" />
+                        </div>
+                        <div class="cs-campo">
+                            <label for="cs-doc">CNPJ da empresa ou CPF</label>
+                            <input id="cs-doc" @bind="Documento" @bind:event="oninput" inputmode="numeric" maxlength="18" placeholder="Somente números" disabled="@Assinando" />
+                        </div>
+                    </div>
+
+                    <label class="cs-aceite">
+                        <input type="checkbox" @bind="Aceite" disabled="@Assinando" />
+                        <span>Li e concordo com todos os termos deste contrato e aceito assiná-lo eletronicamente, com a mesma validade de uma assinatura em papel.</span>
+                    </label>
+
+                    <div class="cs-codigo">
+                        <button class="cs-btn sec" @onclick="PedirCodigoAsync" disabled="@(EnviandoCodigo || Assinando)">
+                            @(EnviandoCodigo ? "Enviando..." : CodigoPedido ? "Reenviar código" : "Receber código no WhatsApp")
+                        </button>
+                        @if (CodigoPedido)
+                        {
+                            <div class="cs-campo">
+                                <label for="cs-otp">Código de 6 dígitos</label>
+                                <input id="cs-otp" @bind="Codigo" @bind:event="oninput" inputmode="numeric" maxlength="6" autocomplete="one-time-code" disabled="@Assinando" />
+                            </div>
+                        }
+                    </div>
+
+                    @if (CodigoPedido)
+                    {
+                        <button class="cs-btn ok" @onclick="AssinarAsync" disabled="@(!PodeAssinar || Assinando)">
+                            @(Assinando ? "Assinando..." : "Assinar contrato")
+                        </button>
+                    }
+
+                    @if (!string.IsNullOrEmpty(Mensagem))
+                    {
+                        <div class="cs-msg @(MensagemErro ? "erro" : "info")">@Mensagem</div>
+                    }
+                </div>
+            }
+
+            @if (Contrato.Status == "ASSINADO")
+            {
+                <div class="cs-card cs-comp">
+                    <h3>Comprovante de assinatura eletrônica</h3>
+                    <dl>
+                        <dt>Contrato</dt><dd>nº @Contrato.Codigo — @Contrato.Titulo</dd>
+                        <dt>Assinado por</dt><dd>@Contrato.AssinanteNome</dd>
+                        <dt>CPF/CNPJ informado</dt><dd>@ContratoTexto.FormatarDocumento(Contrato.AssinanteDocumento)</dd>
+                        <dt>Data e hora</dt><dd>@Contrato.DataAssinatura?.ToString("dd/MM/yyyy HH:mm:ss") (horário de Brasília)</dd>
+                        <dt>Confirmação</dt><dd>Código enviado ao WhatsApp @Contrato.TelefoneMascarado</dd>
+                        <dt>IP</dt><dd>@Contrato.AssinanteIp</dd>
+                        <dt>Navegador</dt><dd>@Contrato.AssinanteNavegador</dd>
+                        <dt>Hash SHA-256 do documento</dt><dd><code>@Contrato.HashDocumento</code></dd>
+                    </dl>
+                    <table>
+                        <thead><tr><th>Data/hora</th><th>Evento</th><th>IP</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in Contrato.Eventos.Where(x => x.Tipo is "CRIADO" or "ENVIADO" or "VISUALIZADO" or "CODIGO_ENVIADO" or "ASSINADO"))
+                            {
+                                <tr><td>@e.DataHora.ToString("dd/MM/yyyy HH:mm:ss")</td><td>@NomeEvento(e.Tipo)</td><td>@e.Ip</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                    <p style="color:#4A5276;margin:12px 0 0">Assinatura eletrônica nos termos da Lei nº 14.063/2020 e da MP nº 2.200-2/2001 (art. 10, § 2º).
+                        O hash identifica o texto exato que foi assinado: qualquer alteração no documento gera outro hash.</p>
+                    <div class="cs-naoimprime" style="margin-top:14px"><button class="cs-btn sec" @onclick="ImprimirAsync"><i class="fa-solid fa-print"></i> Imprimir / salvar em PDF</button></div>
+                </div>
+            }
+        }
+        <p class="cs-rod">EvolutTech · documento eletrônico</p>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Token { get; set; } = "";
+
+    private ContratoDetalhe? Contrato;
+    private bool Carregando = true;
+    private IJSObjectReference? js;
+
+    private string Nome = "";
+    private string Documento = "";
+    private bool Aceite;
+    private string Codigo = "";
+    private bool CodigoPedido;
+    private bool EnviandoCodigo;
+    private bool Assinando;
+    private string Mensagem = "";
+    private bool MensagemErro;
+
+    private bool PodeAssinar => Aceite && Nome.Trim().Contains(' ') && ContratoTexto.DocumentoValido(Documento)
+                                && ContratoTexto.SoNumeros(Codigo).Length == 6;
+
+    public sealed class ResultadoJs
+    {
+        public bool Ok { get; set; }
+        public string? Mensagem { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { Contrato = await Contratos.ObterPublicoAsync(Token); }
+        catch { Contrato = null; }
+        Carregando = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || Contrato == null || Contrato.Status != "PENDENTE") return;
+        try
+        {
+            js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/contratos.js?v=1");
+            await js.InvokeVoidAsync("publicoVisualizado", Token);
+        }
+        catch { }
+    }
+
+    private async Task PedirCodigoAsync()
+    {
+        Mensagem = "";
+        if (!Aceite || !Nome.Trim().Contains(' ') || !ContratoTexto.DocumentoValido(Documento))
+        {
+            Erro(!Nome.Trim().Contains(' ') ? "Digite seu nome completo."
+                : !ContratoTexto.DocumentoValido(Documento) ? "CPF ou CNPJ inválido. Confira os números."
+                : "Marque que leu e concorda com o contrato.");
+            return;
+        }
+        EnviandoCodigo = true;
+        try
+        {
+            js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/contratos.js?v=1");
+            var r = await js.InvokeAsync<ResultadoJs>("publicoCodigo", Token);
+            if (r.Ok) { CodigoPedido = true; Info(r.Mensagem ?? "Código enviado."); }
+            else Erro(r.Mensagem ?? "Não foi possível enviar o código.");
+        }
+        catch { Erro("Não foi possível enviar o código. Tente de novo."); }
+        finally { EnviandoCodigo = false; }
+    }
+
+    private async Task AssinarAsync()
+    {
+        Mensagem = "";
+        Assinando = true;
+        try
+        {
+            js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/contratos.js?v=1");
+            var r = await js.InvokeAsync<ResultadoJs>("publicoAssinar", Token, Nome, Documento, Codigo, Aceite);
+            if (r.Ok)
+            {
+                Contrato = await Contratos.ObterPublicoAsync(Token);
+                Info("");
+            }
+            else Erro(r.Mensagem ?? "Não foi possível assinar.");
+        }
+        catch { Erro("Não foi possível assinar. Tente de novo."); }
+        finally { Assinando = false; }
+    }
+
+    private async Task ImprimirAsync()
+    {
+        try
+        {
+            js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/contratos.js?v=1");
+            await js.InvokeVoidAsync("imprimir");
+        }
+        catch { }
+    }
+
+    private void Erro(string m) { Mensagem = m; MensagemErro = true; }
+    private void Info(string m) { Mensagem = m; MensagemErro = false; }
+
+    private static string NomeEvento(string tipo) => tipo switch
+    {
+        "CRIADO" => "Contrato gerado pela EvolutTech",
+        "ENVIADO" => "Link enviado pelo WhatsApp",
+        "VISUALIZADO" => "Contrato aberto pelo cliente",
+        "CODIGO_ENVIADO" => "Código de confirmação enviado",
+        "ASSINADO" => "Contrato assinado",
+        _ => tipo
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        if (js != null) { try { await js.DisposeAsync(); } catch { } }
+    }
+}

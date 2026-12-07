@@ -1,0 +1,679 @@
+﻿@page "/contratos"
+@inject ContratoService ContratoSvc
+@inject UserState UserState
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<style>
+    .ct { min-height:100%; padding:24px clamp(16px,3vw,36px) 40px; background:#F4F7FB; color:#172033; }
+    .ct * { box-sizing:border-box; }
+    .ct-inner { max-width:1200px; margin:0 auto; }
+    .ct-topo { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
+    .ct-topo h1 { margin:0; font-size:1.5rem; } .ct-topo p { margin:4px 0 0; color:#5B6478; font-size:14px; }
+    .ct-abas { display:flex; gap:6px; margin-bottom:14px; }
+    .ct-aba { border:1px solid #D8DFEC; background:#fff; color:#33405C; padding:8px 16px; border-radius:999px; font-weight:600; font-size:13.5px; cursor:pointer; }
+    .ct-aba.ativa { background:#1768DF; border-color:#1768DF; color:#fff; }
+    .ct-btn { border:1px solid #D8DFEC; background:#fff; color:#1E2A44; border-radius:10px; padding:8px 14px; font-weight:600; font-size:13.5px; cursor:pointer; display:inline-flex; align-items:center; gap:7px; }
+    .ct-btn:hover:not(:disabled) { border-color:#1768DF; color:#1768DF; }
+    .ct-btn:disabled { opacity:.5; cursor:not-allowed; }
+    .ct-btn.prim { background:#1768DF; border-color:#1768DF; color:#fff; } .ct-btn.prim:hover:not(:disabled) { background:#0A3A8F; color:#fff; }
+    .ct-btn.perigo { color:#B42318; } .ct-btn.mini { padding:5px 9px; font-size:12.5px; border-radius:8px; }
+    .ct-card { background:#fff; border:1px solid #E3E8F2; border-radius:14px; }
+    .ct-filtros { display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:12px 14px; border-bottom:1px solid #EEF1F7; }
+    .ct-chip { border:1px solid #E1E6F0; background:#F8FAFD; padding:5px 11px; border-radius:999px; font-size:12.5px; font-weight:600; color:#44506A; cursor:pointer; }
+    .ct-chip.ativo { background:#EAF1FF; border-color:#9EBBF5; color:#0A3A8F; }
+    .ct-chip b { margin-left:4px; }
+    .ct-busca { margin-left:auto; min-width:240px; padding:8px 12px; border:1px solid #D8DFEC; border-radius:10px; font-size:13.5px; }
+    .ct-tab { width:100%; border-collapse:collapse; font-size:13.5px; }
+    .ct-tab th { text-align:left; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:#6B7590; padding:10px 14px; border-bottom:1px solid #EEF1F7; }
+    .ct-tab td { padding:11px 14px; border-bottom:1px solid #F1F3F8; vertical-align:middle; }
+    .ct-tab tr:hover td { background:#FAFBFE; }
+    .ct-acoes { display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap; }
+    .ct-st { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:700; }
+    .ct-st.PENDENTE { background:#FFF4DB; color:#8A5A00; } .ct-st.ASSINADO { background:#E3F6EA; color:#146C3A; }
+    .ct-st.CANCELADO { background:#F1F2F5; color:#5B6478; } .ct-st.EXPIRADO { background:#FDECEC; color:#9B1C1C; }
+    .ct-sub { color:#7A849C; font-size:12px; }
+    .ct-vazio { padding:40px; text-align:center; color:#7A849C; }
+    .ct-alerta { padding:10px 14px; border-radius:10px; margin-bottom:12px; font-size:13.5px; }
+    .ct-alerta.erro { background:#FDECEC; color:#9B1C1C; } .ct-alerta.ok { background:#E3F6EA; color:#146C3A; }
+    .ct-modelos { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px; padding:14px; }
+    .ct-mod { border:1px solid #E3E8F2; border-radius:12px; padding:14px; background:#fff; cursor:pointer; }
+    .ct-mod:hover { border-color:#9EBBF5; } .ct-mod.inativo { opacity:.6; }
+    .ct-mod h3 { margin:0 0 6px; font-size:15px; }
+    .ct-fundo { position:fixed; inset:0; background:rgba(10,20,45,.45); z-index:1000; display:flex; align-items:flex-start; justify-content:center; padding:4vh 14px; overflow:auto; }
+    .ct-modal { width:min(980px,100%); background:#fff; border-radius:16px; box-shadow:0 30px 70px -20px rgba(0,0,0,.4); }
+    .ct-modal.estreito { width:min(720px,100%); }
+    .ct-mh { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid #EEF1F7; }
+    .ct-mh h2 { margin:0; font-size:1.1rem; }
+    .ct-mb { padding:16px 18px; } .ct-mf { padding:12px 18px; border-top:1px solid #EEF1F7; display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+    .ct-x { border:none; background:none; font-size:20px; cursor:pointer; color:#6B7590; }
+    .ct-campo { margin-bottom:12px; } .ct-campo label { display:block; font-size:12.5px; font-weight:600; color:#44506A; margin-bottom:5px; }
+    .ct-campo input, .ct-campo select, .ct-campo textarea { width:100%; padding:9px 11px; border:1px solid #D8DFEC; border-radius:10px; font-size:14px; font-family:inherit; }
+    .ct-linha { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .ct-barra { display:flex; flex-wrap:wrap; gap:4px; padding:6px; border:1px solid #D8DFEC; border-bottom:none; border-radius:10px 10px 0 0; background:#F8FAFD; }
+    .ct-barra button { border:1px solid transparent; background:none; border-radius:6px; padding:5px 8px; cursor:pointer; color:#33405C; font-size:13px; }
+    .ct-barra button:hover { background:#EAF1FF; border-color:#C9D8F7; }
+    .ct-barra .sep { width:1px; background:#D8DFEC; margin:2px 4px; }
+    .ct-editor { min-height:420px; max-height:60vh; overflow:auto; border:1px solid #D8DFEC; border-radius:0 0 10px 10px; padding:18px 22px; line-height:1.6; font-size:14.5px; outline:none; }
+    .ct-editor:focus { border-color:#1768DF; }
+    .ct-vars { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+    .ct-var { border:1px dashed #9EBBF5; background:#F3F7FF; color:#0A3A8F; border-radius:8px; padding:4px 8px; font-size:12px; cursor:pointer; }
+    .ct-prev { border:1px solid #E3E8F2; border-radius:12px; padding:18px 22px; max-height:50vh; overflow:auto; line-height:1.6; font-size:14px; background:#FCFDFF; }
+    .ct-cli { border:1px solid #E3E8F2; border-radius:10px; max-height:220px; overflow:auto; }
+    .ct-cli div { padding:9px 12px; border-bottom:1px solid #F1F3F8; cursor:pointer; font-size:13.5px; }
+    .ct-cli div:hover { background:#F3F7FF; }
+    .ct-escolhido { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px; border:1px solid #BFE6CF; background:#F2FBF5; border-radius:10px; }
+    .ct-ev { font-size:12.5px; width:100%; border-collapse:collapse; } .ct-ev td { padding:6px 8px; border-bottom:1px solid #F1F3F8; vertical-align:top; }
+    .ct-dl { display:grid; grid-template-columns:170px 1fr; gap:6px 12px; font-size:13.5px; margin-bottom:12px; } .ct-dl dt { color:#6B7590; } .ct-dl dd { margin:0; word-break:break-all; }
+    @@media (max-width:720px) { .ct-linha { grid-template-columns:1fr; } .ct-busca { margin-left:0; min-width:0; width:100%; } .ct-dl { grid-template-columns:1fr; } }
+</style>
+
+<div class="ct">
+    <div class="ct-inner">
+        @if (!PermissaoVerificada)
+        {
+            <div class="ct-vazio">Carregando...</div>
+        }
+        else if (!TemPermissao)
+        {
+            <div class="ct-card ct-vazio">Você não tem permissão para gerenciar contratos (permissão "Gerenciar contratos").</div>
+        }
+        else
+        {
+            <div class="ct-topo">
+                <div>
+                    <h1><i class="fa-solid fa-file-signature"></i> Contratos</h1>
+                    <p>Modelos de contrato, envio do link para o cliente assinar e acompanhamento das assinaturas.</p>
+                </div>
+                <div style="display:flex;gap:8px">
+                    <button class="ct-btn" @onclick="AbrirNovoModelo"><i class="fa-solid fa-plus"></i> Novo modelo</button>
+                    <button class="ct-btn prim" @onclick="AbrirNovoContratoAsync"><i class="fa-solid fa-paper-plane"></i> Enviar contrato</button>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(Alerta))
+            {
+                <div class="ct-alerta @(AlertaErro ? "erro" : "ok")">@Alerta</div>
+            }
+
+            <div class="ct-abas">
+                <button class="ct-aba @(Aba == "contratos" ? "ativa" : "")" @onclick="@(() => Aba = "contratos")">Contratos enviados</button>
+                <button class="ct-aba @(Aba == "modelos" ? "ativa" : "")" @onclick="@(() => Aba = "modelos")">Modelos (@Modelos.Count)</button>
+            </div>
+
+            @if (Aba == "contratos")
+            {
+                <div class="ct-card">
+                    <div class="ct-filtros">
+                        @foreach (var f in new[] { "TODOS", "PENDENTE", "ASSINADO", "EXPIRADO", "CANCELADO" })
+                        {
+                            var filtro = f;
+                            <button class="ct-chip @(Filtro == filtro ? "ativo" : "")" @onclick="@(() => Filtro = filtro)">
+                                @NomeFiltro(filtro)<b>@(filtro == "TODOS" ? Lista.Count : Lista.Count(x => x.StatusExibicao == filtro))</b>
+                            </button>
+                        }
+                        <input class="ct-busca" placeholder="Buscar cliente, título ou nº" @bind="Busca" @bind:event="oninput" @onkeyup="BuscarDepoisAsync" />
+                    </div>
+                    @if (Filtrados.Count == 0)
+                    {
+                        <div class="ct-vazio">Nenhum contrato aqui ainda.</div>
+                    }
+                    else
+                    {
+                        <div style="overflow-x:auto">
+                            <table class="ct-tab">
+                                <thead>
+                                    <tr><th>Nº</th><th>Cliente</th><th>Contrato</th><th>Mensalidade</th><th>Status</th><th>Movimento</th><th></th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var c in Filtrados)
+                                    {
+                                        var item = c;
+                                        <tr>
+                                            <td>@item.Codigo</td>
+                                            <td><b>@item.NomeCliente</b><div class="ct-sub">cód. @item.CodCliente</div></td>
+                                            <td>@item.Titulo<div class="ct-sub">por @item.UsuarioCriacao em @item.DataCriacao.ToString("dd/MM/yy HH:mm")</div></td>
+                                            <td>@item.ValorMensalidade.ToString("C", Br)</td>
+                                            <td>
+                                                <span class="ct-st @item.StatusExibicao">@NomeFiltro(item.StatusExibicao)</span>
+                                                @if (item.DocumentoDiferente)
+                                                {
+                                                    <div class="ct-sub" title="CPF/CNPJ usado na assinatura é diferente do cadastro">⚠️ doc. diferente do cadastro</div>
+                                                }
+                                            </td>
+                                            <td class="ct-sub">
+                                                @if (item.DataAssinatura != null) { <span>Assinado @item.DataAssinatura?.ToString("dd/MM/yy HH:mm")<br />@item.AssinanteNome</span> }
+                                                else if (item.DataVisualizacao != null) { <span>Aberto pelo cliente @item.DataVisualizacao?.ToString("dd/MM HH:mm")</span> }
+                                                else if (item.DataEnvio != null) { <span>Enviado @item.DataEnvio?.ToString("dd/MM HH:mm")</span> }
+                                                else { <span>Não enviado</span> }
+                                            </td>
+                                            <td>
+                                                <div class="ct-acoes">
+                                                    <button class="ct-btn mini" title="Ver detalhes" @onclick="@(() => AbrirDetalheAsync(item.Codigo))"><i class="fa-solid fa-eye"></i></button>
+                                                    <button class="ct-btn mini" title="Copiar link" @onclick="@(() => CopiarLinkAsync(item.Token))"><i class="fa-solid fa-link"></i></button>
+                                                    @if (item.StatusExibicao == "PENDENTE")
+                                                    {
+                                                        <button class="ct-btn mini" title="Reenviar pelo WhatsApp" disabled="@Ocupado" @onclick="@(() => ReenviarAsync(item.Codigo))"><i class="fa-brands fa-whatsapp"></i></button>
+                                                    }
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="ct-card">
+                    @if (Modelos.Count == 0)
+                    {
+                        <div class="ct-vazio">Nenhum modelo ainda. Clique em <b>Novo modelo</b> para cadastrar o texto do contrato.</div>
+                    }
+                    else
+                    {
+                        <div class="ct-modelos">
+                            @foreach (var m in Modelos)
+                            {
+                                var mod = m;
+                                <div class="ct-mod @(mod.Ativo ? "" : "inativo")" @onclick="@(() => EditarModelo(mod))">
+                                    <h3>@mod.Titulo</h3>
+                                    <div class="ct-sub">@(mod.Ativo ? "Ativo" : "Inativo") · @mod.QtdContratos contrato(s) gerado(s)</div>
+                                    <div class="ct-sub">Atualizado @((mod.DataHoraAlteracao ?? mod.DataHora).ToString("dd/MM/yy HH:mm")) por @(mod.UsuarioAlteracao ?? mod.Usuario)</div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+
+    @* ================= Editor de modelo ================= *@
+    @if (ModeloEditando != null)
+    {
+        <div class="ct-fundo">
+            <div class="ct-modal">
+                <div class="ct-mh">
+                    <h2>@(ModeloEditando.Codigo > 0 ? "Editar modelo" : "Novo modelo de contrato")</h2>
+                    <button class="ct-x" @onclick="FecharModelo">×</button>
+                </div>
+                <div class="ct-mb">
+                    <div class="ct-linha">
+                        <div class="ct-campo"><label>Título</label><input @bind="ModeloEditando.Titulo" maxlength="200" placeholder="Ex.: Contrato de licença e suporte do Evolut" /></div>
+                        <div class="ct-campo">
+                            <label>Situação</label>
+                            <select @bind="ModeloAtivoTexto"><option value="S">Ativo (aparece ao enviar)</option><option value="N">Inativo</option></select>
+                        </div>
+                    </div>
+                    <div class="ct-barra">
+                        <button title="Negrito" @onclick="@(() => CmdAsync("bold"))"><b>N</b></button>
+                        <button title="Itálico" @onclick="@(() => CmdAsync("italic"))"><i>I</i></button>
+                        <button title="Sublinhado" @onclick="@(() => CmdAsync("underline"))"><u>S</u></button>
+                        <span class="sep"></span>
+                        <button title="Título" @onclick="@(() => CmdAsync("formatBlock", "H2"))">Título</button>
+                        <button title="Subtítulo" @onclick="@(() => CmdAsync("formatBlock", "H3"))">Subtítulo</button>
+                        <button title="Parágrafo" @onclick="@(() => CmdAsync("formatBlock", "P"))">Texto</button>
+                        <span class="sep"></span>
+                        <button title="Lista" @onclick="@(() => CmdAsync("insertUnorderedList"))"><i class="fa-solid fa-list-ul"></i></button>
+                        <button title="Lista numerada" @onclick="@(() => CmdAsync("insertOrderedList"))"><i class="fa-solid fa-list-ol"></i></button>
+                        <span class="sep"></span>
+                        <button title="Esquerda" @onclick="@(() => CmdAsync("justifyLeft"))"><i class="fa-solid fa-align-left"></i></button>
+                        <button title="Centro" @onclick="@(() => CmdAsync("justifyCenter"))"><i class="fa-solid fa-align-center"></i></button>
+                        <button title="Justificado" @onclick="@(() => CmdAsync("justifyFull"))"><i class="fa-solid fa-align-justify"></i></button>
+                        <span class="sep"></span>
+                        <button title="Desfazer" @onclick="@(() => CmdAsync("undo"))"><i class="fa-solid fa-rotate-left"></i></button>
+                        <button title="Refazer" @onclick="@(() => CmdAsync("redo"))"><i class="fa-solid fa-rotate-right"></i></button>
+                    </div>
+                    <div id="ct-editor" class="ct-editor" contenteditable="true"></div>
+                    <div class="ct-sub" style="margin-top:10px">Clique para inserir um dado do cliente no ponto do cursor. Ele é preenchido na hora de enviar:</div>
+                    <div class="ct-vars">
+                        @foreach (var v in ContratoService.Variaveis)
+                        {
+                            var chave = v.Chave;
+                            <button class="ct-var" title="@("{{" + chave + "}}")" @onclick="@(() => InserirVariavelAsync(chave))">@v.Descricao</button>
+                        }
+                    </div>
+                </div>
+                <div class="ct-mf">
+                    <button class="ct-btn" @onclick="FecharModelo">Cancelar</button>
+                    <button class="ct-btn prim" disabled="@Ocupado" @onclick="SalvarModeloAsync"><i class="fa-solid fa-floppy-disk"></i> Salvar modelo</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ================= Enviar contrato ================= *@
+    @if (NovoAberto)
+    {
+        <div class="ct-fundo">
+            <div class="ct-modal @(PreviaHtml == null ? "estreito" : "")">
+                <div class="ct-mh">
+                    <h2>Enviar contrato para assinatura</h2>
+                    <button class="ct-x" @onclick="@(() => NovoAberto = false)">×</button>
+                </div>
+                <div class="ct-mb">
+                    <div class="ct-campo">
+                        <label>Modelo</label>
+                        <select @bind="NovoModelo" @bind:after="LimparPrevia">
+                            <option value="0">Escolha o modelo...</option>
+                            @foreach (var m in Modelos.Where(x => x.Ativo))
+                            {
+                                <option value="@m.Codigo">@m.Titulo</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="ct-campo">
+                        <label>Cliente</label>
+                        @if (ClienteEscolhido == null)
+                        {
+                            <input placeholder="Nome, fantasia, CNPJ/CPF ou código" @bind="BuscaCliente" @bind:event="oninput" @onkeyup="BuscarClientesAsync" />
+                            @if (ClientesEncontrados.Count > 0)
+                            {
+                                <div class="ct-cli" style="margin-top:6px">
+                                    @foreach (var cli in ClientesEncontrados)
+                                    {
+                                        var cl = cli;
+                                        <div @onclick="@(() => EscolherCliente(cl))">
+                                            <b>@cl.Nome</b> @(string.IsNullOrWhiteSpace(cl.Apelido) || cl.Apelido == cl.Nome ? "" : $"({cl.Apelido})")
+                                            <span class="ct-sub"> · @ContratoTexto.FormatarDocumento(cl.Documento) · @cl.ValorMensalidade.ToString("C", Br)</span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="ct-escolhido">
+                                <div>
+                                    <b>@ClienteEscolhido.Nome</b>
+                                    <div class="ct-sub">@ContratoTexto.FormatarDocumento(ClienteEscolhido.Documento) · mensalidade @ClienteEscolhido.ValorMensalidade.ToString("C", Br)</div>
+                                    @if (ClienteEscolhido.ValorMensalidade <= 0)
+                                    {
+                                        <div style="color:#9B1C1C;font-size:12.5px;margin-top:4px">⚠️ Este cliente está sem valor de mensalidade no cadastro.</div>
+                                    }
+                                    @if (ClienteEscolhido.DiaVencimentoPadrao is not > 0)
+                                    {
+                                        <div style="color:#9B1C1C;font-size:12.5px;margin-top:4px">⚠️ Este cliente está sem dia de vencimento no cadastro.</div>
+                                    }
+                                </div>
+                                <button class="ct-btn mini" @onclick="TrocarCliente">Trocar</button>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="ct-linha">
+                        <div class="ct-campo">
+                            <label>WhatsApp do cliente (recebe o link e o código)</label>
+                            <input @bind="NovoTelefone" placeholder="(16) 99999-9999" />
+                        </div>
+                        <div class="ct-campo">
+                            <label>Enviar pelo WhatsApp</label>
+                            <select @bind="NovaInstancia">
+                                <option value="0">Escolha...</option>
+                                @foreach (var i in Instancias)
+                                {
+                                    <option value="@i.Codigo">@i.Nome</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    @if (ClienteEscolhido != null)
+                    {
+                        <div class="ct-linha">
+                            <div class="ct-campo">
+                                <label>Início da vigência</label>
+                                <input type="date" @bind="NovoInicio" @bind:after="LimparPrevia" />
+                            </div>
+                            <div class="ct-campo">
+                                <label>Data do 1º pagamento</label>
+                                <input type="date" @bind="NovoPrimeiroPagamento" @bind:after="LimparPrevia" />
+                            </div>
+                        </div>
+                    }
+
+                    @if (PreviaHtml != null)
+                    {
+                        <div class="ct-sub" style="margin-bottom:6px">Prévia do contrato que o cliente vai receber:</div>
+                        <div class="ct-prev">@((MarkupString)PreviaHtml)</div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(ErroNovo))
+                    {
+                        <div class="ct-alerta erro" style="margin:12px 0 0">@ErroNovo</div>
+                    }
+                </div>
+                <div class="ct-mf">
+                    <button class="ct-btn" disabled="@(!ProntoParaPrevia || Ocupado)" @onclick="PreviaAsync"><i class="fa-solid fa-eye"></i> Ver prévia</button>
+                    <button class="ct-btn" disabled="@(!ProntoParaGerar || Ocupado)" @onclick="@(() => GerarAsync(false))"><i class="fa-solid fa-link"></i> Gerar e copiar link</button>
+                    <button class="ct-btn prim" disabled="@(!ProntoParaGerar || Ocupado)" @onclick="@(() => GerarAsync(true))"><i class="fa-brands fa-whatsapp"></i> Gerar e enviar</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ================= Detalhe ================= *@
+    @if (Detalhe != null)
+    {
+        <div class="ct-fundo">
+            <div class="ct-modal">
+                <div class="ct-mh">
+                    <h2>Contrato nº @Detalhe.Codigo · <span class="ct-st @Detalhe.StatusExibicao">@NomeFiltro(Detalhe.StatusExibicao)</span></h2>
+                    <button class="ct-x" @onclick="@(() => Detalhe = null)">×</button>
+                </div>
+                <div class="ct-mb">
+                    <dl class="ct-dl">
+                        <dt>Cliente</dt><dd>@Detalhe.NomeCliente (cód. @Detalhe.CodCliente)</dd>
+                        <dt>Contrato</dt><dd>@Detalhe.Titulo</dd>
+                        <dt>Mensalidade</dt><dd>@Detalhe.ValorMensalidade.ToString("C", Br)</dd>
+                        <dt>WhatsApp</dt><dd>@Detalhe.Telefone</dd>
+                        <dt>Gerado</dt><dd>@Detalhe.DataCriacao.ToString("dd/MM/yyyy HH:mm") por @Detalhe.UsuarioCriacao · link vale até @Detalhe.ExpiraEm.ToString("dd/MM/yyyy")</dd>
+                        @if (Detalhe.Status == "ASSINADO")
+                        {
+                            <dt>Assinado por</dt><dd>@Detalhe.AssinanteNome — @ContratoTexto.FormatarDocumento(Detalhe.AssinanteDocumento)
+                                @if (!string.IsNullOrWhiteSpace(Detalhe.DocumentoCadastro) && Detalhe.DocumentoCadastro != Detalhe.AssinanteDocumento)
+                                {
+                                    <span style="color:#9B1C1C"> (cadastro: @ContratoTexto.FormatarDocumento(Detalhe.DocumentoCadastro))</span>
+                                }
+                            </dd>
+                            <dt>Data da assinatura</dt><dd>@Detalhe.DataAssinatura?.ToString("dd/MM/yyyy HH:mm:ss")</dd>
+                            <dt>IP / navegador</dt><dd>@Detalhe.AssinanteIp · @Detalhe.AssinanteNavegador</dd>
+                        }
+                        @if (Detalhe.Status == "CANCELADO")
+                        {
+                            <dt>Cancelado</dt><dd>@Detalhe.DataCancelamento?.ToString("dd/MM/yyyy HH:mm") por @Detalhe.UsuarioCancelamento @(string.IsNullOrWhiteSpace(Detalhe.MotivoCancelamento) ? "" : "— " + Detalhe.MotivoCancelamento)</dd>
+                        }
+                        <dt>Hash SHA-256</dt><dd><code>@Detalhe.HashDocumento</code></dd>
+                    </dl>
+                    <div class="ct-sub" style="margin-bottom:6px">Histórico (trilha de auditoria):</div>
+                    <table class="ct-ev">
+                        @foreach (var e in Detalhe.Eventos)
+                        {
+                            <tr><td style="white-space:nowrap">@e.DataHora.ToString("dd/MM/yy HH:mm:ss")</td><td><b>@e.Tipo</b></td><td>@e.Detalhe</td><td class="ct-sub">@e.Ip</td></tr>
+                        }
+                    </table>
+                    @if (Detalhe.StatusExibicao == "PENDENTE")
+                    {
+                        <div class="ct-campo" style="margin-top:14px">
+                            <label>Motivo do cancelamento (se for cancelar)</label>
+                            <input @bind="MotivoCancelar" maxlength="300" />
+                        </div>
+                    }
+                </div>
+                <div class="ct-mf">
+                    @if (Detalhe.StatusExibicao == "PENDENTE")
+                    {
+                        <button class="ct-btn perigo" disabled="@Ocupado" @onclick="CancelarAsync"><i class="fa-solid fa-ban"></i> Cancelar contrato</button>
+                    }
+                    <button class="ct-btn" @onclick="@(() => CopiarLinkAsync(Detalhe.Token))"><i class="fa-solid fa-link"></i> Copiar link</button>
+                    <button class="ct-btn prim" @onclick="@(() => AbrirAsync(ContratoSvc.Link(Detalhe.Token)))"><i class="fa-solid fa-up-right-from-square"></i> Abrir contrato</button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly System.Globalization.CultureInfo Br = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+    private IJSObjectReference? js;
+
+    private bool PermissaoVerificada, TemPermissao, Ocupado;
+    private string Aba = "contratos";
+    private string Alerta = "";
+    private bool AlertaErro;
+
+    private List<ContratoResumo> Lista = new();
+    private List<ContratoModelo> Modelos = new();
+    private string Filtro = "TODOS";
+    private string Busca = "";
+    private CancellationTokenSource? _ctsBusca;
+
+    private List<ContratoResumo> Filtrados => Filtro == "TODOS" ? Lista : Lista.Where(x => x.StatusExibicao == Filtro).ToList();
+
+    // Editor de modelo
+    private ContratoModelo? ModeloEditando;
+    private bool _carregarEditor;
+    private string ModeloAtivoTexto
+    {
+        get => ModeloEditando?.Ativo == false ? "N" : "S";
+        set { if (ModeloEditando != null) ModeloEditando.Ativo = value == "S"; }
+    }
+
+    // Enviar contrato
+    private bool NovoAberto;
+    private int NovoModelo;
+    private string BuscaCliente = "";
+    private List<ContratoClienteBusca> ClientesEncontrados = new();
+    private ContratoClienteBusca? ClienteEscolhido;
+    private string NovoTelefone = "";
+    private int NovaInstancia;
+    private DateTime? NovoInicio;
+    private DateTime? NovoPrimeiroPagamento;
+    private List<ContratoInstancia> Instancias = new();
+    private string? PreviaHtml;
+    private string ErroNovo = "";
+    private bool ProntoParaPrevia => NovoModelo > 0 && ClienteEscolhido != null;
+    private bool ProntoParaGerar => ProntoParaPrevia && NovaInstancia > 0 && ContratoTexto.SoNumeros(NovoTelefone).Length >= 10;
+
+    // Detalhe
+    private ContratoDetalhe? Detalhe;
+    private string MotivoCancelar = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var t = 0;
+        while (!UserState.IsReady && t++ < 100) await Task.Delay(50);
+        TemPermissao = await ContratoSvc.TemPermissaoAsync();
+        PermissaoVerificada = true;
+        if (TemPermissao) await CarregarAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_carregarEditor && ModeloEditando != null)
+        {
+            _carregarEditor = false;
+            var m = await Js();
+            await m.InvokeVoidAsync("editorDefinir", "ct-editor", ModeloEditando.Conteudo);
+            await m.InvokeVoidAsync("ligarColagemLimpa", "ct-editor");
+        }
+    }
+
+    private async Task<IJSObjectReference> Js() =>
+        js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/contratos.js?v=1");
+
+    private async Task CarregarAsync()
+    {
+        try
+        {
+            Lista = await ContratoSvc.ListarAsync(Busca);
+            Modelos = await ContratoSvc.ListarModelosAsync();
+        }
+        catch (Exception ex) { Avisar(ex.Message, true); }
+    }
+
+    private async Task BuscarDepoisAsync()
+    {
+        _ctsBusca?.Cancel();
+        _ctsBusca = new CancellationTokenSource();
+        var token = _ctsBusca.Token;
+        try { await Task.Delay(350, token); } catch { return; }
+        try { Lista = await ContratoSvc.ListarAsync(Busca); } catch (Exception ex) { Avisar(ex.Message, true); }
+    }
+
+    // ---------- modelos ----------
+    private void AbrirNovoModelo() => AbrirEditor(new ContratoModelo
+    {
+        Ativo = true,
+        // O primeiro modelo já abre com o contrato da EvolutTech; os próximos, com o mesmo texto para adaptar
+        Titulo = Modelos.Count == 0 ? ContratoService.TituloModeloPadrao : "",
+        Conteudo = ContratoService.ModeloPadrao
+    });
+
+    private void EditarModelo(ContratoModelo m) => AbrirEditor(new ContratoModelo
+    {
+        Codigo = m.Codigo, Titulo = m.Titulo, Conteudo = m.Conteudo, Ativo = m.Ativo
+    });
+
+    private void AbrirEditor(ContratoModelo m)
+    {
+        ModeloEditando = m;
+        _carregarEditor = true;
+    }
+
+    private void FecharModelo() => ModeloEditando = null;
+
+    private async Task CmdAsync(string cmd, string? valor = null) => await (await Js()).InvokeVoidAsync("comando", "ct-editor", cmd, valor);
+
+    private async Task InserirVariavelAsync(string chave) => await (await Js()).InvokeVoidAsync("inserirVariavel", "ct-editor", chave);
+
+    private async Task SalvarModeloAsync()
+    {
+        if (ModeloEditando == null) return;
+        Ocupado = true;
+        try
+        {
+            ModeloEditando.Conteudo = await (await Js()).InvokeAsync<string>("editorObter", "ct-editor");
+            await ContratoSvc.SalvarModeloAsync(ModeloEditando);
+            ModeloEditando = null;
+            Aba = "modelos";
+            Modelos = await ContratoSvc.ListarModelosAsync();
+            Avisar("Modelo salvo. Contratos já enviados não mudam: eles guardam o texto do dia em que foram gerados.", false);
+        }
+        catch (Exception ex) { Avisar(ex.Message, true); }
+        finally { Ocupado = false; }
+    }
+
+    // ---------- enviar contrato ----------
+    private async Task AbrirNovoContratoAsync()
+    {
+        NovoAberto = true;
+        NovoModelo = Modelos.Count(x => x.Ativo) == 1 ? Modelos.First(x => x.Ativo).Codigo : 0;
+        BuscaCliente = ""; ClientesEncontrados = new(); ClienteEscolhido = null;
+        NovoTelefone = ""; PreviaHtml = null; ErroNovo = "";
+        try
+        {
+            Instancias = await ContratoSvc.ListarInstanciasAsync();
+            NovaInstancia = Instancias.Count == 1 ? Instancias[0].Codigo : 0;
+        }
+        catch (Exception ex) { ErroNovo = ex.Message; }
+    }
+
+    private async Task BuscarClientesAsync()
+    {
+        _ctsBusca?.Cancel();
+        _ctsBusca = new CancellationTokenSource();
+        var token = _ctsBusca.Token;
+        try { await Task.Delay(300, token); } catch { return; }
+        try { ClientesEncontrados = await ContratoSvc.BuscarClientesAsync(BuscaCliente); }
+        catch (Exception ex) { ErroNovo = ex.Message; }
+    }
+
+    private void EscolherCliente(ContratoClienteBusca c)
+    {
+        ClienteEscolhido = c;
+        ClientesEncontrados = new();
+        NovoTelefone = string.IsNullOrWhiteSpace(c.Celular) ? c.Telefone ?? "" : c.Celular;
+        NovoInicio = DateTime.Today;
+        NovoPrimeiroPagamento = ContratoService.SugerirPrimeiroPagamento(DateTime.Today, c.DiaVencimentoPadrao);
+        PreviaHtml = null;
+    }
+
+    private void TrocarCliente() { ClienteEscolhido = null; PreviaHtml = null; }
+    private void LimparPrevia() => PreviaHtml = null;
+
+    private async Task PreviaAsync()
+    {
+        if (ClienteEscolhido == null) return;
+        ErroNovo = ""; Ocupado = true;
+        try { PreviaHtml = (await ContratoSvc.MontarAsync(NovoModelo, ClienteEscolhido.Codigo, NovoInicio, NovoPrimeiroPagamento)).Html; }
+        catch (Exception ex) { ErroNovo = ex.Message; }
+        finally { Ocupado = false; }
+    }
+
+    private async Task GerarAsync(bool enviar)
+    {
+        if (ClienteEscolhido == null) return;
+        ErroNovo = ""; Ocupado = true;
+        try
+        {
+            var r = await ContratoSvc.CriarAsync(NovoModelo, ClienteEscolhido.Codigo, NovoTelefone, NovaInstancia, enviar,
+                NovoInicio, NovoPrimeiroPagamento);
+            NovoAberto = false;
+            Aba = "contratos";
+            await CarregarAsync();
+            if (!enviar)
+            {
+                var copiou = await (await Js()).InvokeAsync<bool>("copiar", r.Link);
+                Avisar(copiou ? $"Contrato nº {r.Codigo} gerado. Link copiado: {r.Link}" : $"Contrato nº {r.Codigo} gerado. Link: {r.Link}", false);
+            }
+            else if (r.EnviadoWhatsApp) Avisar($"Contrato nº {r.Codigo} enviado pelo WhatsApp.", false);
+            else Avisar($"Contrato nº {r.Codigo} gerado, mas o WhatsApp não confirmou o envio ({r.AvisoEnvio}). Use “Reenviar” ou copie o link.", true);
+        }
+        catch (Exception ex) { ErroNovo = ex.Message; }
+        finally { Ocupado = false; }
+    }
+
+    // ---------- lista ----------
+    private async Task AbrirDetalheAsync(int codigo)
+    {
+        MotivoCancelar = "";
+        try { Detalhe = await ContratoSvc.ObterAsync(codigo); }
+        catch (Exception ex) { Avisar(ex.Message, true); }
+    }
+
+    private async Task CopiarLinkAsync(string token)
+    {
+        var link = ContratoSvc.Link(token);
+        var ok = await (await Js()).InvokeAsync<bool>("copiar", link);
+        Avisar(ok ? "Link copiado." : "Link: " + link, false);
+    }
+
+    private async Task AbrirAsync(string url) => await (await Js()).InvokeVoidAsync("abrir", url);
+
+    private async Task ReenviarAsync(int codigo)
+    {
+        Ocupado = true;
+        try { await ContratoSvc.ReenviarAsync(codigo); await CarregarAsync(); Avisar($"Link do contrato nº {codigo} reenviado pelo WhatsApp.", false); }
+        catch (Exception ex) { Avisar(ex.Message, true); }
+        finally { Ocupado = false; }
+    }
+
+    private async Task CancelarAsync()
+    {
+        if (Detalhe == null) return;
+        Ocupado = true;
+        try
+        {
+            await ContratoSvc.CancelarAsync(Detalhe.Codigo, MotivoCancelar);
+            var cod = Detalhe.Codigo;
+            Detalhe = null;
+            await CarregarAsync();
+            Avisar($"Contrato nº {cod} cancelado. O link deixa de funcionar.", false);
+        }
+        catch (Exception ex) { Avisar(ex.Message, true); }
+        finally { Ocupado = false; }
+    }
+
+    private void Avisar(string m, bool erro) { Alerta = m; AlertaErro = erro; }
+
+    private static string NomeFiltro(string s) => s switch
+    {
+        "TODOS" => "Todos",
+        "PENDENTE" => "Pendente",
+        "ASSINADO" => "Assinado",
+        "EXPIRADO" => "Vencido",
+        "CANCELADO" => "Cancelado",
+        _ => s
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        _ctsBusca?.Cancel();
+        if (js != null) { try { await js.DisposeAsync(); } catch { } }
+    }
+}

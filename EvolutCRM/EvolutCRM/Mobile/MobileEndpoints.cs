@@ -122,7 +122,8 @@ namespace EvolutCRM.Mobile
                     PodeResponder = await admin.UsuarioTemPermissaoAsync(u.Usuario, "TICKETS_RESPONDER"),
                     PodeFinanceiro = await MobileFinanceiroEndpoints.PodeFinanceiroAsync(admin, u.Usuario),
                     PodeAlterarStatus = await admin.UsuarioTemPermissaoAsync(u.Usuario, "TICKETS_ALTERAR_STATUS"),
-                    PodeAcessoRemoto = await PodeAcessoRemotoAsync(admin, u.Usuario)
+                    PodeAcessoRemoto = await PodeAcessoRemotoAsync(admin, u.Usuario),
+                    PodeAgenda = await admin.UsuarioTemPermissaoAsync(u.Usuario, MobileAgendaEndpoints.PermVer)
                 });
             });
 
@@ -588,8 +589,13 @@ namespace EvolutCRM.Mobile
 
                 using var ms = new MemoryStream();
                 await audio.CopyToAsync(ms);
+                var bytes = ms.ToArray();
+                // Versão antiga do app grava WebM/MP4: não manda para o cliente um áudio que não abre
+                if (!AudioWhatsApp.EhOggOpus(bytes))
+                    return Results.BadRequest(new MobileEnviarResponse {
+                        Mensagem = "O áudio não ficou no formato do WhatsApp. Feche e abra o app para atualizar e grave de novo." });
 
-                return await EnviarAsync(id, u, "", interna == true, null, null, ts, admin, ms.ToArray());
+                return await EnviarAsync(id, u, "", interna == true, null, null, ts, admin, bytes);
             })
             .DisableAntiforgery();
 
@@ -616,6 +622,9 @@ namespace EvolutCRM.Mobile
 
             // Chat interno da equipe — MobileChatEndpoints.cs
             api.MapMobileChat();
+
+            // Agenda (minha e dos colaboradores) — MobileAgendaEndpoints.cs
+            api.MapMobileAgenda();
         }
 
         // ───────────────────────────── Envio ─────────────────────────────

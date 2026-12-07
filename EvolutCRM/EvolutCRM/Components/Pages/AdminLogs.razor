@@ -6,6 +6,7 @@
 @inject EvolutCRM.Services.ChangelogService ChangelogService
 @inject EvolutCRM.Services.AdminService AdminService
 @inject EvolutCRM.Services.UserState UserState
+@inject IJSRuntime JS
 
 <style>
     @@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap');
@@ -281,7 +282,21 @@
         display: flex;
         gap: 6px;
         justify-content: flex-end;
+        flex-wrap: wrap;
     }
+
+    .log-pill.oculta { background: #f1f5f9; color: #64748b; }
+    .log-pill.publicada { background: #dcfce7; color: #15803d; }
+    .log-pill.aguardando { background: #fef3c7; color: #b45309; }
+    .log-aviso { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+                 background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 10px;
+                 padding: 10px 14px; margin-bottom: 14px; font-size: 13px; font-weight: 600; }
+    .log-vistos { font-size: 12px; font-weight: 700; color: #334155; white-space: nowrap; }
+    .log-vistos small { display: block; font-weight: 600; color: #94a3b8; }
+    .log-barra { height: 5px; margin-top: 4px; border-radius: 3px; background: #e2e8f0; overflow: hidden; min-width: 70px; }
+    .log-barra i { display: block; height: 100%; background: #22c55e; }
+    .log-lote-dica { font-size: 11.5px; color: #64748b; margin: 4px 0 0; }
+    tr.log-linha-oculta td { opacity: .55; }
 
     @@media (max-width: 760px) {
         .log-form-grid {
@@ -369,10 +384,24 @@
                 </div>
             </div>
 
+            @if (!editando)
+            {
+                <div class="log-field log-form-full" style="margin-bottom:14px;">
+                    <span class="log-label">Várias de uma vez (opcional)</span>
+                    <textarea class="log-textarea" rows="4" @bind="lote" @bind:event="oninput"
+                              placeholder="Uma novidade por linha: Título | descrição (a descrição é opcional)&#10;Ex.: Agenda no celular | Agora dá para criar e ver a agenda pelo HELP Mobile."></textarea>
+                    <p class="log-lote-dica">
+                        Cada linha vira uma novidade, com o sistema, a versão, o tipo e o ícone escolhidos acima.
+                        @if (LinhasLote.Count > 0) { <strong>@LinhasLote.Count novidade(s) para adicionar.</strong> }
+                    </p>
+                </div>
+            }
+
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
                 <button class="log-btn primary" disabled="@salvando" @onclick="SalvarAsync">
-                    @(salvando ? "Salvando..." : editando ? "💾 Atualizar" : "➕ Adicionar")
+                    @(salvando ? "Salvando..." : editando ? "💾 Atualizar" : LinhasLote.Count > 0 ? $"➕ Adicionar {LinhasLote.Count + (string.IsNullOrWhiteSpace(form.Titulo) ? 0 : 1)}" : "➕ Adicionar")
                 </button>
+                <button class="log-btn secondary" disabled="@salvando" @onclick="PreVisualizarAsync">👁 Pré-visualizar</button>
                 @if (editando)
                 {
                     <button class="log-btn secondary" @onclick="CancelarEdicao">Cancelar</button>
@@ -382,7 +411,30 @@
 
         <!-- Lista -->
         <div class="log-card">
-            <div class="log-title" style="margin-bottom:16px;">📜 Entradas cadastradas</div>
+            <div class="log-title" style="margin-bottom:6px;">📜 Novidades cadastradas</div>
+            <div class="log-subtitle" style="margin-bottom:16px;">
+                Toda novidade cadastrada fica <strong>aguardando</strong> e só aparece para os usuários quando você publicar a próxima atualização do HELP.
+                Depois de mostrada, não volta mais nas atualizações seguintes.
+                @(usuariosAtivos > 0 ? $"{usuariosAtivos} usuários ativos." : "")
+            </div>
+
+            @if (Pendentes > 0)
+            {
+                <div class="log-aviso">
+                    <span>⏳ @Pendentes novidade(s) aguardando a próxima atualização do HELP.</span>
+                    @if (confirmarLiberarTodas)
+                    {
+                        <span style="display:flex;gap:6px;">
+                            <button class="log-btn primary" @onclick="() => LiberarAgoraAsync(null)">Confirmar: mostrar agora</button>
+                            <button class="log-btn secondary" @onclick="() => confirmarLiberarTodas = false">Não</button>
+                        </span>
+                    }
+                    else
+                    {
+                        <button class="log-btn secondary" title="Mostra agora, sem esperar a atualização" @onclick="() => confirmarLiberarTodas = true">Liberar agora sem atualizar</button>
+                    }
+                </div>
+            }
 
             @if (carregando)
             {
@@ -403,13 +455,15 @@
                                 <th>Tipo</th>
                                 <th>Sistema</th>
                                 <th>Data</th>
+                                <th>Situação</th>
+                                <th>Vistos</th>
                                 <th style="text-align:right">Ações</th>
                             </tr>
                         </thead>
                         <tbody>
                             @foreach (var item in itens.OrderByDescending(x => x.DataHora))
                             {
-                                <tr>
+                                <tr class="@(item.Situacao == "N" ? "log-linha-oculta" : "")">
                                     <td>
                                         <div style="font-weight:700;color:#172033;">@item.Titulo</div>
                                         @if (!string.IsNullOrWhiteSpace(item.Descricao))
@@ -438,9 +492,61 @@
                                         @item.DataHora.ToString("dd/MM/yyyy HH:mm")
                                     </td>
                                     <td>
+                                        @if (item.Situacao == "P")
+                                        {
+                                            <span class="log-pill aguardando" title="Aparece quando a próxima atualização do HELP for publicada">Aguardando atualização</span>
+                                        }
+                                        else if (item.Situacao != "S")
+                                        {
+                                            <span class="log-pill oculta">Oculta</span>
+                                        }
+                                        else if (item.DataHora < DateTime.Now.AddDays(-EvolutCRM.Services.ChangelogService.DiasNovidade))
+                                        {
+                                            <span class="log-pill oculta" title="Mais antiga que @EvolutCRM.Services.ChangelogService.DiasNovidade dias: não aparece mais">Encerrada</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="log-pill publicada">Publicada</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (item.Situacao == "P")
+                                        {
+                                            <span style="color:#94a3b8;">—</span>
+                                        }
+                                        else
+                                        {
+                                            <div class="log-vistos">
+                                                @TextoVistos(item)
+                                                @if (usuariosAtivos > 0)
+                                                {
+                                                    <div class="log-barra"><i style="width:@(Math.Min(100, item.Vistos * 100 / usuariosAtivos))%"></i></div>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td>
                                         <div class="log-actions">
                                             <button class="log-btn secondary" @onclick="() => Editar(item)">Editar</button>
-                                            <button class="log-btn danger" @onclick="() => ExcluirAsync(item)">Excluir</button>
+                                            @if (item.Situacao == "N")
+                                            {
+                                                <button class="log-btn secondary" title="Volta a aguardar e aparece na próxima atualização (quem já viu não vê de novo)"
+                                                        @onclick="() => AlternarOcultaAsync(item)">Reativar</button>
+                                            }
+                                            else
+                                            {
+                                                <button class="log-btn secondary" title="Esconder de todos sem apagar"
+                                                        @onclick="() => AlternarOcultaAsync(item)">Ocultar</button>
+                                            }
+                                            @if (confirmarExclusao == item.Codigo)
+                                            {
+                                                <button class="log-btn danger" @onclick="() => ExcluirAsync(item)">Confirmar exclusão</button>
+                                                <button class="log-btn secondary" @onclick="() => confirmarExclusao = 0">Não</button>
+                                            }
+                                            else
+                                            {
+                                                <button class="log-btn danger" @onclick="() => confirmarExclusao = item.Codigo">Excluir</button>
+                                            }
                                         </div>
                                     </td>
                                 </tr>
@@ -463,6 +569,25 @@
     private string tipoMensagem = "success";
     private List<ChangelogItemAdminDto> itens = new();
     private FormModel form = new();
+    private int usuariosAtivos;
+    private int confirmarExclusao;
+    private string lote = "";
+    private bool confirmarLiberarTodas;
+    private int Pendentes => itens.Count(i => i.Situacao == "P");
+
+    /// <summary>Linhas do cadastro em lote: "Título | descrição".</summary>
+    private List<(string Titulo, string Descricao)> LinhasLote => (lote ?? "")
+        .Split('\n')
+        .Select(l => l.Trim())
+        .Where(l => l.Length > 0)
+        .Select(l =>
+        {
+            var p = l.IndexOf('|');
+            return p < 0 ? (l, "") : (l[..p].Trim(), l[(p + 1)..].Trim());
+        })
+        .Where(x => x.Item1.Length > 0)
+        .Select(x => (x.Item1.Length > 200 ? x.Item1[..200] : x.Item1, x.Item2))
+        .ToList();
 
     protected override async Task OnInitializedAsync()
     {
@@ -481,15 +606,29 @@
     private async Task CarregarAsync()
     {
         carregando = true;
-        itens = await ChangelogService.ListarAdminAsync();
+        try
+        {
+            itens = await ChangelogService.ListarAdminAsync();
+            usuariosAtivos = await ChangelogService.ContarUsuariosAtivosAsync();
+        }
+        catch (Exception ex)
+        {
+            Mensagem($"Erro ao carregar: {ex.Message}", "error");
+        }
         carregando = false;
     }
 
     private async Task SalvarAsync()
     {
-        if (string.IsNullOrWhiteSpace(form.Titulo) || string.IsNullOrWhiteSpace(form.Versao))
+        var linhas = editando ? new List<(string Titulo, string Descricao)>() : LinhasLote;
+        if (string.IsNullOrWhiteSpace(form.Versao) || (string.IsNullOrWhiteSpace(form.Titulo) && linhas.Count == 0))
         {
-            Mensagem("Título e versão são obrigatórios.", "error");
+            Mensagem("Informe a versão e o título (ou preencha a caixa \"Várias de uma vez\").", "error");
+            return;
+        }
+        if (form.Titulo.Trim().Length > 200)
+        {
+            Mensagem("O título pode ter no máximo 200 caracteres. Use a descrição para os detalhes.", "error");
             return;
         }
 
@@ -497,11 +636,29 @@
         try
         {
             if (editando && form.Codigo > 0)
+            {
                 await ChangelogService.AtualizarAsync(form.ToModel());
+                Mensagem("Novidade atualizada.", "success");
+            }
             else
-                await ChangelogService.InserirAsync(form.ToModel());
+            {
+                var novos = new List<ParametrosHelpAdminModel>();
+                if (!string.IsNullOrWhiteSpace(form.Titulo)) novos.Add(form.ToModel());
+                foreach (var (titulo, descricao) in linhas)
+                {
+                    var m = form.ToModel();
+                    m.Titulo = titulo;
+                    m.Descricao = descricao;
+                    m.Referencia = "";
+                    m.Destaque = false;
+                    novos.Add(m);
+                }
+                var n = await ChangelogService.InserirVariosAsync(novos);
+                Mensagem(n == 1 ? "Novidade adicionada. Ela fica aguardando e aparece para os usuários quando você publicar a próxima atualização do HELP."
+                                  : $"{n} novidades adicionadas. Elas ficam aguardando e aparecem para os usuários quando você publicar a próxima atualização do HELP.", "success");
+                lote = "";
+            }
 
-            Mensagem(editando ? "Entrada atualizada com sucesso." : "Entrada adicionada com sucesso.", "success");
             CancelarEdicao();
             await CarregarAsync();
         }
@@ -535,8 +692,66 @@
 
     private async Task ExcluirAsync(ChangelogItemAdminDto item)
     {
-        await ChangelogService.ExcluirItemAsync(item.Codigo);
+        confirmarExclusao = 0;
+        try
+        {
+            await ChangelogService.ExcluirItemAsync(item.Codigo);
+            Mensagem("Novidade excluída.", "success");
+        }
+        catch (Exception ex) { Mensagem($"Erro ao excluir: {ex.Message}", "error"); }
         await CarregarAsync();
+    }
+
+    private async Task AlternarOcultaAsync(ChangelogItemAdminDto item)
+    {
+        var ocultar = item.Situacao != "N";
+        try
+        {
+            await ChangelogService.DefinirSituacaoAsync(item.Codigo, ocultar);
+            Mensagem(ocultar ? "Novidade ocultada: não aparece para ninguém."
+                             : "Novidade reativada: aparece na próxima atualização do HELP (quem já viu não vê de novo).", "success");
+        }
+        catch (Exception ex) { Mensagem($"Erro: {ex.Message}", "error"); }
+        await CarregarAsync();
+    }
+
+    private async Task LiberarAgoraAsync(int? codigo)
+    {
+        confirmarLiberarTodas = false;
+        try
+        {
+            var n = await ChangelogService.LiberarAgoraAsync(codigo);
+            Mensagem($"{n} novidade(s) liberada(s): aparecem para os usuários em até 10 minutos.", "success");
+        }
+        catch (Exception ex) { Mensagem($"Erro: {ex.Message}", "error"); }
+        await CarregarAsync();
+    }
+
+    /// <summary>Mostra o modal como o usuário vai ver (sem marcar nada como visto).</summary>
+    private async Task PreVisualizarAsync()
+    {
+        var lista = new List<(string Titulo, string Descricao)>();
+        if (!string.IsNullOrWhiteSpace(form.Titulo)) lista.Add((form.Titulo.Trim(), form.Descricao ?? ""));
+        if (!editando) lista.AddRange(LinhasLote);
+        if (lista.Count == 0)
+        {
+            Mensagem("Preencha o título (ou a caixa \"Várias de uma vez\") para pré-visualizar.", "error");
+            return;
+        }
+        var dados = lista.Select((x, i) => new
+        {
+            titulo = x.Titulo,
+            descricao = x.Descricao,
+            icone = string.IsNullOrWhiteSpace(form.Icone) ? "ti-sparkles" : form.Icone,
+            tipoAlteracao = form.TipoAlteracao,
+            versao = form.Versao,
+            data = DateTime.Now.ToString("dd/MM/yyyy"),
+            destaque = i == 0 && form.Destaque,
+            referencia = i == 0 ? form.Referencia ?? "" : "",
+            codEmp = UserState.CurrentCompanyId
+        }).ToArray();
+        try { await JS.InvokeAsync<string>("clShowModal", CancellationToken.None, new object?[] { "cl-blazor-root", dados }); }
+        catch { }
     }
 
     private void CancelarEdicao()
@@ -550,6 +765,9 @@
         mensagem = texto;
         tipoMensagem = tipo;
     }
+
+    private string TextoVistos(ChangelogItemAdminDto item) =>
+        usuariosAtivos > 0 ? $"{item.Vistos} de {usuariosAtivos}" : item.Vistos.ToString();
 
     private string TraduzirTipo(string tipo) => tipo switch
     {

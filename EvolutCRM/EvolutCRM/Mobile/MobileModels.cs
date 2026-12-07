@@ -33,6 +33,9 @@ namespace EvolutCRM.Mobile
 
         /// <summary>Tela "Acesso remoto" (buscar qualquer cliente): ADMIN_ACESSAR + ADMIN_ACESSO_REMOTO, igual ao HELP.</summary>
         public bool PodeAcessoRemoto { get; set; }
+
+        /// <summary>Agenda (AGENDAS_VISUALIZAR), igual à tela Agendas do HELP.</summary>
+        public bool PodeAgenda { get; set; }
     }
 
     /// <summary>Um item da lista de conversas (estilo WhatsApp).</summary>

@@ -175,12 +175,50 @@
                         {
                             <span class="mb-tag" style="--cor:@Formato.Cor(t.Responsavel)">@Formato.Primeiro(t.Responsavel)</span>
                         }
+                        @* Acesso remoto do cliente sem abrir o ticket *@
+                        <button class="mb-item-ar" aria-label="Acesso remoto de @t.Nome" title="Acesso remoto"
+                                @onclick="() => AbrirAcessoRemotoAsync(t)" @onclick:preventDefault="true" @onclick:stopPropagation="true">
+                            <Icone Nome="computador" />
+                        </button>
                     </div>
                 </div>
             </a>
         }
     }
 </main>
+
+@* Acesso remoto do cliente do ticket (o mesmo do botão dentro do ticket), sem precisar abrir a conversa *@
+@if (arTicket != null)
+{
+    <div class="mb-folha-fundo" @onclick="FecharAcessoRemoto">
+        <div class="mb-folha mb-acoes" @onclick:stopPropagation="true">
+            <div class="mb-folha-topo">
+                <strong>Acesso remoto</strong>
+                <button class="mb-icone-botao" aria-label="Atualizar" disabled="@carregandoAr" @onclick="CarregarAcessoRemotoAsync">
+                    @if (carregandoAr && arDados != null) { <span class="mb-girando"></span> } else { <Icone Nome="atualizar" /> }
+                </button>
+                <button class="mb-icone-botao mb-acoes-fechar" aria-label="Fechar" @onclick="FecharAcessoRemoto"><Icone Nome="fechar" /></button>
+            </div>
+
+            <p class="mb-acoes-obs mb-ar-cliente">
+                @(string.IsNullOrWhiteSpace(arDados?.Cliente) ? arTicket.Nome : arDados!.Cliente) · #@arTicket.Codigo · toque em <strong>Copiar</strong> e cole o código no KHelpdesk
+            </p>
+            @if (!string.IsNullOrEmpty(erroAr))
+            {
+                <div class="mb-erro" role="alert">@erroAr</div>
+            }
+
+            @if (carregandoAr && arDados == null)
+            {
+                <div class="mb-carregando"><span></span><span></span><span></span></div>
+            }
+            else if (arDados != null)
+            {
+                <div class="mb-acoes-rolavel"><ListaAcessosRemotos Dados="arDados" /></div>
+            }
+        </div>
+    </div>
+}
 
 <button class="mb-fab" aria-label="Novo ticket" @onclick='() => Nav.NavigateTo("novo-ticket")'>
     <Icone Nome="adicionar" />
@@ -203,6 +241,12 @@
     private bool carregando = true;
     private string erro = "";
     private bool menuAberto;
+
+    // Acesso remoto aberto direto da lista
+    private MobileTicketItemDto? arTicket;
+    private AcessosRemotosDto? arDados;
+    private bool carregandoAr;
+    private string erroAr = "";
 
     private string situacaoPush = "";
     private bool ativandoPush;
@@ -274,7 +318,7 @@
         {
             while (await timer.WaitForNextTickAsync(ct))
             {
-                if (_visivel && !menuAberto)
+                if (_visivel && !menuAberto && arTicket == null)
                     await CarregarAsync();
             }
         }
@@ -356,6 +400,39 @@
         var pendentes = conversas.Count(t => t.NaoLidas > 0 && (EhMeu(t) || Formato.UsuarioAutomatico(t.Responsavel)))
                         + (Menu.ChatNaoLidas > 0 ? 1 : 0);
         try { await JS.InvokeVoidAsync("helpMobile.badge", pendentes); } catch { }
+    }
+
+    // ───────────── Acesso remoto (sem abrir o ticket) ─────────────
+
+    private async Task AbrirAcessoRemotoAsync(MobileTicketItemDto t)
+    {
+        arTicket = t;
+        arDados = null;
+        await CarregarAcessoRemotoAsync();
+    }
+
+    private async Task CarregarAcessoRemotoAsync()
+    {
+        var t = arTicket;
+        if (t == null) return;
+        carregandoAr = true;
+        erroAr = "";
+        StateHasChanged();
+        try
+        {
+            var dados = await Api.AcessosRemotosAsync(t.Codigo) ?? new AcessosRemotosDto();
+            if (arTicket == t) arDados = dados;   // fechou ou trocou de ticket enquanto carregava
+        }
+        catch (ApiException ex) { if (arTicket == t) erroAr = ex.Message; }
+        finally { if (arTicket == t) carregandoAr = false; }
+    }
+
+    private void FecharAcessoRemoto()
+    {
+        arTicket = null;
+        arDados = null;
+        erroAr = "";
+        carregandoAr = false;
     }
 
     // ───────────── Notificações ─────────────

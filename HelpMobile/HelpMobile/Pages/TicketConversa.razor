@@ -859,6 +859,7 @@
         _rolarFim = true;
         await JS.InvokeVoidAsync("helpMobile.limpar", _caixaTexto);
         StateHasChanged();
+        await JS.InvokeVoidAsync("helpMobile.focar", _caixaTexto);   // continua escrevendo com o teclado aberto
 
         _filaEnvio.Enqueue(provisoria.Codigo);
         if (!_processandoFila) _ = ProcessarFilaAsync();

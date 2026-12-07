@@ -4441,7 +4441,13 @@ textarea[id^="obsAnotacao_"] {
                 gravandoAudio = false;
                 var retorno = await JS.InvokeAsync<AudioResult>("ticketAudio.stop");
                 audioGravado = Convert.FromBase64String(retorno.base64);
-                audioMimeType = string.IsNullOrWhiteSpace(retorno.mimeType) ? "audio/ogg; codecs=opus" : retorno.mimeType;
+                // Só aceita OGG/Opus de verdade (o formato da mensagem de voz do WhatsApp)
+                if (!AudioWhatsApp.EhOggOpus(audioGravado))
+                {
+                    audioGravado = null;
+                    throw new InvalidOperationException(AudioWhatsApp.MensagemFormatoInvalido);
+                }
+                audioMimeType = AudioWhatsApp.MimeType;
                 previewAudio = $"data:{audioMimeType};base64,{retorno.base64}";
                 await FocarCampoMensagem();
             }

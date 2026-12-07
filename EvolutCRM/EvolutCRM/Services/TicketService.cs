@@ -1916,6 +1916,10 @@ ORDER BY NomeComputador";
     TicketChamadoDModel? mensagemRespondida = null,
     bool mensagemInterna = false)
         {
+            // Áudio para o WhatsApp tem que ser OGG/Opus de verdade (WebM/MP4 "disfarçado" de OGG não abre no celular)
+            if (audioBytes != null && audioBytes.Length > 0 && !AudioWhatsApp.EhOggOpus(audioBytes))
+                return (false, AudioWhatsApp.MensagemFormatoInvalido);
+
             using var conn = new SqlConnection(_conn);
             await conn.OpenAsync();
 

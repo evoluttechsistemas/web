@@ -137,7 +137,9 @@ public sealed class AtendimentoIaClient
         try
         {
             var client = _http.CreateClient(NomeHttpClient);
-            using var req = new HttpRequestMessage(HttpMethod.Post, $"{Url}/api/v1/help/{rota}/respostas")
+            // /assistente já é o endereço final; as outras rotas terminam em /respostas
+            var caminho = rota.EndsWith("/assistente") ? rota : $"{rota}/respostas";
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{Url}/api/v1/help/{caminho}")
             {
                 Content = JsonContent.Create(new
                 {
@@ -154,6 +156,8 @@ public sealed class AtendimentoIaClient
             {
                 var destino = resp.Headers.Location?.ToString() ?? "";
                 LogHelper.Log($"[ATENDIMENTO-IA] {rotulo} | HTTP {(int)resp.StatusCode} | tipo={tipo} | destino={destino}");
+                // AtendimentoIA antigo sem /assistente cai na página dele: usa /respostas como antes
+                if (rota.EndsWith("/assistente")) return (resp.StatusCode, null, null, true);
                 return (resp.StatusCode, null,
                     "O AtendimentoIA devolveu uma página em vez da API. A versão publicada pode não ter a API do HELP, " +
                     "ou ele está mandando para a tela de login.", false);

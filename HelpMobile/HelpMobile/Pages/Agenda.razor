@@ -1,0 +1,475 @@
+﻿@page "/agenda"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+@* Agenda: a minha e a dos colaboradores (AGENDAS_VER_TODAS), criar e finalizar.
+   Mesmas regras da tela Agendas do HELP (30 minutos entre agendas, vários usuários de uma vez). *@
+
+<PageTitle>Agenda · HELP</PageTitle>
+
+<TopoPagina Titulo="Agenda" Subtitulo="@RotuloPeriodo">
+    <button class="mb-icone-botao mb-topo-chat" aria-label="Atualizar" disabled="@carregando" @onclick="CarregarAsync">
+        @if (carregando && itens.Count > 0) { <span class="mb-girando"></span> } else { <Icone Nome="atualizar" /> }
+    </button>
+</TopoPagina>
+
+<div class="mb-ag-nav">
+    <button class="mb-icone-botao" aria-label="Anterior" @onclick="() => AndarAsync(-1)"><Icone Nome="voltar" /></button>
+    <button class="mb-ag-hoje @(EhHoje ? "ativo" : "")" @onclick="HojeAsync">Hoje</button>
+    <button class="mb-icone-botao mb-ag-prox" aria-label="Próximo" @onclick="() => AndarAsync(1)"><Icone Nome="voltar" /></button>
+</div>
+
+<nav class="mb-filtros" aria-label="Filtros da agenda">
+    <button class="mb-chip @(semana ? "" : "ativo")" @onclick="() => MudarModoAsync(false)">Dia</button>
+    <button class="mb-chip @(semana ? "ativo" : "")" @onclick="() => MudarModoAsync(true)">Semana</button>
+    <span class="mb-ag-sep"></span>
+    <button class="mb-chip @(status == "PENDENTE" ? "ativo" : "")" @onclick="@(() => MudarStatusAsync("PENDENTE"))">Pendentes</button>
+    <button class="mb-chip @(status == "TODOS" ? "ativo" : "")" @onclick="@(() => MudarStatusAsync("TODOS"))">Todas</button>
+</nav>
+
+@if (opcoes?.VerTodas == true)
+{
+    <div class="mb-ag-quem">
+        <Icone Nome="pessoa" />
+        <select @bind="filtroUsuario" @bind:after="CarregarAsync" aria-label="Agenda de quem">
+            <option value="">Minha agenda</option>
+            <option value="TODOS">Todos os colaboradores</option>
+            @foreach (var nome in opcoes.Usuarios.Where(n => !Igual(n, Auth.Usuario)))
+            {
+                <option value="@nome">@nome</option>
+            }
+        </select>
+    </div>
+}
+
+<main class="mb-ag-lista">
+    @if (!string.IsNullOrEmpty(aviso))
+    {
+        <div class="mb-ok" role="status">@aviso</div>
+    }
+
+    @if (carregando && itens.Count == 0)
+    {
+        <div class="mb-carregando"><span></span><span></span><span></span></div>
+    }
+    else if (!string.IsNullOrEmpty(erro))
+    {
+        <div class="mb-vazio">
+            <p>@erro</p>
+            <button class="mb-botao mb-botao-sec" @onclick="CarregarAsync">Tentar de novo</button>
+        </div>
+    }
+    else if (itens.Count == 0)
+    {
+        <div class="mb-vazio"><p>@(status == "PENDENTE" ? "Nenhuma agenda pendente neste período." : "Nenhuma agenda neste período.")</p></div>
+    }
+    else
+    {
+        @foreach (var dia in itens.GroupBy(i => i.DataHora.Date))
+        {
+            <div class="mb-ag-dia @(dia.Key == DateTime.Today ? "hoje" : "")">@RotuloDia(dia.Key)</div>
+            @foreach (var a in dia)
+            {
+                var mostrarQuem = filtroUsuario == "TODOS" || !Igual(a.Usuario, Auth.Usuario);
+                <button class="mb-ag-item @(a.Resolvida ? "resolvida" : "") @(Atrasada(a) ? "atrasada" : "")" @key="a.Chave" @onclick="() => AbrirDetalhe(a)">
+                    <span class="mb-ag-hora">@a.DataHora.ToString("HH:mm")</span>
+                    <span class="mb-ag-corpo">
+                        <strong>@a.Descricao</strong>
+                        <small>
+                            <span class="mb-ag-origem o-@(a.Origem.ToLowerInvariant())">@RotuloOrigem(a)</span>
+                            @if (!string.IsNullOrWhiteSpace(a.Cliente)) { <span>@a.Cliente</span> }
+                            @if (mostrarQuem) { <span class="mb-tag" style="--cor:@Formato.Cor(a.Usuario)">@Formato.Primeiro(a.Usuario)</span> }
+                        </small>
+                    </span>
+                    @if (a.Resolvida) { <Icone Nome="check" Classe="mb-ag-ok" /> }
+                </button>
+            }
+        }
+    }
+</main>
+
+@if (opcoes?.PodeCriar == true && detalhe == null && !criando)
+{
+    <button class="mb-fab" aria-label="Nova agenda" @onclick="AbrirNova"><Icone Nome="adicionar" /></button>
+}
+
+@* ───── Detalhe da agenda ───── *@
+@if (detalhe != null)
+{
+    var d = detalhe;
+    var podeMexer = opcoes?.PodeFinalizar == true && (opcoes.VerTodas || Igual(d.Usuario, Auth.Usuario));
+    <div class="mb-folha-fundo" @onclick="FecharDetalhe">
+        <div class="mb-folha mb-acoes" @onclick:stopPropagation="true">
+            <div class="mb-folha-topo">
+                <strong>Agenda</strong>
+                <button class="mb-icone-botao" aria-label="Fechar" @onclick="FecharDetalhe"><Icone Nome="fechar" /></button>
+            </div>
+
+            <div class="mb-ag-detalhe">
+                <p class="mb-ag-detalhe-desc">@d.Descricao</p>
+                <dl>
+                    <dt>Quando</dt><dd>@RotuloDia(d.DataHora.Date) às @d.DataHora.ToString("HH:mm")</dd>
+                    <dt>Responsável</dt><dd>@d.Usuario</dd>
+                    <dt>Tipo</dt><dd>@RotuloOrigem(d)@(d.Repeticao ? " · repete" : "")</dd>
+                    @if (!string.IsNullOrWhiteSpace(d.Cliente)) { <dt>Cliente</dt><dd>@d.Cliente</dd> }
+                    <dt>Situação</dt>
+                    <dd>
+                        @if (d.Resolvida)
+                        {
+                            <span class="mb-dica-ok">Finalizada</span>
+                            @if (!string.IsNullOrWhiteSpace(d.ResolvidoPor)) { <text> por @d.ResolvidoPor</text> }
+                            @if (d.ResolvidoEm is DateTime em) { <text> em @em.ToString("dd/MM HH:mm")</text> }
+                        }
+                        else { <span>@(Atrasada(d) ? "Atrasada" : "Pendente")</span> }
+                    </dd>
+                </dl>
+            </div>
+
+            @if (!string.IsNullOrEmpty(erroAcao))
+            {
+                <div class="mb-erro" role="alert">@erroAcao</div>
+            }
+
+            <div class="mb-acoes-lista">
+                @if (d.CodTicket > 0)
+                {
+                    <button class="mb-acao" @onclick="@(() => Nav.NavigateTo($"ticket/{d.CodTicket}"))">
+                        <Icone Nome="atendimento" />
+                        <span><strong>Abrir ticket #@d.CodTicket</strong><small>Conversa do atendimento</small></span>
+                    </button>
+                }
+                @if (Digitos(d.Telefone).Length >= 10)
+                {
+                    <a class="mb-acao" href="https://wa.me/@Digitos(d.Telefone)" target="_blank" rel="noopener">
+                        <Icone Nome="whatsapp" />
+                        <span><strong>Chamar no WhatsApp</strong><small>@d.Telefone</small></span>
+                    </a>
+                }
+                @if (podeMexer && !d.Resolvida)
+                {
+                    <button class="mb-acao mb-acao-finalizar" disabled="@processando" @onclick="FinalizarAsync">
+                        @if (processando) { <span class="mb-girando"></span> } else { <Icone Nome="check" /> }
+                        <span><strong>Finalizar agenda</strong><small>@(d.Repeticao ? "Só este dia (a repetição continua)" : "Marca como feita")</small></span>
+                    </button>
+                }
+                @if (podeMexer && d.Resolvida)
+                {
+                    <button class="mb-acao" disabled="@processando" @onclick="ReabrirAsync">
+                        @if (processando) { <span class="mb-girando"></span> } else { <Icone Nome="atualizar" /> }
+                        <span><strong>Reabrir</strong><small>Volta para pendente</small></span>
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* ───── Nova agenda ───── *@
+@if (criando)
+{
+    <div class="mb-folha-fundo" @onclick="FecharNova">
+        <div class="mb-folha mb-acoes mb-ag-form" @onclick:stopPropagation="true">
+            <div class="mb-folha-topo">
+                <strong>Nova agenda</strong>
+                <button class="mb-icone-botao" aria-label="Fechar" @onclick="FecharNova"><Icone Nome="fechar" /></button>
+            </div>
+
+            <div class="mb-acoes-rolavel mb-ag-campos">
+                <span class="mb-novo-rotulo">Tipo</span>
+                <div class="mb-ag-tipos">
+                    <button class="mb-chip @(tipo == "Evolut" ? "ativo" : "")" @onclick="@(() => tipo = "Evolut")">EvolutTech</button>
+                    <button class="mb-chip @(tipo == "CLIENTE" ? "ativo" : "")" @onclick="@(() => tipo = "CLIENTE")">Cliente</button>
+                </div>
+
+                @if (tipo == "CLIENTE")
+                {
+                    <span class="mb-novo-rotulo">Cliente</span>
+                    @if (cliente != null)
+                    {
+                        <div class="mb-novo-escolhido">
+                            <Avatar Nome="@cliente.Nome" Classe="mb-avatar-p" />
+                            <span><strong>@cliente.Nome</strong><small>Cód. @cliente.Codigo</small></span>
+                            <button class="mb-novo-trocar" @onclick="() => { cliente = null; buscaCliente = string.Empty; }">Trocar</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="mb-busca mb-novo-busca">
+                            <Icone Nome="buscar" />
+                            <input type="search" placeholder="Nome ou apelido (3 letras)" autocomplete="off"
+                                   @bind="buscaCliente" @bind:event="oninput" @bind:after="BuscarClientesAsync" />
+                        </div>
+                        <div class="mb-acoes-lista">
+                            @foreach (var c in clientes)
+                            {
+                                <button class="mb-acao" @key="c.Codigo" @onclick="() => { cliente = c; clientes.Clear(); }">
+                                    <Avatar Nome="@c.Nome" Classe="mb-avatar-p" />
+                                    <span><strong>@c.Nome</strong><small>Cód. @c.Codigo</small></span>
+                                </button>
+                            }
+                        </div>
+                    }
+                }
+
+                <label class="mb-novo-rotulo" for="ag-desc">Descrição</label>
+                <textarea id="ag-desc" class="mb-novo-input mb-novo-texto" rows="3" maxlength="200"
+                          placeholder="O que vai ser feito" @bind="descricao" @bind:event="oninput"></textarea>
+
+                <div class="mb-ag-dupla">
+                    <div>
+                        <label class="mb-novo-rotulo" for="ag-data">Data</label>
+                        <input id="ag-data" type="date" class="mb-novo-input" @bind="dataNova" />
+                    </div>
+                    <div>
+                        <label class="mb-novo-rotulo" for="ag-hora">Hora</label>
+                        <input id="ag-hora" type="time" class="mb-novo-input" @bind="horaNova" />
+                    </div>
+                </div>
+
+                <span class="mb-novo-rotulo">Para quem</span>
+                <div class="mb-ag-pessoas">
+                    @foreach (var nome in opcoes?.Usuarios ?? new())
+                    {
+                        var marcado = destinos.Contains(nome);
+                        <button class="mb-chip @(marcado ? "ativo" : "")" @onclick="() => AlternarDestino(nome)">
+                            @if (marcado) { <Icone Nome="check" /> }
+                            @nome
+                        </button>
+                    }
+                </div>
+                <small class="mb-acoes-obs">
+                    @(destinos.Count <= 1 ? "Mantenha pelo menos 30 minutos entre as agendas da mesma pessoa."
+                        : $"{destinos.Count} pessoas — cada uma recebe a sua agenda.")
+                </small>
+            </div>
+
+            @if (!string.IsNullOrEmpty(erroAcao))
+            {
+                <div class="mb-erro" role="alert">@erroAcao</div>
+            }
+
+            <div class="mb-acoes-botoes">
+                <button class="mb-botao mb-botao-sec" @onclick="FecharNova">Cancelar</button>
+                <button class="mb-botao" disabled="@processando" @onclick="CriarAsync">
+                    @if (processando) { <span class="mb-girando"></span> } else { <text>Criar agenda</text> }
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly string[] DiasSemana = { "domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado" };
+    private static readonly string[] DiasCurtos = { "dom", "seg", "ter", "qua", "qui", "sex", "sáb" };
+
+    private MobileAgendaOpcoesDto? opcoes;
+    private List<MobileAgendaItemDto> itens = new();
+    private DateTime inicio = DateTime.Today;
+    private bool semana;
+    private string status = "PENDENTE";
+    private string filtroUsuario = "";
+    private bool carregando;
+    private string erro = "", aviso = "";
+    private int _versao;
+
+    // detalhe / ações
+    private MobileAgendaItemDto? detalhe;
+    private bool processando;
+    private string erroAcao = "";
+
+    // nova agenda
+    private bool criando;
+    private string tipo = "Evolut";
+    private string descricao = "";
+    private DateTime dataNova = DateTime.Today;
+    private TimeOnly horaNova = new(9, 0);
+    private readonly HashSet<string> destinos = new(StringComparer.OrdinalIgnoreCase);
+    private string buscaCliente = "";
+    private List<MobileClienteDto> clientes = new();
+    private MobileClienteDto? cliente;
+    private CancellationTokenSource? _ctsBusca;
+
+    private DateTime Fim => semana ? inicio.AddDays(6) : inicio;
+    private bool EhHoje => semana ? DateTime.Today >= inicio && DateTime.Today <= Fim : inicio == DateTime.Today;
+
+    private string RotuloPeriodo => semana
+        ? $"{inicio:dd/MM} a {Fim:dd/MM}"
+        : RotuloDia(inicio);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { opcoes = await Api.AgendaOpcoesAsync(); }
+        catch (ApiException ex) { erro = ex.Message; return; }
+        await CarregarAsync();
+    }
+
+    private async Task CarregarAsync()
+    {
+        var versao = ++_versao;
+        carregando = true;
+        erro = "";
+        StateHasChanged();
+        try
+        {
+            var lista = await Api.AgendaAsync(inicio, Fim, filtroUsuario, status);
+            if (versao != _versao) return;   // trocou o filtro enquanto carregava
+            itens = lista;
+        }
+        catch (ApiException ex) { if (versao == _versao) { erro = ex.Message; itens.Clear(); } }
+        finally { if (versao == _versao) carregando = false; }
+    }
+
+    private Task AndarAsync(int passo)
+    {
+        inicio = inicio.AddDays(passo * (semana ? 7 : 1));
+        aviso = "";
+        return CarregarAsync();
+    }
+
+    private Task HojeAsync()
+    {
+        inicio = semana ? SegundaDa(DateTime.Today) : DateTime.Today;
+        aviso = "";
+        return CarregarAsync();
+    }
+
+    private Task MudarModoAsync(bool paraSemana)
+    {
+        if (semana == paraSemana) return Task.CompletedTask;
+        semana = paraSemana;
+        inicio = semana ? SegundaDa(inicio) : (DateTime.Today >= inicio && DateTime.Today <= inicio.AddDays(6) ? DateTime.Today : inicio);
+        return CarregarAsync();
+    }
+
+    private Task MudarStatusAsync(string s)
+    {
+        if (status == s) return Task.CompletedTask;
+        status = s;
+        return CarregarAsync();
+    }
+
+    private static DateTime SegundaDa(DateTime d) => d.Date.AddDays(-(((int)d.DayOfWeek + 6) % 7));
+
+    // ── detalhe ──
+    private void AbrirDetalhe(MobileAgendaItemDto a) { detalhe = a; erroAcao = ""; }
+    private void FecharDetalhe() { if (!processando) { detalhe = null; erroAcao = ""; } }
+
+    private Task FinalizarAsync() => AcaoAsync(a => Api.AgendaFinalizarAsync(a));
+    private Task ReabrirAsync() => AcaoAsync(a => Api.AgendaReabrirAsync(a));
+
+    private async Task AcaoAsync(Func<MobileAgendaItemDto, Task<MobileAgendaResultado>> acao)
+    {
+        if (detalhe == null || processando) return;
+        processando = true;
+        erroAcao = "";
+        try
+        {
+            var r = await acao(detalhe);
+            if (!r.Ok) { erroAcao = string.IsNullOrWhiteSpace(r.Mensagem) ? "Não foi possível concluir." : r.Mensagem; return; }
+            aviso = r.Mensagem;
+            detalhe = null;
+            await CarregarAsync();
+        }
+        catch (ApiException ex) { erroAcao = ex.Message; }
+        finally { processando = false; }
+    }
+
+    // ── nova agenda ──
+    private void AbrirNova()
+    {
+        criando = true;
+        erroAcao = "";
+        tipo = "Evolut";
+        descricao = "";
+        dataNova = semana || inicio < DateTime.Today ? DateTime.Today : inicio;
+        horaNova = new TimeOnly(9, 0);
+        destinos.Clear();
+        var eu = opcoes?.Usuarios.FirstOrDefault(n => Igual(n, Auth.Usuario));
+        if (eu != null) destinos.Add(eu);
+        else if (!string.IsNullOrWhiteSpace(filtroUsuario) && filtroUsuario != "TODOS") destinos.Add(filtroUsuario);
+        cliente = null; buscaCliente = ""; clientes.Clear();
+    }
+
+    private void FecharNova() { if (!processando) { criando = false; erroAcao = ""; } }
+
+    private void AlternarDestino(string nome)
+    {
+        if (!destinos.Remove(nome)) destinos.Add(nome);
+    }
+
+    private async Task BuscarClientesAsync()
+    {
+        _ctsBusca?.Cancel();
+        var termo = buscaCliente.Trim();
+        if (termo.Length < 3) { clientes.Clear(); return; }
+        var cts = _ctsBusca = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, cts.Token);
+            var r = await Api.AgendaClientesAsync(termo);
+            if (!cts.IsCancellationRequested) clientes = r;
+        }
+        catch (TaskCanceledException) { }
+        catch (ApiException ex) { erroAcao = ex.Message; }
+    }
+
+    private async Task CriarAsync()
+    {
+        if (processando) return;
+        erroAcao = "";
+        if (string.IsNullOrWhiteSpace(descricao)) { erroAcao = "Escreva a descrição."; return; }
+        if (tipo == "CLIENTE" && cliente == null) { erroAcao = "Escolha o cliente."; return; }
+        if (destinos.Count == 0) { erroAcao = "Escolha para quem é a agenda."; return; }
+
+        processando = true;
+        try
+        {
+            var r = await Api.AgendaCriarAsync(new MobileAgendaCriarRequest
+            {
+                Tipo = tipo,
+                Descricao = descricao.Trim(),
+                Data = dataNova.Date,
+                Hora = horaNova.ToString("HH:mm"),
+                Usuarios = destinos.ToList(),
+                CodCliente = cliente?.Codigo,
+                NomeCliente = cliente?.Nome
+            });
+            if (!r.Ok) { erroAcao = string.IsNullOrWhiteSpace(r.Mensagem) ? "Não foi possível criar." : r.Mensagem; return; }
+
+            aviso = r.Mensagem;
+            criando = false;
+            // mostra o dia da agenda criada
+            inicio = semana ? SegundaDa(dataNova) : dataNova.Date;
+            await CarregarAsync();
+        }
+        catch (ApiException ex) { erroAcao = ex.Message; }
+        finally { processando = false; }
+    }
+
+    // ── formatação ──
+    private static string RotuloDia(DateTime d)
+    {
+        var hoje = DateTime.Today;
+        var nome = d == hoje ? "Hoje" : d == hoje.AddDays(1) ? "Amanhã" : d == hoje.AddDays(-1) ? "Ontem" : null;
+        return nome != null ? $"{nome} · {DiasCurtos[(int)d.DayOfWeek]} {d:dd/MM}" : $"{Maiuscula(DiasSemana[(int)d.DayOfWeek])}, {d:dd/MM}";
+    }
+
+    private static string Maiuscula(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpper(s[0]) + s[1..];
+
+    private static string RotuloOrigem(MobileAgendaItemDto a) => a.Origem switch
+    {
+        "TICKET" => a.CodTicket > 0 ? $"Ticket #{a.CodTicket}" : "Ticket",
+        "CLIENTE" => "Cliente",
+        "CRM" => "CRM",
+        _ => "EvolutTech"
+    };
+
+    private static bool Atrasada(MobileAgendaItemDto a) => !a.Resolvida && a.DataHora < DateTime.Now;
+
+    private static string Digitos(string? s) => new string((s ?? "").Where(char.IsDigit).ToArray());
+
+    private static bool Igual(string? a, string? b) =>
+        string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+}

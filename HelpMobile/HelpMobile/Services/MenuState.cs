@@ -11,6 +11,9 @@ namespace HelpMobile.Services
         /// <summary>Tela "Acesso remoto" (buscar qualquer cliente). null = ainda não consultado.</summary>
         public bool? PodeAcessoRemoto { get; set; }
 
+        /// <summary>Agenda (minha e dos colaboradores). null = ainda não consultado.</summary>
+        public bool? PodeAgenda { get; set; }
+
         /// <summary>Mensagens não lidas do chat da equipe (menu e topo da lista).</summary>
         public int ChatNaoLidas { get; private set; }
 
@@ -25,6 +28,6 @@ namespace HelpMobile.Services
 
         public void Abrir() { Aberto = true; Mudou?.Invoke(); }
         public void Fechar() { if (!Aberto) return; Aberto = false; Mudou?.Invoke(); }
-        public void Limpar() { Aberto = false; PodeFinanceiro = null; PodeAcessoRemoto = null; ChatNaoLidas = 0; Mudou?.Invoke(); }
+        public void Limpar() { Aberto = false; PodeFinanceiro = null; PodeAcessoRemoto = null; PodeAgenda = null; ChatNaoLidas = 0; Mudou?.Invoke(); }
     }
 }

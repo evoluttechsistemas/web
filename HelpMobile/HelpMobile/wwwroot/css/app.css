@@ -424,6 +424,69 @@ button.mb-eq-off-nome:active:not(:disabled) { background: var(--mb-linha); }
 }
 .mb-tag-fila { --cor: #d97706; }
 
+/* ───────────── Agenda ───────────── */
+.mb-ag-nav { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 12px 0; }
+.mb-ag-prox .mb-ic { transform: rotate(180deg); }
+.mb-ag-hoje { min-width: 90px; height: 34px; padding: 0 14px; border: 1px solid var(--mb-borda, var(--mb-superficie-2)); border-radius: 17px;
+    background: var(--mb-superficie); color: var(--mb-texto); font-size: 14px; font-weight: 600; }
+.mb-ag-hoje.ativo { color: var(--mb-primaria); border-color: var(--mb-primaria); }
+.mb-ag-sep { flex: none; width: 1px; margin: 4px 2px; background: var(--mb-superficie-2); }
+.mb-ag-quem { display: flex; align-items: center; gap: 8px; margin: 0 12px 6px; padding: 0 12px; height: 42px;
+    border-radius: 12px; background: var(--mb-superficie); color: var(--mb-texto-2); }
+.mb-ag-quem .mb-ic { width: 20px; height: 20px; flex: none; }
+.mb-ag-quem select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--mb-texto); font-size: 16px; }
+.mb-ag-lista { padding: 0 12px calc(90px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; }
+.mb-ag-dia { margin: 12px 4px 2px; color: var(--mb-texto-2); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
+.mb-ag-dia.hoje { color: var(--mb-primaria); }
+.mb-ag-item { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 11px 12px; border: 0; border-radius: 12px;
+    border-left: 4px solid var(--mb-primaria); background: var(--mb-superficie); color: var(--mb-texto); text-align: left; }
+.mb-ag-item:active { background: var(--mb-superficie-2); }
+.mb-ag-item.atrasada { border-left-color: var(--mb-vermelho, #dc2626); }
+.mb-ag-item.resolvida { border-left-color: var(--mb-verde); opacity: .7; }
+.mb-ag-item.resolvida strong { text-decoration: line-through; }
+.mb-ag-hora { flex: none; min-width: 44px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mb-ag-corpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mb-ag-corpo strong { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.mb-ag-corpo small { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--mb-texto-2); font-size: 12.5px; }
+.mb-ag-corpo .mb-tag { margin-left: 0; }
+.mb-ag-origem { padding: 1px 7px; border-radius: 8px; background: var(--mb-superficie-2); font-weight: 600; }
+.mb-ag-origem.o-ticket { color: var(--mb-primaria); }
+.mb-ag-origem.o-cliente { color: #0891b2; }
+.mb-ag-origem.o-crm { color: #d97706; }
+.mb-ag-ok { width: 20px; height: 20px; color: var(--mb-verde); flex: none; }
+.mb-ag-detalhe { padding: 0 6px 10px; }
+.mb-ag-detalhe-desc { margin: 0 0 10px; font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.mb-ag-detalhe dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 14px; }
+.mb-ag-detalhe dt { color: var(--mb-texto-2); }
+.mb-ag-detalhe dd { margin: 0; }
+.mb-ag-form .mb-ag-campos { display: flex; flex-direction: column; gap: 8px; padding: 0 4px 6px; max-height: 66dvh; }
+.mb-ag-tipos, .mb-ag-pessoas { display: flex; flex-wrap: wrap; gap: 8px; }
+.mb-ag-pessoas .mb-ic { width: 16px; height: 16px; }
+.mb-ag-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mb-ag-dupla > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mb-ag-dupla input { width: 100%; min-width: 0; }
+
+/* Áudio recebido no chat da equipe */
+.mb-audio-chat { display: block; width: 240px; max-width: 100%; height: 40px; margin: 2px 0; }
+
+/* Botão de acesso remoto na lista de tickets (abre sem entrar no ticket) */
+.mb-item-ar {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 28px;
+    margin: -6px -6px -6px auto;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--mb-texto-3);
+}
+.mb-tag + .mb-item-ar { margin-left: 0; }
+.mb-item-ar .mb-ic { width: 17px; height: 17px; }
+.mb-item-ar:active { background: var(--mb-superficie-2); color: var(--mb-primaria); }
+
 /* Avatar */
 .mb-avatar {
     width: 50px;

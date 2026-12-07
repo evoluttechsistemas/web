@@ -161,12 +161,14 @@ public sealed class AssistenteAtendenteService
             : null;
         var res = new AssistenteResultado { Modelo = esforco == null ? opcao.Id : $"{opcao.Id} ({esforco})" };
 
-        // Ticket com o AtendimentoIA configurado: a resposta vem de lá (docs, insights aprovados, parâmetros e
-        // código-fonte do ERP ficam centralizados nele), inclusive quando a pergunta tem print.
-        if (UsaAtendimentoIa(ticket))
+        // Análise completa: o AtendimentoIA (código-fonte do ERP, docs, parâmetros e insights aprovados) entra como
+        // FONTE junto com a base interna e a web, e a IA daqui cruza tudo. Só sem a chave da OpenAI no HELP a resposta
+        // vem direto do AtendimentoIA, como antes.
+        var temOpenAi = !string.IsNullOrWhiteSpace(_config["OpenAI:ApiKey"]);
+        if (UsaAtendimentoIa(ticket) && !temOpenAi)
             return await PerguntarAtendimentoIaAsync(ticket, pergunta, onTexto, onStatus, ct);
 
-        if (string.IsNullOrWhiteSpace(_config["OpenAI:ApiKey"]))
+        if (!temOpenAi)
         {
             res.Erro = "A chave da OpenAI não está configurada (OpenAI:ApiKey).";
             return res;
@@ -196,6 +198,12 @@ public sealed class AssistenteAtendenteService
             res.CodMensagemAtendente = await GravarMensagemAsync(ticket, "atendente", texto, null, false, null,
                 imagens.Select(i => (i.Img.Origem, i.Img.CodTicketChamadoD, i.DataUrl)).ToList());
 
+            // ── AtendimentoIA em paralelo com a busca interna: procura no código-fonte do ERP, nos parâmetros,
+            //    nas docs e nos insights aprovados (é o que mais acerta "onde fica" e "por que esse erro aparece")
+            var tParecer = UsaAtendimentoIa(ticket)
+                ? ObterParecerAtendimentoIaAsync(ticket, texto, imagens.Select(i => i.DataUrl).Take(AtendimentoIaClient.MaxImagens).ToList(), ct)
+                : Task.FromResult<(string Texto, string? Imagem)>(("", null));
+
             // ── Busca interna automática (documentações + casos resolvidos)
             await onStatus("Procurando nas documentações e nos casos anteriores...");
             var fontes = new Dictionary<string, AssistenteFonte>(StringComparer.OrdinalIgnoreCase);
@@ -220,10 +228,19 @@ public sealed class AssistenteAtendenteService
                         "e sugira reenviar o tutorial pelo botão Treinamentos do cliente):\n" + treinos;
             }
 
-            var instrucoes = SystemPrompt + AdendoModo(ticket);
+            if (!tParecer.IsCompleted) await onStatus("Procurando no código do sistema (AtendimentoIA)...");
+            var parecer = await tParecer;
+            if (!string.IsNullOrWhiteSpace(parecer.Imagem)) res.Imagens.Add(parecer.Imagem!);
+            await onStatus("Analisando tudo e pesquisando na web...");
+
+            var instrucoes = SystemPrompt + AdendoAnaliseCompleta + AdendoModo(ticket);
+            var contexto = MontarTextoContexto(ticket, baseInterna);
+            if (UsaAtendimentoIa(ticket))
+                contexto += "\n\nPARECER DO ATENDIMENTOIA [A1] (busca no código-fonte do ERP, parâmetros, documentações e insights aprovados):\n" +
+                            (string.IsNullOrWhiteSpace(parecer.Texto) ? "(o AtendimentoIA não respondeu desta vez; siga com as outras fontes)" : parecer.Texto);
             var entrada = new List<object>
             {
-                new { role = "developer", content = MontarTextoContexto(ticket, baseInterna) }
+                new { role = "developer", content = contexto }
             };
 
             foreach (var m in chatAnterior
@@ -406,6 +423,44 @@ public sealed class AssistenteAtendenteService
             LogHelper.Log("[ASSISTENTE] AtendimentoIA erro: " + ex);
             res.Erro = "Erro ao falar com o AtendimentoIA: " + ex.Message;
             return res;
+        }
+    }
+
+    /// <summary>
+    /// Pede ao AtendimentoIA o parecer sobre a pergunta (sem gravar nada no histórico): vira fonte [A1] da análise.
+    /// Falha ou demora não derrubam a resposta: volta vazio e a análise segue com a base interna e a web.
+    /// </summary>
+    private async Task<(string Texto, string? Imagem)> ObterParecerAtendimentoIaAsync(
+        AssistenteContextoTicket ticket, string texto, List<string> imagens, CancellationToken ct)
+    {
+        try
+        {
+            var r = await _atendimentoIa.PerguntarAsync(ticket.CodTicket, ticket.Usuario, Cortar(texto, 2000), ct,
+                imagens, MontarConversaParaAtendimentoIa(ticket));
+            if (!r.Ok)
+            {
+                LogHelper.Log($"[ASSISTENTE] Ticket #{ticket.CodTicket} | parecer do AtendimentoIA indisponível: {r.Erro}");
+                return ("", null);
+            }
+            var sb = new StringBuilder();
+            sb.AppendLine(r.EvidenciasSuficientes
+                ? "(o AtendimentoIA encontrou evidências na base/código)"
+                : "(o AtendimentoIA NÃO encontrou evidências suficientes: trate o que vem abaixo como hipótese)");
+            if (r.BaseadoEmCasoAnterior) sb.AppendLine("(baseado em atendimento anterior resolvido: confira a versão do cliente)");
+            sb.AppendLine((r.Resposta ?? "").Trim());
+            var passos = (r.Passos ?? new()).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+            for (int i = 0; i < passos.Count; i++) sb.Append(i + 1).Append(". ").AppendLine(passos[i].Trim());
+            if (!string.IsNullOrWhiteSpace(r.NotasTecnicas)) sb.AppendLine("Notas técnicas: " + r.NotasTecnicas!.Trim());
+            if (!string.IsNullOrWhiteSpace(r.VersaoErp)) sb.AppendLine("Versão do ERP do cliente: " + r.VersaoErp);
+            var img = !string.IsNullOrWhiteSpace(r.Imagem) && r.Imagem!.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) ? r.Imagem : null;
+            if (img != null) sb.AppendLine("(o AtendimentoIA também devolveu a imagem da tela, que aparece para o atendente junto da sua resposta)");
+            return (Cortar(sb.ToString().Trim(), 7000), img);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[ASSISTENTE] Ticket #{ticket.CodTicket} | parecer do AtendimentoIA falhou: {ex.Message}");
+            return ("", null);
         }
     }
 
@@ -1185,6 +1240,32 @@ FORMATO
 - Markdown leve: **negrito**, listas, títulos curtos com ###. Sem tabelas largas.
 - Não invente menus, telas, teclas ou campos do sistema Evolut que não estejam na base interna. Se não souber o caminho exato no Evolut, diga isso e descreva o conceito.
 - Pergunta simples, resposta curta. Detalhe só quando o problema pedir.";
+
+    // Vale para toda pergunta: a IA sempre faz a análise completa (não existem mais os botões de atalho).
+    private const string AdendoAnaliseCompleta = @"
+
+ANÁLISE COMPLETA (vale acima das regras anteriores quando houver conflito)
+- Não há botões de atalho: toda pergunta recebe a análise mais completa possível. Se o atendente só mandar ""analise""
+  ou a mensagem vier vazia, analise o ticket inteiro.
+- Antes de responder, junte TODAS as fontes:
+  1) a conversa do ticket e os prints (transcreva o erro exatamente como aparece, com código);
+  2) o PARECER DO ATENDIMENTOIA [A1], quando vier: ele procurou no código-fonte do ERP, nos parâmetros, nas docs e nos
+     casos aprovados. É a melhor fonte para ""onde fica"", ""qual parâmetro"" e ""por que esse erro aparece no Evolut"".
+     Se ele disser que não achou evidência, trate como hipótese;
+  3) a BASE INTERNA [D#]/[C#] (use buscar_base_interna de novo com o código/mensagem do erro se precisar);
+  4) a WEB: pesquise SEMPRE que houver mensagem de erro, código de rejeição, erro do Windows/SQL/.NET/Firebird,
+     certificado, impressora, balança, TEF ou regra fiscal, mesmo que a base interna já tenha algo (para confirmar e
+     trazer a explicação oficial). Só dispense a web quando a pergunta for apenas sobre como usar uma tela do Evolut e
+     a base interna/[A1] já responderem.
+- Cruze as fontes: quando concordarem, diga isso; quando discordarem, mostre a diferença e qual é mais confiável.
+- Para problema/erro, responda nesta estrutura (títulos curtos com ###):
+  ### O que está acontecendo — o erro exato e em que tela/operação.
+  ### Causa provável — separe **Confirmado** (com a fonte: [A1], [D#], [C#] ou link) de **Hipótese** (diga como confirmar).
+  ### Como resolver — passos numerados, na ordem, do mais provável para o menos provável.
+  ### Resposta para o cliente — o texto pronto entre <resposta_cliente> e </resposta_cliente>, sempre que o cliente
+      estiver aguardando retorno (dispense só quando o atendente pedir outra coisa, como um resumo).
+- Pergunta simples (resumo, ""o que o cliente quer"", dúvida rápida): responda direto, sem a estrutura acima.
+- Nunca invente. Sem evidência, diga ""não encontrei"" e o que falta para confirmar (print, versão, log, parâmetro).";
 
     private static string AdendoModo(AssistenteContextoTicket t)
     {

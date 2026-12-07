@@ -34,6 +34,10 @@
         public bool Destaque { get; set; }
         public DateTime DataHora { get; set; }
         public bool Ativo { get; set; }
+        /// <summary>P = aguardando a próxima atualização, S = liberada, N = oculta.</summary>
+        public string Situacao { get; set; } = "P";
+        /// <summary>Quantos usuários já clicaram em "Entendi" nesta novidade.</summary>
+        public int Vistos { get; set; }
     }
 
     // ParametrosHelpAdminModel.cs

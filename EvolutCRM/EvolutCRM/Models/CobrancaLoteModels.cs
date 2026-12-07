@@ -17,6 +17,10 @@ public sealed class CobrancaLotePrevia
     public string Acao { get; set; } = "";
     public string Motivo { get; set; } = "";
     public bool ClienteNaLista { get; set; }
+    /// <summary>PIX ou BOLETO (cadastro do cliente: Emite boleto = S).</summary>
+    public string FormaPagamento { get; set; } = "PIX";
+    /// <summary>Títulos vencidos deste cliente que já têm o PDF do boleto salvo no HELP.</summary>
+    public int BoletosComPdf { get; set; }
 }
 
 public sealed class CobrancaLote
@@ -28,6 +32,8 @@ public sealed class CobrancaLote
     public string Usuario { get; set; } = "";
     public string Instancia { get; set; } = "";
     public int DiasMinimo { get; set; }
+    /// <summary>Envia junto a forma de pagamento: link PIX (clientes PIX) ou PDF do boleto (clientes boleto).</summary>
+    public bool ComPagamento { get; set; }
     public DateTime CriadoEm { get; set; }
     public DateTime? ProximoEm { get; set; }
     public List<CobrancaLoteItem> Itens { get; set; } = new();

@@ -371,8 +371,8 @@
                 <!-- Campo Cliente -->
                 <div class="campo-grupo">
                     <label>Cliente</label>
-                    <input value="@_termoCliente"
-                           @oninput="OnTermoClienteChange"
+                    <input @bind="_termoCliente" @bind:event="oninput"
+                           @bind:after="AposDigitarCliente"
                            placeholder="Cliente, telefone ou nome de contato..."
                            class="input-campo @(_clienteSelecionado ? "input-selecionado" : "")"
                            autocomplete="off" />
@@ -411,8 +411,8 @@
 
                             <div class="campo-grupo" style="margin: 0; position: relative;">
                                 <label>Vincular ao cliente</label>
-                                <input value="@_termoBuscaClienteContato"
-                                       @oninput="OnBuscaClienteContatoChange"
+                                <input @bind="_termoBuscaClienteContato" @bind:event="oninput"
+                                       @bind:after="AposDigitarClienteContato"
                                        placeholder="Buscar cliente..."
                                        class="input-campo" />
 
@@ -744,6 +744,10 @@
     // Cliente — autocomplete
     // ─────────────────────────────────────────────────────────────────────
 
+    // @bind + @bind:after: o Blazor não devolve o texto antigo para a caixa enquanto a busca roda
+    // (com value= + @oninput, digitando rápido, as letras novas eram apagadas)
+    private Task AposDigitarCliente() => OnTermoClienteChange(new ChangeEventArgs { Value = _termoCliente });
+
     private async Task OnTermoClienteChange(ChangeEventArgs e)
     {
         _termoCliente = e.Value?.ToString() ?? "";
@@ -806,8 +810,10 @@
                 }
             }
 
+            if (token.IsCancellationRequested) return;   // já digitou mais: esta busca ficou velha
             await InvokeAsync(() =>
             {
+                if (token.IsCancellationRequested) return;
                 _sugestoes = resultado;
 
                 // Se digitou número e não encontrou nenhum cliente, oferece salvar contato
@@ -1217,6 +1223,10 @@ nomeWhatsApp: nomeWhats
         public string MimeType { get; set; } = "";
         public string Base64 { get; set; } = "";
     }
+
+    // @bind + @bind:after: o Blazor não devolve o texto antigo para a caixa enquanto a busca roda
+    // (com value= + @oninput, digitando rápido, as letras novas eram apagadas)
+    private Task AposDigitarClienteContato() => OnBuscaClienteContatoChange(new ChangeEventArgs { Value = _termoBuscaClienteContato });
 
     private async Task OnBuscaClienteContatoChange(ChangeEventArgs e)
     {

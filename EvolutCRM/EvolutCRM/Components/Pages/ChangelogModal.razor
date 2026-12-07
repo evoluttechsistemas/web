@@ -1,43 +1,104 @@
 ﻿@namespace EvolutCRM.Pages
+@implements IDisposable
 @inject EvolutCRM.Services.ChangelogService ChangelogService
 @inject IJSRuntime JS
 @using EvolutCRM.Models
 @inject EvolutCRM.Services.UserState UserState
 
+@* Novidades do sistema: aparece para cada usuário as novidades que ele ainda não marcou como vistas.
+   Confere ao entrar e depois a cada 10 minutos (quem deixa o HELP aberto o dia todo também vê).
+   "Ver depois" esconde até a próxima vez que o HELP for aberto; "Entendi" não mostra mais. *@
+
 @code {
     private string _usuario = "";
-    private List<ChangelogVersao> versoes = new();
+    private bool _mostrando;
+    private readonly HashSet<int> _adiadosNestaSessao = new();
+    private CancellationTokenSource? _cts;
 
+    private static readonly TimeSpan Intervalo = TimeSpan.FromMinutes(10);
+
+    /// <summary>Chamado pelo MainLayout quando o usuário fica pronto. Mostra agora e passa a conferir sozinho.</summary>
     public async Task VerificarChangelog(string usuario)
     {
-        if (string.IsNullOrWhiteSpace(usuario))
-            return;
-
+        if (string.IsNullOrWhiteSpace(usuario)) return;
         _usuario = usuario.Trim();
-        versoes = await ChangelogService.ObterChangelogNaoLidoAsync(_usuario, "HELP");
 
-        if (!versoes.Any())
-            return;
+        await VerificarAgoraAsync();
 
-        var itens = versoes.SelectMany(v => v.Itens.Select(i => new
+        if (_cts == null)
         {
-            titulo = i.Titulo,
-            descricao = i.Descricao ?? "",
-            icone = i.Icone ?? "ti-news",
-            tipoAlteracao = i.TipoAlteracao,
-            versao = v.Versao,
-            destaque = i.Destaque,
-            referencia = i.Referencia ?? "",
-            codEmp = UserState.CurrentCompanyId
-        })).ToArray();
+            _cts = new CancellationTokenSource();
+            _ = RepetirAsync(_cts.Token);
+        }
+    }
 
-        var resultado = await JS.InvokeAsync<string>("clShowModal", "cl-blazor-root", itens);
+    private async Task RepetirAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(Intervalo);
+            while (await timer.WaitForNextTickAsync(ct))
+                await InvokeAsync(VerificarAgoraAsync);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
 
-        var codigos = versoes.SelectMany(v => v.Itens).Select(i => i.Codigo).ToList();
+    private async Task VerificarAgoraAsync()
+    {
+        if (_mostrando || string.IsNullOrWhiteSpace(_usuario)) return;
+        _mostrando = true;
+        List<int> codigos = new();
+        try
+        {
+            var versoes = await ChangelogService.ObterChangelogNaoLidoAsync(_usuario, "HELP");
+            var itens = versoes
+                .SelectMany(v => v.Itens.Select(i => (Versao: v.Versao, Item: i)))
+                .Where(x => !_adiadosNestaSessao.Contains(x.Item.Codigo))
+                .ToList();
+            if (itens.Count == 0) return;
 
-        if (resultado == "ok")
-            await ChangelogService.MarcarNaoMostrarMaisAsync(_usuario, codigos);
-        else
-            await ChangelogService.MarcarVerDepoisAsync(_usuario, codigos);
+            codigos = itens.Select(x => x.Item.Codigo).ToList();
+            var dados = itens.Select(x => new
+            {
+                titulo = x.Item.Titulo,
+                descricao = x.Item.Descricao ?? "",
+                icone = string.IsNullOrWhiteSpace(x.Item.Icone) ? "ti-sparkles" : x.Item.Icone,
+                tipoAlteracao = x.Item.TipoAlteracao,
+                versao = x.Versao,
+                data = x.Item.DataHora.ToString("dd/MM/yyyy"),
+                destaque = x.Item.Destaque,
+                referencia = x.Item.Referencia ?? "",
+                codEmp = UserState.CurrentCompanyId
+            }).ToArray();
+
+            // Espera o clique sem limite de tempo (o modal pode ficar aberto enquanto a pessoa lê)
+            var resultado = await JS.InvokeAsync<string>("clShowModal", CancellationToken.None, new object?[] { "cl-blazor-root", dados });
+
+            if (resultado == "ok")
+                await ChangelogService.MarcarNaoMostrarMaisAsync(_usuario, codigos);
+            else
+            {
+                foreach (var c in codigos) _adiadosNestaSessao.Add(c);
+                await ChangelogService.MarcarVerDepoisAsync(_usuario, codigos);
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            EvolutCRM.Services.LogHelper.Log($"[NOVIDADES] Usuário {_usuario}: erro ao mostrar novidades: {ex.Message}");
+        }
+        finally
+        {
+            _mostrando = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
     }
 }

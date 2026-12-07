@@ -484,15 +484,6 @@
         }
     </div>
 
-    <div class="aia-atalhos">
-        @foreach (var at in Atalhos)
-        {
-            var atalho = at;
-            <button type="button" class="aia-chip" disabled="@_gerando" @onclick="() => UsarAtalho(atalho)">@atalho.Rotulo</button>
-        }
-        <button type="button" class="aia-chip" disabled="@_gerando" @onclick="PrepararPesquisaWeb">Pesquisar na web</button>
-    </div>
-
     <div class="aia-rodape">
         @if (_pendentes.Count > 0)
         {
@@ -511,21 +502,6 @@
                 }
             </div>
         }
-        <div class="aia-config">
-            <span id="aia-niv-rot-@Chave">Nível</span>
-            <div class="aia-seg aia-niveis" role="group" aria-labelledby="aia-niv-rot-@Chave">
-                @foreach (var op in _modelos)
-                {
-                    var nivel = op;
-                    var sel = nivel.Nome == OpcaoAtual.Nome;
-                    <button type="button" class="@(sel ? "sel" : "")" aria-pressed="@(sel ? "true" : "false")"
-                            title="@nivel.Descricao" disabled="@_gerando" @onclick="() => MudarNivel(nivel.Nome)">
-                        <strong>@nivel.Nome</strong>
-                        <small>@nivel.Id</small>
-                    </button>
-                }
-            </div>
-        </div>
         <label for="aia-txt-@Chave" style="position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);">Pergunte à IA</label>
         <div class="aia-caixa">
             <label class="aia-icone" style="border:0; background:#f1f4f8;" title="Anexar imagem" for="aia-arq-@Chave">
@@ -534,7 +510,7 @@
             </label>
             <InputFile id="@($"aia-arq-{Chave}")" class="aia-arquivo" accept="image/*" multiple OnChange="AnexarArquivos" />
             <textarea id="aia-txt-@Chave" rows="1"
-                      placeholder="Pergunte, cole um print (Ctrl+V) ou peça uma pesquisa..."
+                      placeholder="@(Origem == "geral" ? "Pergunte ou cole um print (Ctrl+V)..." : "Pergunte, cole um print (Ctrl+V) ou só aperte Enter para a IA analisar tudo...")"
                       @bind="_texto" @bind:event="oninput"></textarea>
             @if (_gerando)
             {
@@ -545,12 +521,12 @@
             else
             {
                 <button type="button" class="aia-enviar" title="Enviar" aria-label="Enviar pergunta"
-                        disabled="@(string.IsNullOrWhiteSpace(_texto) && _pendentes.Count == 0)" @onclick="() => EnviarAsync()">
+                        disabled="@(Origem == "geral" && string.IsNullOrWhiteSpace(_texto) && _pendentes.Count == 0)" @onclick="() => EnviarAsync()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
                 </button>
             }
         </div>
-        <div class="aia-dica">@OpcaoAtual.Descricao · Enter envia · Shift+Enter quebra linha</div>
+        <div class="aia-dica">Análise completa: código do sistema, documentações, casos resolvidos e web · Enter envia · Shift+Enter quebra linha</div>
     </div>
 
     @if (_rascunho != null)
@@ -670,7 +646,8 @@
     protected override void OnInitialized()
     {
         _modelos = Assistente.ListarModelos();
-        _modelo = _modelos.Count > 0 ? _modelos[0].Nome : "";
+        // Sempre o nível mais completo (o último da lista: "Alto" no padrão). Não há mais seletor na tela.
+        _modelo = _modelos.Count > 0 ? _modelos[^1].Nome : "";
     }
 
     private async Task MudarNivel(string nome)
@@ -783,12 +760,6 @@
         }
     };
 
-    private async Task UsarAtalho(Atalho a)
-    {
-        if (a.Enviar) { await EnviarAsync(a.Texto); return; }
-        _texto = a.Texto;
-        _focar = true;
-    }
 
     private AssistenteContextoTicket MontarCtx() => Origem switch
     {
@@ -857,7 +828,7 @@
                 _prefsLidas = true;
                 var prefs = await JS.InvokeAsync<string[]>("assistenteIA.lerPreferencias");
                 var mudou = false;
-                if (prefs?.Length > 0 && _modelos.Any(x => x.Nome == prefs[0]) && prefs[0] != _modelo) { _modelo = prefs[0]; mudou = true; }
+                // nível salvo no navegador não vale mais: a análise é sempre a mais completa
                 if (mudou) StateHasChanged();
             }
             if (_rolarFim)
@@ -950,19 +921,20 @@
 
     private Task EnviarAtalho(string texto) => EnviarAsync(texto);
 
-    private void PrepararPesquisaWeb()
-    {
-        if (!(_texto ?? "").StartsWith("Pesquise na web", StringComparison.OrdinalIgnoreCase))
-            _texto = "Pesquise na web: " + (_texto ?? "").Trim();
-        _focar = true;
-    }
 
     private async Task EnviarAsync(string? textoForcado = null)
     {
         if (_gerando || !Ativo) return;
 
         var texto = (textoForcado ?? _texto ?? "").Trim();
-        if (texto.Length == 0 && _pendentes.Count == 0) return;
+        if (texto.Length == 0 && _pendentes.Count == 0)
+        {
+            if (Origem == "geral") return;
+            // Enter com a caixa vazia: a IA analisa o atendimento inteiro
+            texto = Origem == "card"
+                ? "Analise esta negociação por completo: o que o lead precisa, se o sistema atende cada item e qual a próxima mensagem para ele."
+                : "Analise este ticket por completo: qual é o problema, a causa e como resolver.";
+        }
         var imagens = _pendentes.ToList();
 
         // Prints novos do cliente vão junto automaticamente (se o atendente não desmarcou)

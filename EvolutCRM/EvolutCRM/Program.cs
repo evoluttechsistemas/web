@@ -142,6 +142,7 @@ builder.Services.AddSingleton<ReuniaoConviteNotifier>();   // convites chegam na
 
 // Indique e Ganhe (página pública do cliente + tela interna)
 builder.Services.AddScoped<IndicacaoService>();
+builder.Services.AddScoped<ContratoService>();   // contratos: modelos, envio do link e assinatura eletrônica
 builder.Services.AddSignalR();
 
 // HELP Mobile (API + notificações push)
@@ -266,6 +267,7 @@ AbaService.RegistrarMeta(
 
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Reunioes), "Reuniões", "fas fa-video", "reunioes");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Indicacoes), "Indicações", "fas fa-handshake", "indicacoes");
+AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Contratos), "Contratos", "fas fa-file-signature", "contratos");
 
 AbaService.RegistrarMeta(
     typeof(EvolutCRM.Components.Pages.CadastroUsuarioStatus),
@@ -277,9 +279,11 @@ AbaService.RegistrarMeta(
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<EmailNotificacaoService>();
 
+// Com o UserState: a empresa das novidades é a do usuário logado (antes ficava sempre a 2)
 builder.Services.AddScoped<EvolutCRM.Services.ChangelogService>(sp =>
     new EvolutCRM.Services.ChangelogService(
-        builder.Configuration.GetConnectionString("Connection")!));
+        builder.Configuration.GetConnectionString("Connection")!,
+        sp.GetRequiredService<EvolutCRM.Services.UserState>()));
 
 
 builder.Services.AddHttpClient("openai", (sp, client) =>
@@ -370,6 +374,25 @@ builder.Services.AddServerSideBlazor()
 ========================= */
 
 var app = builder.Build();
+
+// Novidades do sistema: ao subir uma versão nova do HELP, libera as novidades que estavam aguardando.
+// Rodando pelo Visual Studio (Development) não libera nada, para não soltar antes da publicação.
+if (!app.Environment.IsDevelopment())
+{
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            var n = await EvolutCRM.Services.ChangelogService.LiberarNaAtualizacaoAsync(
+                builder.Configuration.GetConnectionString("Connection")!);
+            if (n > 0) LogHelper.Log($"[NOVIDADES] Versão nova do HELP: {n} novidade(s) liberada(s) para os usuários.");
+        }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[NOVIDADES] Falha ao liberar novidades na atualização: {ex.Message}");
+        }
+    });
+}
 
 /* =========================
    PIPELINE
@@ -541,6 +564,7 @@ _ = Task.Run(async () =>
 
 app.MapBlogEndpoints();
 app.MapMobileEndpoints();
+app.MapContratoEndpoints();   // página pública do contrato: visualizado, código e assinatura
 app.MapIndicacaoEndpoints();   // botão "Indique e ganhe" do sistema desktop
 
 // Download de backup dos clientes: link assinado gerado pela tela Backups dos Clientes (vale 2h).
@@ -556,7 +580,8 @@ app.MapGet("/api/backups-clientes/download", async (HttpContext http, string? p,
     }
     var usuario = (u ?? "").Trim().ToUpperInvariant();
     var permissoes = await admin.GetPermissoesUsuarioAsync(usuario);
-    if (!permissoes.Contains("ADMIN_ACESSAR"))
+    // ADMIN_ACESSAR (tela Backups dos Clientes) ou BACKUPS_CLIENTE_BAIXAR (botão Backups do ticket)
+    if (!permissoes.Contains("ADMIN_ACESSAR") && !permissoes.Contains(BackupFtpService.PermissaoTicket))
     {
         http.Response.StatusCode = StatusCodes.Status403Forbidden;
         await http.Response.WriteAsync("Usuário sem permissão.");

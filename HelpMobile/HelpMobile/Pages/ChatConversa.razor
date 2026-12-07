@@ -95,6 +95,10 @@
                                 <img class="mb-imagem" src="@Api.Url(m.ArquivoUrl)" alt="Imagem" loading="lazy" decoding="async"
                                      @onclick:stopPropagation="true" @onclick="() => imagemAberta = Api.Url(m.ArquivoUrl)" />
                             }
+                            else if (m.Tipo == "FILE" && !string.IsNullOrWhiteSpace(m.ArquivoUrl) && EhAudio(m.ArquivoNome))
+                            {
+                                <audio class="mb-audio-chat" controls preload="metadata" src="@Api.Url(m.ArquivoUrl)" @onclick:stopPropagation="true"></audio>
+                            }
                             else if (m.Tipo == "FILE" && !string.IsNullOrWhiteSpace(m.ArquivoUrl))
                             {
                                 <a class="mb-arquivo" href="@Api.Url(m.ArquivoUrl)" target="_blank" rel="noopener" @onclick:stopPropagation="true">
@@ -554,6 +558,7 @@
         _rolarFim = true;
         await JS.InvokeVoidAsync("helpMobile.limpar", _caixa);
         StateHasChanged();
+        await JS.InvokeVoidAsync("helpMobile.focar", _caixa);   // continua escrevendo com o teclado aberto
 
         _fila.Enqueue(prov.Codigo);
         if (!_processandoFila) _ = ProcessarFilaAsync();
@@ -732,9 +737,15 @@
     private static string Resumo(ChatMensagemDto m)
     {
         if (m.Tipo == "IMAGE") return "📷 Imagem";
+        if (m.Tipo == "FILE" && EhAudio(m.ArquivoNome)) return "🎤 Áudio";
         if (m.Tipo == "FILE") return "📎 " + (m.ArquivoNome ?? "Arquivo");
         return m.Texto.Length > 120 ? m.Texto[..120] + "…" : m.Texto;
     }
+
+    // Áudio do Chat Interno do HELP: vai como arquivo "Áudio 0:12.webm"
+    private static bool EhAudio(string? nome) =>
+        (nome ?? "").StartsWith("Áudio ", StringComparison.Ordinal) &&
+        new[] { ".webm", ".ogg", ".m4a", ".mp3", ".opus", ".wav" }.Any(e => (nome ?? "").EndsWith(e, StringComparison.OrdinalIgnoreCase));
 
     private static string Tamanho(long bytes) =>
         bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.0} MB" : $"{Math.Max(1, bytes / 1024)} KB";

@@ -25,6 +25,17 @@ window.helpMobile = (function () {
         if (el && el.tagName === 'TEXTAREA' && el.hasAttribute('data-auto-altura')) autoAltura(el);
     });
 
+    // ── Teclado continua aberto ao enviar ───────────────────────────────────
+    // Tocar no botão (Enviar, nota interna...) tirava o foco da caixa e o celular fechava o teclado.
+    // Barrando o mousedown dos botões da barra de escrever, o foco fica na caixa; o teclado só fecha
+    // quando a própria pessoa baixar. (O clique do botão continua funcionando normalmente.)
+    document.addEventListener('mousedown', (e) => {
+        const ativo = document.activeElement;
+        if (!ativo || ativo.tagName !== 'TEXTAREA' || !ativo.hasAttribute('data-auto-altura')) return;
+        const botao = e.target && e.target.closest ? e.target.closest('.mb-escrever button') : null;
+        if (botao) e.preventDefault();
+    }, true);
+
     // ── Maiúscula automática ─────────────────────────────────────────────────
     // Campos com autocapitalize="sentences": o teclado do celular já cuida disso,
     // mas no computador (teclado físico) o navegador ignora. Aqui a letra digitada
@@ -235,60 +246,64 @@ window.helpMobile = (function () {
         } catch { return null; }
     }
 
-    // ── Gravação de áudio (mesmo formato do gravador do HELP: Opus) ──────────
-    let gravador = null, pedacos = [], fluxo = null;
+    // ── Gravação de áudio: OGG/Opus de verdade (opus-recorder, WebAssembly) ──
+    // É o formato da mensagem de voz do WhatsApp. O MediaRecorder grava WebM (Android) ou MP4 (iPhone),
+    // e esses arquivos não abrem no celular do cliente quando vão como mensagem de voz.
+    let gravador = null, dadosAudio = null;
 
     /** Retorna 'ok' | 'inseguro' | 'negado' | 'sem-microfone' | 'falha' */
     async function audioIniciar() {
         if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'inseguro';
-        if (typeof MediaRecorder === 'undefined') return 'falha';
+        if (!window.Recorder || !Recorder.isRecordingSupported()) return 'falha';
+        audioCancelar();
+        dadosAudio = null;
+        const r = new Recorder({
+            encoderPath: 'js/vendor/opus/encoderWorker.min.js?v=8.0.5',
+            numberOfChannels: 1,
+            encoderApplication: 2048,
+            encoderSampleRate: 48000,
+            encoderBitRate: 32000,
+            mediaTrackConstraints: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+        r.ondataavailable = buf => { dadosAudio = buf; };
         try {
-            fluxo = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+            await r.start();
         } catch (e) {
+            try { r.close(); } catch { }
             if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) return 'negado';
             if (e && e.name === 'NotFoundError') return 'sem-microfone';
             return 'falha';
         }
-        const tipo = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
-            .find(m => MediaRecorder.isTypeSupported(m)) || '';
-        pedacos = [];
-        gravador = new MediaRecorder(fluxo, tipo ? { mimeType: tipo, audioBitsPerSecond: 32000 } : {});
-        gravador.ondataavailable = e => { if (e.data && e.data.size > 0) pedacos.push(e.data); };
-        gravador.start(250);
+        gravador = r;
         vibrar();
         return 'ok';
     }
 
-    function liberarMicrofone() {
-        try { fluxo && fluxo.getTracks().forEach(t => t.stop()); } catch { }
-        fluxo = null;
-    }
-
-    /** Para e devolve { base64, mimeType } (ou null se não estava gravando). */
+    /** Para e devolve { base64, mimeType } (ou null se não estava gravando ou o áudio saiu inválido). */
     function audioParar() {
         return new Promise(resolve => {
-            if (!gravador || gravador.state === 'inactive') { liberarMicrofone(); resolve(null); return; }
             const g = gravador;
+            if (!g) { resolve(null); return; }
             g.onstop = () => {
-                const tipo = g.mimeType || 'audio/webm';
-                const blob = new Blob(pedacos, { type: tipo });
-                gravador = null; pedacos = [];
-                liberarMicrofone();
-                const leitor = new FileReader();
-                leitor.onloadend = () => {
-                    const dataUrl = String(leitor.result || '');
-                    resolve({ base64: dataUrl.substring(dataUrl.indexOf(',') + 1), mimeType: tipo });
-                };
-                leitor.readAsDataURL(blob);
+                gravador = null;
+                const bytes = dadosAudio instanceof Uint8Array ? dadosAudio : new Uint8Array(dadosAudio || []);
+                dadosAudio = null;
+                if (bytes.length < 4 || bytes[0] !== 0x4F || bytes[1] !== 0x67 || bytes[2] !== 0x67 || bytes[3] !== 0x53) {
+                    resolve(null); return;   // não é OGG: não envia
+                }
+                let bin = '';
+                for (let i = 0; i < bytes.length; i += 0x8000)
+                    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+                resolve({ base64: btoa(bin), mimeType: 'audio/ogg; codecs=opus' });
             };
-            g.stop();
+            try { g.stop(); } catch { gravador = null; resolve(null); }
         });
     }
 
     function audioCancelar() {
-        try { if (gravador && gravador.state !== 'inactive') { gravador.onstop = null; gravador.stop(); } } catch { }
-        gravador = null; pedacos = [];
-        liberarMicrofone();
+        const g = gravador;
+        gravador = null; dadosAudio = null;
+        if (g) { try { g.onstop = null; g.stop(); } catch { } }
     }
 
     function descricaoDispositivo() {

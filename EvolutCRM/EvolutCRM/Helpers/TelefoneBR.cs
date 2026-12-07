@@ -57,8 +57,8 @@ namespace EvolutCRM.Helpers
             if (t.Length < 10) return v.ToList();
             if (!t.StartsWith("55")) t = "55" + t;
 
-            v.Add(t);                 // com DDI
-            v.Add(t.Substring(2));    // sem DDI
+            v.Add(t);             
+            v.Add(t.Substring(2));   
 
             if (t.Length >= 12)
             {
@@ -67,19 +67,16 @@ namespace EvolutCRM.Helpers
 
                 if (local.Length == 9 && local[0] == '9')
                 {
-                    // Celular com 9 → adiciona versão SEM 9
                     string sem9 = local.Substring(1);
                     v.Add("55" + ddd + sem9);
                     v.Add(ddd + sem9);
                 }
                 else if (local.Length == 8 && local[0] >= '6' && local[0] <= '9')
                 {
-                    // Celular sem 9 → adiciona versão COM 9 (só se parecer celular)
                     string com9 = "9" + local;
                     v.Add("55" + ddd + com9);
                     v.Add(ddd + com9);
                 }
-                // Fixo (local começa 2–5): não gera variante de 9
             }
 
             return v.ToList();

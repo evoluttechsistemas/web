@@ -44,7 +44,12 @@ public sealed partial class BoletoInterService
         public decimal Valor { get; set; }
         public DateTime DataMovimento { get; set; }
         public DateTime DataVencimento { get; set; }
+        /// <summary>Cadastro do cliente: S = paga por boleto; qualquer outro = PIX.</summary>
+        public string EmiteBoleto { get; set; } = "N";
+        public bool TemBoletoPdf { get; set; }
     }
+
+    private static bool ClienteBoleto(TituloCobrancaRow r) => (r.EmiteBoleto ?? "").Trim().Equals("S", StringComparison.OrdinalIgnoreCase);
 
     // Mesmos títulos da tela de cobrança (BxClienteService.ListarClientesCobrancaAsync), com o mínimo de dias de atraso
     private const string SqlTitulosCobranca = """
@@ -53,7 +58,9 @@ public sealed partial class BoletoInterService
                ISNULL(cli.Celular, '') AS Celular,
                ISNULL(rec.Valor, 0) AS Valor,
                ISNULL(rec.DataMovimento, rec.DataVencimento) AS DataMovimento,
-               rec.DataVencimento
+               rec.DataVencimento,
+               ISNULL(cli.EmiteBoleto, 'N') AS EmiteBoleto,
+               CAST(CASE WHEN DATALENGTH(rec.BoletoPdf) > 0 THEN 1 ELSE 0 END AS bit) AS TemBoletoPdf
         FROM ContaReceber rec
         INNER JOIN Cliente cli ON rec.CodCliente = cli.Codigo AND rec.CodEmp = cli.CodEmp
         WHERE rec.CodEmp = @Empresa
@@ -70,7 +77,7 @@ public sealed partial class BoletoInterService
     /// Mensagem de cobrança — o mesmo texto do botão "Cobrança" da tela Baixa a receber,
     /// com multa e juros do dia (RegraAtraso).
     /// </summary>
-    public static string MontarMensagemCobranca(string nome, IEnumerable<CobrancaTituloDto> titulos)
+    public static string MontarMensagemCobranca(string nome, IEnumerable<CobrancaTituloDto> titulos, string? pagamento = null)
     {
         var lista = titulos.OrderBy(t => t.DataVencimento).ToList();
         var sb = new StringBuilder();
@@ -83,6 +90,11 @@ public sealed partial class BoletoInterService
         sb.AppendLine();
         sb.AppendLine($"Total: {lista.Sum(t => t.ValorComJuros).ToString("C", CobrancaBr)}");
         sb.AppendLine();
+        if (!string.IsNullOrWhiteSpace(pagamento))
+        {
+            sb.AppendLine(pagamento.Trim());
+            sb.AppendLine();
+        }
         sb.AppendLine("Qualquer dúvida, estou à disposição!");
         return sb.ToString().TrimEnd();
     }
@@ -127,7 +139,9 @@ public sealed partial class BoletoInterService
                 MaiorAtraso = dtos.Max(t => t.DiasAtraso),
                 Mensagem = MontarMensagemCobranca(primeiro.Nome.Trim(), dtos),
                 ClienteNaLista = naLista.Contains(g.Key),
-                Acao = "ENVIAR"
+                Acao = "ENVIAR",
+                FormaPagamento = ClienteBoleto(primeiro) ? "BOLETO" : "PIX",
+                BoletosComPdf = g.Count(t => t.TemBoletoPdf)
             };
             var celular = CelularWhatsApp(primeiro.Celular);
             if (p.ClienteNaLista) (p.Acao, p.Motivo) = ("PULAR", "Cliente na lista de não cobrar automático");
@@ -140,7 +154,9 @@ public sealed partial class BoletoInterService
 
     /// <summary>Grava o lote e os clientes. Quem envia é o servidor, 1 cliente por minuto.</summary>
     /// <param name="selecionados">Clientes marcados na prévia (null = todos que podem entrar).</param>
-    public async Task<int> IniciarCobrancaAsync(int diasMinimos, int instancia, IReadOnlyCollection<int>? selecionados = null)
+    /// <param name="comPagamento">Envia junto o link PIX (clientes PIX) ou o PDF do boleto (clientes boleto).</param>
+    public async Task<int> IniciarCobrancaAsync(int diasMinimos, int instancia, IReadOnlyCollection<int>? selecionados = null,
+        bool comPagamento = false)
     {
         var ctx = await AutorizarAsync();
         await GarantirTabelasCobrancaAsync();
@@ -154,6 +170,9 @@ public sealed partial class BoletoInterService
         await conn.OpenAsync();
         if (!await InstanciaConectadaAsync(conn, ctx.Empresa, instancia))
             throw new InvalidOperationException("Selecione uma instância do WhatsApp conectada.");
+        if (comPagamento && fazer.Any(p => p.FormaPagamento == "PIX")
+            && string.IsNullOrWhiteSpace((await ConfigMercadoPagoAsync(conn, ctx.Empresa)).Token))
+            throw new InvalidOperationException("Para mandar o link PIX, configure o Mercado Pago no cadastro (o mesmo do botão Gerar Link PIX).");
 
         int lote;
         await using (var tx = await conn.BeginTransactionAsync())
@@ -165,10 +184,11 @@ public sealed partial class BoletoInterService
             if (andamento > 0)
                 throw new InvalidOperationException("Já existe uma cobrança automática em andamento ou pausada. Continue ou cancele antes de iniciar outra.");
             lote = await conn.ExecuteScalarAsync<int>("""
-                INSERT INTO dbo.CobrancaLote (CodEmp, NomeEmpresa, Usuario, Instancia, DiasMinimo, Status, ProximoEm)
+                INSERT INTO dbo.CobrancaLote (CodEmp, NomeEmpresa, Usuario, Instancia, DiasMinimo, ComPagamento, Status, ProximoEm)
                 OUTPUT INSERTED.Codigo
-                VALUES (@Empresa, @NomeEmpresa, @Usuario, @Instancia, @Dias, 'ATIVO', GETDATE());
-                """, new { ctx.Empresa, NomeEmpresa = ctx.NomeEmpresa ?? "", ctx.Usuario, Instancia = instancia, Dias = diasMinimos }, tx);
+                VALUES (@Empresa, @NomeEmpresa, @Usuario, @Instancia, @Dias, @ComPagamento, 'ATIVO', GETDATE());
+                """, new { ctx.Empresa, NomeEmpresa = ctx.NomeEmpresa ?? "", ctx.Usuario, Instancia = instancia, Dias = diasMinimos,
+                    ComPagamento = comPagamento }, tx);
             await conn.ExecuteAsync("""
                 INSERT INTO dbo.CobrancaLoteItem (CodLote, Ordem, CodCliente, Cliente, Telefone, Titulos, Valor, Status)
                 VALUES (@Lote, @Ordem, @CodCliente, @Cliente, @Telefone, @Titulos, @Valor, 'PENDENTE');
@@ -177,7 +197,8 @@ public sealed partial class BoletoInterService
             await tx.CommitAsync();
         }
         await LogAsync(ctx, "COBRANCA_LOTE", $"Cobrança automática {lote} iniciada; atraso mínimo {diasMinimos} dia(s); "
-            + $"{fazer.Count} clientes; total {fazer.Sum(p => p.Valor).ToString("C", CobrancaBr)}; instância {instancia}.");
+            + $"{fazer.Count} clientes; total {fazer.Sum(p => p.Valor).ToString("C", CobrancaBr)}; instância {instancia}"
+            + (comPagamento ? "; com link PIX / boleto." : "."));
         return lote;
     }
 
@@ -189,7 +210,8 @@ public sealed partial class BoletoInterService
         await using var conn = Conexao();
         var lote = await conn.QuerySingleOrDefaultAsync<CobrancaLote>("""
             SELECT TOP (1) l.Codigo, l.Status, ISNULL(l.Motivo, '') Motivo, l.Usuario,
-              ISNULL(w.Nome, CAST(l.Instancia AS varchar(20))) Instancia, l.DiasMinimo, l.CriadoEm, l.ProximoEm
+              ISNULL(w.Nome, CAST(l.Instancia AS varchar(20))) Instancia, l.DiasMinimo, ISNULL(l.ComPagamento, 0) ComPagamento,
+              l.CriadoEm, l.ProximoEm
             FROM dbo.CobrancaLote l
             LEFT JOIN WhatsAppInstancia w ON w.Codigo = l.Instancia AND w.CodEmp = l.CodEmp
             WHERE l.CodEmp = @Empresa
@@ -319,6 +341,7 @@ public sealed partial class BoletoInterService
         public string Usuario { get; set; } = "";
         public int Instancia { get; set; }
         public int DiasMinimo { get; set; }
+        public bool ComPagamento { get; set; }
     }
 
     private sealed class CobrancaItemExec
@@ -338,7 +361,7 @@ public sealed partial class BoletoInterService
         List<CobrancaLoteExec> lotes;
         await using (var conn = Conexao())
             lotes = (await conn.QueryAsync<CobrancaLoteExec>("""
-                SELECT Codigo, CodEmp, NomeEmpresa, Usuario, Instancia, DiasMinimo
+                SELECT Codigo, CodEmp, NomeEmpresa, Usuario, Instancia, DiasMinimo, ISNULL(ComPagamento, 0) ComPagamento
                 FROM dbo.CobrancaLote
                 WHERE Status = 'ATIVO' AND (ProximoEm IS NULL OR ProximoEm <= GETDATE());
                 """)).ToList();
@@ -479,13 +502,58 @@ public sealed partial class BoletoInterService
 
             var dtos = ParaDto(rows);
             var total = dtos.Sum(t => t.ValorComJuros);
-            var texto = MontarMensagemCobranca(rows[0].Nome.Trim(), dtos);
+
+            // Forma de pagamento junto (opção marcada ao iniciar): link PIX ou PDF dos boletos
+            string? pagamento = null, nota = "";
+            var boletos = new List<int>();
+            if (l.ComPagamento)
+            {
+                if (ClienteBoleto(rows[0]))
+                {
+                    boletos = rows.Where(r => r.TemBoletoPdf).OrderBy(r => r.DataVencimento).Select(r => r.Codigo).ToList();
+                    var semPdf = rows.Count - boletos.Count;
+                    if (boletos.Count > 0)
+                        pagamento = boletos.Count == 1 ? "Segue o boleto para pagamento." : "Seguem os boletos para pagamento.";
+                    if (semPdf > 0) nota += $" · {semPdf} título(s) sem boleto emitido no HELP";
+                }
+                else
+                {
+                    var (url, erro) = await GerarLinkPixCobrancaAsync(conn, ctx.Empresa, rows[0].Nome.Trim(), total, rows.Select(r => r.Codigo));
+                    if (url != null)
+                    {
+                        pagamento = $"Para pagar via PIX, é só acessar o link abaixo (válido por 24 horas):\n{url}";
+                        nota += " · com link PIX";
+                    }
+                    else nota += " · sem link PIX (" + erro + ")";
+                }
+            }
+            var texto = MontarMensagemCobranca(rows[0].Nome.Trim(), dtos, pagamento);
 
             var numero = await EnviarTextoInternoAsync(ctx.Empresa, l.Instancia, telefone, texto);
             await LogAsync(ctx, "WHATSAPP_COBRANCA",
                 $"Cliente {item.CodCliente}; lote {l.Codigo}; {dtos.Count} título(s); total {total.ToString("C", CobrancaBr)}; "
-                + $"enviado para {numero} pela instância {l.Instancia} (cobrança automática).");
-            return new("ENVIADO", $"{dtos.Count} título(s) · {total.ToString("C", CobrancaBr)} · enviado para {numero}.",
+                + $"enviado para {numero} pela instância {l.Instancia} (cobrança automática){nota}.");
+
+            // Os PDFs vão depois do texto, um por título (mesmo envio do botão do boleto)
+            int enviados = 0, falhas = 0;
+            foreach (var titulo in boletos)
+            {
+                try
+                {
+                    await Task.Delay(1500);
+                    await EnviarWhatsAppInternoAsync(ctx, titulo, l.Instancia, telefone, null);
+                    enviados++;
+                }
+                catch (Exception ex)
+                {
+                    falhas++;
+                    logger.LogWarning(ex, "Cobrança {Lote}: boleto do título {Titulo} não foi enviado.", l.Codigo, titulo);
+                }
+            }
+            if (boletos.Count > 0)
+                nota += $" · {enviados} boleto(s) enviado(s)" + (falhas > 0 ? $", {falhas} com erro (envie pela tela)" : "");
+
+            return new("ENVIADO", $"{dtos.Count} título(s) · {total.ToString("C", CobrancaBr)} · enviado para {numero}{nota}.",
                 true, false, dtos.Count, total);
         }
         catch (Exception ex)
@@ -535,6 +603,54 @@ public sealed partial class BoletoInterService
             WHERE Codigo = @Lote AND Status = 'ATIVO';
             """, new { Lote = lote, Motivo = Corta(motivo, 500) });
         if (n == 1) await LogAsync(ctx, "COBRANCA_LOTE", Corta($"Cobrança automática {lote} pausada automaticamente: {motivo}", 900));
+    }
+
+    // ───────────── link PIX (Mercado Pago, o mesmo do botão "Gerar Link PIX" da Baixa a receber) ─────────────
+
+    private static async Task<(string Email, string Cpf, string Token)> ConfigMercadoPagoAsync(SqlConnection conn, int empresa) =>
+        await conn.QueryFirstOrDefaultAsync<(string Email, string Cpf, string Token)>("""
+            SELECT TOP 1 ISNULL(EmailMercadoPago, ''), ISNULL(CPFMercadoPago, ''), LTRIM(RTRIM(ISNULL(TokenMercadoPago, '')))
+            FROM Cliente
+            WHERE CodEmp = @Empresa AND TipoCliente = 'PIX' AND TipoPIX = 'MercadoPago';
+            """, new { Empresa = empresa });
+
+    /// <summary>Gera a cobrança PIX no Mercado Pago (vale 24 h) e devolve o link de pagamento.</summary>
+    private async Task<(string? Url, string Erro)> GerarLinkPixCobrancaAsync(SqlConnection conn, int empresa, string nome,
+        decimal valor, IEnumerable<int> titulos)
+    {
+        var cfg = await ConfigMercadoPagoAsync(conn, empresa);
+        if (string.IsNullOrWhiteSpace(cfg.Token)) return (null, "Mercado Pago não configurado");
+        try
+        {
+            var request = new MercadoPago.Client.Payment.PaymentCreateRequest
+            {
+                TransactionAmount = Math.Round(valor, 2),
+                Description = Corta($"Mensalidade cliente: {nome} Títulos: {string.Join(", ", titulos)}", 250),
+                PaymentMethodId = "pix",
+                DateOfExpiration = DateTime.Now.AddHours(24),
+                Payer = new MercadoPago.Client.Payment.PaymentPayerRequest
+                {
+                    Email = cfg.Email,
+                    FirstName = nome,
+                    LastName = "Cliente",
+                    Identification = new MercadoPago.Client.Common.IdentificationRequest
+                    {
+                        Type = "CPF",
+                        Number = new string((cfg.Cpf ?? "").Where(char.IsDigit).ToArray())
+                    }
+                }
+            };
+            // Token por requisição (não mexe na configuração global usada pela tela)
+            var payment = await new MercadoPago.Client.Payment.PaymentClient()
+                .CreateAsync(request, new MercadoPago.Client.RequestOptions { AccessToken = cfg.Token });
+            var url = payment?.PointOfInteraction?.TransactionData?.TicketUrl;
+            return string.IsNullOrWhiteSpace(url) ? (null, "o Mercado Pago não devolveu o link") : (url, "");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Cobrança automática: falha ao gerar o link PIX.");
+            return (null, Corta(ex.Message, 150));
+        }
     }
 
     /// <summary>
@@ -592,6 +708,8 @@ public sealed partial class BoletoInterService
                 AtualizadoEm  DATETIME      NOT NULL CONSTRAINT DF_CobrancaLote_Atual DEFAULT (GETDATE()),
                 ProximoEm     DATETIME      NULL
             );
+            IF COL_LENGTH('dbo.CobrancaLote', 'ComPagamento') IS NULL
+                ALTER TABLE dbo.CobrancaLote ADD ComPagamento BIT NOT NULL CONSTRAINT DF_CobrancaLote_ComPag DEFAULT (0);
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_CobrancaLote_Status' AND object_id = OBJECT_ID('dbo.CobrancaLote'))
                 CREATE INDEX IX_CobrancaLote_Status ON dbo.CobrancaLote (Status, CodEmp);
             IF OBJECT_ID('dbo.CobrancaLoteItem', 'U') IS NULL

@@ -36,7 +36,9 @@
     <script src="/js/assistente-ia.js?v=1"></script>
     <script src="_framework/blazor.web.js" autostart="false"></script>
     <script src="/js/screen-recorder.js"></script>
-    <script src="js/ticketAudio.js"></script>
+    <script src="/js/vendor/opus/recorder.min.js?v=8.0.5"></script>
+    <script src="/js/ticketAudio.js?v=2"></script>
+    <script src="/js/chat-audio.js?v=1"></script>
     <script src="/js/Acesso-Remoto.js"></script>
     <script src="/js/respostas-rapidas.js?v=2"></script>
 
@@ -270,24 +272,32 @@
     </script>
 
     <script>
+            // Novidades do sistema (ChangelogModal.razor). Resolve 'ok' (Entendi) ou 'depois' (Ver depois).
             window.clShowModal = (id, itens) => {
                 document.getElementById('cl-blazor-root')?.remove();
+                const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+                const slug = s => String(s ?? '').replace(/[^a-zA-Z0-9_\-]/g, '');
+                const icone = s => String(s ?? '').replace(/[^a-z0-9\- ]/gi, '') || 'ti-sparkles';
 
                 const overlay = document.createElement('div');
                 overlay.id = 'cl-blazor-root';
                 overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit';
 
                 const modal = document.createElement('div');
-                modal.style.cssText = 'background:#1e293b;border:1px solid rgba(255,255,255,0.1);border-radius:16px;width:100%;max-width:520px;max-height:85vh;display:flex;flex-direction:column;overflow:hidden;color:#e2e8f0';
+                modal.setAttribute('role', 'dialog');
+                modal.setAttribute('aria-modal', 'true');
+                modal.setAttribute('aria-label', 'Novidades do sistema');
+                modal.style.cssText = 'background:#1e293b;border:1px solid rgba(255,255,255,0.1);border-radius:16px;width:100%;max-width:560px;max-height:85vh;display:flex;flex-direction:column;overflow:hidden;color:#e2e8f0;box-shadow:0 20px 60px rgba(0,0,0,.45)';
 
+                const qtd = itens.length;
                 const header = `
                         <div style="padding:20px 24px 16px;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;gap:12px;flex-shrink:0">
                             <div style="width:40px;height:40px;border-radius:10px;background:rgba(59,130,246,0.2);display:flex;align-items:center;justify-content:center;flex-shrink:0">
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2H22l-6 4.4 2.3 7.2L12 16.4 5.7 20.8 8 13.6 2 9.2h7.6z"/></svg>
                             </div>
                             <div>
-                                <div style="font-size:15px;font-weight:600;color:#f1f5f9">Novidades do sistema</div>
-                                <div style="font-size:12px;color:#94a3b8;margin-top:1px">Confira o que foi atualizado</div>
+                                <div style="font-size:15px;font-weight:600;color:#f1f5f9">Novidades do HELP</div>
+                                <div style="font-size:12px;color:#94a3b8;margin-top:1px">${qtd} ${qtd === 1 ? 'atualização' : 'atualizações'} desde a sua última visita</div>
                             </div>
                         </div>`;
 
@@ -299,53 +309,51 @@
                     REMOCAO: 'background:rgba(239,68,68,0.15);color:#f87171'
                 };
 
-                let bodyHtml = '<div style="overflow-y:auto;padding:12px 16px;flex:1;display:flex;flex-direction:column;gap:2px">';
+                let bodyHtml = '<div style="overflow-y:auto;padding:12px 16px;flex:1;display:flex;flex-direction:column;gap:4px">';
                 itens.forEach(item => {
                     const cor = tipoCor[item.tipoAlteracao] || tipoCor.MELHORIA;
-                    const label = tipoLabel[item.tipoAlteracao] || item.tipoAlteracao;
-                    const destaque = item.destaque ? 'background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2)' : 'border:1px solid transparent';
-                    const clicavel = item.referencia ? 'cursor:pointer;' : '';
-                    const onclick = item.referencia ? `onclick="window.open('/curso-tutorial/${item.codEmp}/${item.referencia}', '_blank')"` : '';
-
-                    const verDocBtn = item.referencia ? `
-                    <div style="margin-top:8px">
-                        <span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:#1d4ed8;background:#dbeafe;border:1px solid #93c5fd;border-radius:6px;padding:3px 9px;">
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                            Abrir documentação
-                        </span>
-                    </div>` : '';
-
-                    const fundoItem = item.referencia
-                        ? 'background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.25);'
-                        : destaque;
+                    const label = tipoLabel[item.tipoAlteracao] || esc(item.tipoAlteracao);
+                    const ref = slug(item.referencia);
+                    const fundo = ref ? 'background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.25);cursor:pointer;'
+                        : item.destaque ? 'background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);'
+                        : 'border:1px solid transparent;';
+                    const attrRef = ref ? `data-cl-doc="/curso-tutorial/${Number(item.codEmp) || 0}/${ref}"` : '';
+                    const verDoc = ref ? `
+                        <div style="margin-top:8px">
+                            <span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:#1d4ed8;background:#dbeafe;border:1px solid #93c5fd;border-radius:6px;padding:3px 9px;">
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                                Ver como funciona
+                            </span>
+                        </div>` : '';
 
                     bodyHtml += `
-                    <div style="display:flex;gap:12px;align-items:flex-start;padding:10px;border-radius:10px;${fundoItem}${clicavel}" ${onclick}>
+                    <div style="display:flex;gap:12px;align-items:flex-start;padding:10px;border-radius:10px;${fundo}" ${attrRef}>
                         <div style="width:32px;height:32px;border-radius:8px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:16px;color:#94a3b8">
-                            <i class="ti ${item.icone}"></i>
+                            <i class="ti ${icone(item.icone)}"></i>
                         </div>
                         <div style="flex:1;min-width:0">
                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px">
-                                <span style="font-size:13px;font-weight:500;color:#f1f5f9">${item.titulo}</span>
+                                <span style="font-size:13.5px;font-weight:600;color:#f1f5f9">${esc(item.titulo)}</span>
                                 <span style="font-size:11px;font-weight:500;padding:2px 7px;border-radius:20px;${cor}">${label}</span>
+                                ${item.data ? `<span style="font-size:11px;color:#64748b">${esc(item.data)}</span>` : ''}
                             </div>
-                            ${item.descricao ? `<p style="font-size:12px;color:#94a3b8;margin:0;line-height:1.5">${item.descricao}</p>` : ''}
-                            ${verDocBtn}
+                            ${item.descricao ? `<p style="font-size:12.5px;color:#94a3b8;margin:0;line-height:1.55;white-space:pre-line">${esc(item.descricao)}</p>` : ''}
+                            ${verDoc}
                         </div>
                     </div>`;
                 });
                 bodyHtml += '</div>';
 
-                const versoes = [...new Set(itens.map(i => 'v' + i.versao))].join(' · ');
+                const versoes = [...new Set(itens.map(i => i.versao).filter(Boolean))].map(v => 'v' + esc(v)).join(' · ');
                 const footer = `
-                        <div style="padding:14px 20px;border-top:1px solid rgba(255,255,255,0.08);display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
-                            <span style="font-size:12px;color:#64748b;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);border-radius:20px;padding:3px 10px">${versoes}</span>
-                            <div style="display:flex;gap:8px">
-                                <button id="cl-btn-depois" style="display:flex;align-items:center;gap:5px;padding:7px 14px;border-radius:8px;font-size:13px;background:transparent;border:1px solid rgba(255,255,255,0.15);color:#94a3b8;cursor:pointer">
+                        <div style="padding:14px 20px;border-top:1px solid rgba(255,255,255,0.08);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0">
+                            <span style="font-size:12px;color:#64748b">${versoes}</span>
+                            <div style="display:flex;gap:8px;margin-left:auto">
+                                <button id="cl-btn-depois" type="button" style="display:flex;align-items:center;gap:5px;padding:8px 14px;border-radius:8px;font-size:13px;background:transparent;border:1px solid rgba(255,255,255,0.15);color:#94a3b8;cursor:pointer">
                                     <i class="ti ti-clock"></i> Ver depois
                                 </button>
-                                <button id="cl-btn-ok" style="display:flex;align-items:center;gap:5px;padding:7px 14px;border-radius:8px;font-size:13px;background:#3b82f6;border:none;color:#fff;cursor:pointer;font-weight:500">
-                                    <i class="ti ti-check"></i> Não Mostrar Mais
+                                <button id="cl-btn-ok" type="button" style="display:flex;align-items:center;gap:5px;padding:8px 16px;border-radius:8px;font-size:13px;background:#3b82f6;border:none;color:#fff;cursor:pointer;font-weight:600">
+                                    <i class="ti ti-check"></i> Entendi
                                 </button>
                             </div>
                         </div>`;
@@ -354,9 +362,16 @@
                 overlay.appendChild(modal);
                 document.body.appendChild(overlay);
 
+                modal.querySelectorAll('[data-cl-doc]').forEach(el =>
+                    el.addEventListener('click', () => window.open(el.getAttribute('data-cl-doc'), '_blank', 'noopener')));
+
                 return new Promise(resolve => {
-                    document.getElementById('cl-btn-depois').onclick = () => { overlay.remove(); resolve('depois'); };
-                    document.getElementById('cl-btn-ok').onclick = () => { overlay.remove(); resolve('ok'); };
+                    const fechar = r => { overlay.remove(); document.removeEventListener('keydown', tecla); resolve(r); };
+                    const tecla = e => { if (e.key === 'Escape') fechar('depois'); };
+                    document.addEventListener('keydown', tecla);
+                    document.getElementById('cl-btn-depois').onclick = () => fechar('depois');
+                    document.getElementById('cl-btn-ok').onclick = () => fechar('ok');
+                    document.getElementById('cl-btn-ok').focus();
                 });
             };
 
