@@ -70,9 +70,9 @@ namespace EvolutCRM.Services
             if (codEmp <= 0 || codCliente <= 0 || string.IsNullOrWhiteSpace(usuario) || usuario.Trim().Length > 100)
                 throw new InvalidOperationException("O cliente ou o usuário da confirmação é inválido.");
 
-            var arquivos = string.IsNullOrWhiteSpace(nomeBusca)
+            var arquivos = nomeBusca is null
                 ? (await _ftp.ListarDoClienteAsync(codCliente, codEmp, forcar: true)).Arquivos
-                : await _ftp.BuscarPorNomeExatoAsync(nomeBusca, forcar: true);
+                : await _ftp.ListarParaConfirmacaoAsync(nomeBusca, forcar: true);
             var arquivo = arquivos.FirstOrDefault(x => x.Caminho == selecionado.Caminho
                 && x.Modificado == selecionado.Modificado && x.Tamanho == selecionado.Tamanho);
             if (arquivo == null || !PodeConfirmarArquivo(arquivo, DateTime.Now))

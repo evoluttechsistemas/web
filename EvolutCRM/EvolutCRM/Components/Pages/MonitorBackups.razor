@@ -29,7 +29,11 @@
         --mb-rad: 14px;
         --mb-rad-sm: 10px;
         --mb-tr: .16s ease;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
         height: 100%;
+        container-type: inline-size;
         overflow-y: auto;
         background: var(--mb-bg);
         font-family: 'IBM Plex Sans', sans-serif;
@@ -398,7 +402,7 @@
         background: var(--mb-card);
         border: 1px solid var(--mb-line);
         border-radius: var(--mb-rad);
-        overflow: hidden;
+        overflow-x: auto;
         box-shadow: 0 1px 3px rgba(15,23,42,.05);
     }
 
@@ -406,6 +410,30 @@
         width: 100%;
         border-collapse: collapse;
     }
+
+    .mb-monitor-table {
+        table-layout: fixed;
+    }
+
+    .mb-never-synced .mb-table {
+        table-layout: fixed;
+        overflow-wrap: anywhere;
+    }
+
+    .mb-never-synced .mb-table th {
+        box-sizing: border-box;
+    }
+
+    .mb-never-synced .mb-table th:nth-child(2) { width: 25%; }
+    .mb-never-synced .mb-table th:nth-child(3) { width: 26%; }
+    .mb-never-synced .mb-table th:nth-child(4) { width: 128px; }
+    .mb-never-synced .mb-badge { white-space: normal; }
+
+    .mb-monitor-table .mb-col-status { width: 115px; }
+    .mb-monitor-table .mb-col-data { width: 145px; }
+    .mb-monitor-table .mb-col-versao { width: 76px; }
+    .mb-monitor-table .mb-col-syncs { width: 66px; }
+    .mb-monitor-table .mb-col-acoes { width: 126px; }
 
         .mb-table thead th {
             text-align: left;
@@ -466,6 +494,13 @@
         font-size: 12.5px;
         color: var(--mb-ink2);
         vertical-align: middle;
+    }
+
+    .mb-monitor-table thead th,
+    .mb-monitor-table td {
+        padding-inline: 10px;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 
     .mb-cli {
@@ -776,6 +811,7 @@
         font: inherit;
         font-size: 12px;
         font-weight: 700;
+        white-space: nowrap;
         cursor: pointer;
     }
 
@@ -811,6 +847,7 @@
     }
 
     .mb-ftp-dialog {
+        box-sizing: border-box;
         width: min(620px, 100%);
         max-height: 85vh;
         overflow: auto;
@@ -861,7 +898,9 @@
         .mb-wrap {
             padding: 16px 14px 32px;
         }
+    }
 
+    @@container (max-width: 900px) {
         .mb-table-card {
             display: none;
         }
@@ -898,7 +937,21 @@
         }
     }
 
-    @@media (max-width: 520px) {
+    @@container (max-width: 520px) {
+        .mb-never-synced .mb-table th:nth-child(2),
+        .mb-never-synced .mb-table td:nth-child(2) {
+            display: none;
+        }
+
+        .mb-never-synced .mb-table th,
+        .mb-never-synced .mb-table td {
+            padding-inline: 8px;
+        }
+
+        .mb-never-synced .mb-cli-ava {
+            display: none;
+        }
+
         .mb-stats {
             grid-template-columns: repeat(2, 1fr);
         }
@@ -1370,7 +1423,17 @@
             }
             else
             {
-                <table class="mb-table">
+                <table class="mb-table mb-monitor-table">
+                    <colgroup>
+                        <col />
+                        <col class="mb-col-status" />
+                        <col class="mb-col-data" />
+                        <col />
+                        <col />
+                        <col class="mb-col-versao" />
+                        <col class="mb-col-syncs" />
+                        <col class="mb-col-acoes" />
+                    </colgroup>
                     <thead>
                         <tr>
                             <th class="@SortClass("nome")" @onclick='() => Ordenar("nome")'>Cliente <span class="mb-sort-ico">@SortArrow("nome")</span></th>
@@ -1582,10 +1645,10 @@
             <h2 id="mb-ftp-titulo">Confirmar backup no FTP</h2>
             <p><strong>Cód. @confirmacao.Cliente · @confirmacao.Nome</strong></p>
             <form class="mb-ftp-search" @onsubmit="BuscarArquivoFtpAsync" @onsubmit:preventDefault>
-                <input aria-label="Nome completo do arquivo" placeholder="Nome completo do arquivo, com extensão"
+                <input aria-label="Filtrar por nome do arquivo (opcional)" placeholder="Filtrar por nome (opcional)"
                        @bind="_buscaArquivoFtp" @bind:event="oninput" maxlength="260" disabled="@_ocupadoFtp" />
-                <button class="mb-ticket-btn" type="submit" disabled="@(_ocupadoFtp || string.IsNullOrWhiteSpace(_buscaArquivoFtp))">
-                    Buscar no FTP
+                <button class="mb-ticket-btn" type="submit" disabled="@_ocupadoFtp">
+                    @(string.IsNullOrWhiteSpace(_buscaArquivoFtp) ? "Ver arquivos do FTP" : "Buscar no FTP")
                 </button>
             </form>
 
@@ -1599,24 +1662,33 @@
             }
             else if (_arquivosFtp.Count == 0)
             {
-                <p>Nenhum arquivo com data válida foi encontrado. Busque pelo nome completo se souber qual arquivo pertence ao cliente.</p>
+                <p>Nenhum arquivo com data válida nesta lista. Use <strong>Ver arquivos do FTP</strong> ou filtre pelo nome.</p>
             }
             else
             {
                 <fieldset>
                     <legend>Selecione o arquivo que pertence a este cliente</legend>
-                    @foreach (var arquivo in _arquivosFtp)
+                    @foreach (var arquivo in _arquivosFtp.Take(_limiteArquivosFtp))
                     {
                         <label class="mb-ftp-arquivo" @key="arquivo.Caminho">
                             <input type="radio" name="mb-arquivo-ftp" checked="@(_arquivoFtpSelecionado == arquivo)"
                                    @onchange="() => _arquivoFtpSelecionado = arquivo" />
                             <span>
-                                <strong>@arquivo.Caminho</strong><br />
+                                <strong>@arquivo.Nome</strong>
+                                @if (arquivo.Caminho != arquivo.Nome)
+                                {
+                                    <small> · @arquivo.Caminho</small>
+                                }
+                                <br />
                                 @arquivo.Modificado?.ToString("dd/MM/yyyy HH:mm") · @FormatarTamanho(arquivo.Tamanho)
                             </span>
                         </label>
                     }
                 </fieldset>
+                @if (_arquivosFtp.Count > _limiteArquivosFtp)
+                {
+                    <button class="mb-ticket-btn" type="button" @onclick="() => _limiteArquivosFtp += 30">Ver mais arquivos</button>
+                }
                 <p>Os cinco dias são contados a partir da data exibida no arquivo.</p>
             }
             <div class="mb-backup-actions">
@@ -1717,6 +1789,7 @@
     private string? _confirmacaoFtpSucesso;
     private string _buscaArquivoFtp = "";
     private string? _nomeBuscadoFtp;
+    private int _limiteArquivosFtp = 30;
     private List<BackupFtpItem> _arquivosFtp = new();
     private BackupFtpItem? _arquivoFtpSelecionado;
     private int _versaoAtualizacao;
@@ -1753,12 +1826,13 @@
         _erroFtp = null;
         _arquivoFtpSelecionado = null;
         _arquivosFtp.Clear();
+        _limiteArquivosFtp = 30;
         try
         {
-            _nomeBuscadoFtp = string.IsNullOrWhiteSpace(nomeBusca) ? null : nomeBusca;
+            _nomeBuscadoFtp = nomeBusca;
             var arquivos = _nomeBuscadoFtp is null
                 ? (await BackupFtp.ListarDoClienteAsync(confirmacao.Cliente, confirmacao.Empresa, forcar: true)).Arquivos
-                : await BackupFtp.BuscarPorNomeExatoAsync(_nomeBuscadoFtp, forcar: true);
+                : await BackupFtp.ListarParaConfirmacaoAsync(_nomeBuscadoFtp, forcar: false);
             var agora = DateTime.Now;
             _arquivosFtp = arquivos.Where(x => MonitorBackupService.PodeConfirmarArquivo(x, agora)).ToList();
         }

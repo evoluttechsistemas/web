@@ -247,16 +247,15 @@ public sealed class BackupFtpService(IConfiguration config)
         return r;
     }
 
-    public async Task<List<BackupFtpItem>> BuscarPorNomeExatoAsync(string nome, bool forcar, CancellationToken ct = default)
+    public async Task<List<BackupFtpItem>> ListarParaConfirmacaoAsync(string filtro, bool forcar, CancellationToken ct = default)
     {
         if (!Configurado) throw new InvalidOperationException("FTP de backups não configurado.");
 
-        nome = nome.Trim();
-        if (nome.Length == 0 || nome.Contains('/') || nome.Contains('\\'))
-            throw new InvalidOperationException("Informe o nome completo do arquivo, incluindo a extensão.");
-
+        filtro = filtro.Trim();
         return (await TudoAsync(forcar, ct))
-            .Where(x => string.Equals(x.Nome, nome, StringComparison.OrdinalIgnoreCase))
+            .Where(x => MonitorBackupService.PodeConfirmarArquivo(x, DateTime.Now)
+                && x.Nome.Contains(filtro, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(x => x.Caminho)
             .OrderByDescending(x => x.Modificado)
             .ToList();
     }
