@@ -247,6 +247,20 @@ public sealed class BackupFtpService(IConfiguration config)
         return r;
     }
 
+    public async Task<List<BackupFtpItem>> BuscarPorNomeExatoAsync(string nome, bool forcar, CancellationToken ct = default)
+    {
+        if (!Configurado) throw new InvalidOperationException("FTP de backups não configurado.");
+
+        nome = nome.Trim();
+        if (nome.Length == 0 || nome.Contains('/') || nome.Contains('\\'))
+            throw new InvalidOperationException("Informe o nome completo do arquivo, incluindo a extensão.");
+
+        return (await TudoAsync(forcar, ct))
+            .Where(x => string.Equals(x.Nome, nome, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(x => x.Modificado)
+            .ToList();
+    }
+
     /// <summary>O CPF/CNPJ aparece no nome (sozinho entre separadores, ou o CNPJ junto com outros números).</summary>
     private static bool NomeTemDocumento(string nome, string documento)
     {

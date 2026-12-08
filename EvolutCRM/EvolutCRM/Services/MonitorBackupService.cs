@@ -1,6 +1,9 @@
 ﻿using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace EvolutCRM.Services
 {
@@ -17,6 +20,7 @@ namespace EvolutCRM.Services
         public string VersaoSistema { get; set; } = "";
         public int QuantidadeSincronizacoes { get; set; }
         public StatusBackup Status { get; set; }
+        public bool ConfirmadoNoFtp { get; set; }
     }
 
     public class ClienteSemBackupModel
@@ -47,11 +51,71 @@ namespace EvolutCRM.Services
             )";
 
         private readonly string _conn;
-        private static readonly Dictionary<int, (List<MonitorBackupModel> dados, DateTime expira)> _cacheBackups = new();
+        private readonly BackupFtpService _ftp;
+        private static readonly ConcurrentDictionary<int, (List<MonitorBackupModel> dados, DateTime expira)> _cacheBackups = new();
         private static readonly SemaphoreSlim _lockBackups = new(1, 1);
-        public MonitorBackupService(IConfiguration config)
+        public MonitorBackupService(IConfiguration config, BackupFtpService ftp)
         {
             _conn = config.GetConnectionString("Connection")!;
+            _ftp = ftp;
+        }
+
+        public static bool PodeConfirmarArquivo(BackupFtpItem arquivo, DateTime agora) =>
+            !arquivo.Pasta && arquivo.Tamanho > 0 && arquivo.Modificado is DateTime data && data <= agora
+            && arquivo.Caminho.Length is > 0 and <= 1024 && arquivo.Nome.Length is > 0 and <= 260;
+
+        public async Task RegistrarConfirmacaoFtpAsync(int codEmp, int codCliente, string usuario,
+            BackupFtpItem selecionado, string? nomeBusca)
+        {
+            if (codEmp <= 0 || codCliente <= 0 || string.IsNullOrWhiteSpace(usuario) || usuario.Trim().Length > 100)
+                throw new InvalidOperationException("O cliente ou o usuário da confirmação é inválido.");
+
+            var arquivos = string.IsNullOrWhiteSpace(nomeBusca)
+                ? (await _ftp.ListarDoClienteAsync(codCliente, codEmp, forcar: true)).Arquivos
+                : await _ftp.BuscarPorNomeExatoAsync(nomeBusca, forcar: true);
+            var arquivo = arquivos.FirstOrDefault(x => x.Caminho == selecionado.Caminho
+                && x.Modificado == selecionado.Modificado && x.Tamanho == selecionado.Tamanho);
+            if (arquivo == null || !PodeConfirmarArquivo(arquivo, DateTime.Now))
+                throw new InvalidOperationException("O arquivo mudou, foi removido ou está sem uma data válida. Consulte o FTP novamente.");
+
+            const string sql = @"
+IF NOT EXISTS (SELECT 1 FROM dbo.Cliente
+               WHERE CodEmp = @CodEmp AND Codigo = @CodCliente AND ClienteMensalista = 'S')
+BEGIN
+    SELECT -1;
+    RETURN;
+END;
+INSERT INTO dbo.BackupConfirmacaoFtp
+    (CodEmp, CodCliente, DataArquivo, HashCaminho, Caminho, Arquivo, TamanhoBytes, ConfirmadoPor)
+SELECT @CodEmp, @CodCliente, @DataArquivo, @HashCaminho, @Caminho, @Arquivo, @TamanhoBytes, @Usuario
+WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.BackupConfirmacaoFtp WITH (UPDLOCK, HOLDLOCK)
+    WHERE CodEmp = @CodEmp AND CodCliente = @CodCliente AND DataArquivo = @DataArquivo
+      AND HashCaminho = @HashCaminho AND TamanhoBytes = @TamanhoBytes
+);
+SELECT @@ROWCOUNT;";
+
+            await _lockBackups.WaitAsync();
+            try
+            {
+                await using var con = new SqlConnection(_conn);
+                await using var cmd = new SqlCommand(sql, con);
+                cmd.Parameters.Add("@CodEmp", SqlDbType.Int).Value = codEmp;
+                cmd.Parameters.Add("@CodCliente", SqlDbType.Int).Value = codCliente;
+                cmd.Parameters.Add("@DataArquivo", SqlDbType.DateTime2).Value = arquivo.Modificado!.Value;
+                cmd.Parameters["@DataArquivo"].Scale = 0;
+                cmd.Parameters.Add("@HashCaminho", SqlDbType.Binary, 32).Value = SHA256.HashData(Encoding.UTF8.GetBytes(arquivo.Caminho));
+                cmd.Parameters.Add("@Caminho", SqlDbType.NVarChar, 1024).Value = arquivo.Caminho;
+                cmd.Parameters.Add("@Arquivo", SqlDbType.NVarChar, 260).Value = arquivo.Nome;
+                cmd.Parameters.Add("@TamanhoBytes", SqlDbType.BigInt).Value = arquivo.Tamanho;
+                cmd.Parameters.Add("@Usuario", SqlDbType.NVarChar, 100).Value = usuario.Trim();
+                await con.OpenAsync();
+                if (Convert.ToInt32(await cmd.ExecuteScalarAsync()) == -1)
+                    throw new InvalidOperationException("Este cliente não está disponível no monitor da empresa atual.");
+
+                _cacheBackups.TryRemove(codEmp, out _);
+            }
+            finally { _lockBackups.Release(); }
         }
 
         public async Task<List<MonitorBackupModel>> ObterStatusBackupsAsync(int codEmp)
@@ -80,25 +144,37 @@ namespace EvolutCRM.Services
             var agora = DateTime.Now;
 
             const string sql = $@"
-SELECT
-    c.Codigo                           AS CodCliente,
-    b.Cnpj,
-    c.Nome                             AS NomeCliente,
-    ISNULL(c.Apelido, '')              AS Apelido,
-    MAX(b.DataHoraUltimaSincronizacao) AS DataHoraUltimaSincronizacao,
-    MAX(b.Arquivo)                     AS Arquivo,
-    MAX(b.TamanhoBytes)                AS TamanhoBytes,
-    MAX(b.Computador)                  AS Computador,
-    MAX(b.VersaoSistema)               AS VersaoSistema,
-    SUM(b.QuantidadeSincronizacoes)    AS QuantidadeSincronizacoes
-FROM ControleBackupCliente b
-INNER JOIN Cliente c
-    ON {VinculoBackupCliente}
-WHERE b.CodEmp = @CodEmp
-  AND c.CodEmp = @CodEmp
-  AND c.ClienteMensalista = 'S'
-GROUP BY c.Codigo, b.Cnpj, c.Nome, c.Apelido
-ORDER BY MAX(b.DataHoraUltimaSincronizacao) ASC";
+SELECT c.Codigo AS CodCliente,
+       COALESCE(NULLIF(c.Cnpj, ''), c.Cpf, '') AS Cnpj,
+       c.Nome AS NomeCliente, ISNULL(c.Apelido, '') AS Apelido,
+       CASE WHEN origem.Ftp = 1 THEN f.DataArquivo ELSE b.DataHoraUltimaSincronizacao END AS DataHoraUltimaSincronizacao,
+       CASE WHEN origem.Ftp = 1 THEN f.Arquivo ELSE b.Arquivo END AS Arquivo,
+       CASE WHEN origem.Ftp = 1 THEN f.TamanhoBytes ELSE b.TamanhoBytes END AS TamanhoBytes,
+       CASE WHEN origem.Ftp = 0 THEN b.Computador END AS Computador,
+       CASE WHEN origem.Ftp = 0 THEN b.VersaoSistema END AS VersaoSistema,
+       b.QuantidadeSincronizacoes, origem.Ftp AS ConfirmadoNoFtp
+FROM Cliente c
+OUTER APPLY (
+    SELECT TOP 1 b.DataHoraUltimaSincronizacao, b.Arquivo, b.TamanhoBytes, b.Computador,
+           b.VersaoSistema, SUM(b.QuantidadeSincronizacoes) OVER () AS QuantidadeSincronizacoes
+    FROM ControleBackupCliente b
+    WHERE {VinculoBackupCliente}
+    ORDER BY b.DataHoraUltimaSincronizacao DESC, b.Arquivo
+) b
+OUTER APPLY (
+    SELECT TOP 1 f.DataArquivo, f.Arquivo, f.TamanhoBytes
+    FROM dbo.BackupConfirmacaoFtp f
+    WHERE f.CodEmp = c.CodEmp AND f.CodCliente = c.Codigo
+    ORDER BY f.DataArquivo DESC, f.Codigo DESC
+) f
+CROSS APPLY (
+    SELECT CAST(CASE WHEN f.DataArquivo IS NOT NULL AND
+        (b.DataHoraUltimaSincronizacao IS NULL OR f.DataArquivo > b.DataHoraUltimaSincronizacao)
+        THEN 1 ELSE 0 END AS BIT) AS Ftp
+) origem
+WHERE c.CodEmp = @CodEmp AND c.ClienteMensalista = 'S'
+  AND (b.DataHoraUltimaSincronizacao IS NOT NULL OR f.DataArquivo IS NOT NULL)
+ORDER BY DataHoraUltimaSincronizacao ASC";
 
             await using var con = new SqlConnection(_conn);
             await using var cmd = new SqlCommand(sql, con);
@@ -112,6 +188,7 @@ ORDER BY MAX(b.DataHoraUltimaSincronizacao) ASC";
                 DateTime? ultima = rd.IsDBNull("DataHoraUltimaSincronizacao")
                     ? null
                     : rd.GetDateTime("DataHoraUltimaSincronizacao");
+                var confirmadoNoFtp = rd.GetBoolean("ConfirmadoNoFtp");
 
                 lista.Add(new MonitorBackupModel
                 {
@@ -125,18 +202,19 @@ ORDER BY MAX(b.DataHoraUltimaSincronizacao) ASC";
                     Computador = rd.IsDBNull("Computador") ? "" : rd.GetString("Computador"),
                     VersaoSistema = rd.IsDBNull("VersaoSistema") ? "" : rd["VersaoSistema"]?.ToString() ?? "",
                     QuantidadeSincronizacoes = rd.IsDBNull("QuantidadeSincronizacoes") ? 0 : Convert.ToInt32(rd["QuantidadeSincronizacoes"]),
-                    Status = ClassificarStatus(ultima, agora)
+                    Status = ClassificarStatus(ultima, agora, confirmadoNoFtp),
+                    ConfirmadoNoFtp = confirmadoNoFtp
                 });
             }
 
             return lista;
         }
 
-        public static StatusBackup ClassificarStatus(DateTime? ultima, DateTime agora)
+        public static StatusBackup ClassificarStatus(DateTime? ultima, DateTime agora, bool confirmadoNoFtp = false)
         {
             if (ultima == null) return StatusBackup.SemBackup;
             var diff = agora - ultima.Value;
-            if (diff.TotalMinutes <= 5) return StatusBackup.EmCurso;
+            if (!confirmadoNoFtp && diff.TotalMinutes <= 5) return StatusBackup.EmCurso;
             if (diff.TotalHours <= 24) return StatusBackup.Ok;
             if (diff.TotalDays <= 2) return StatusBackup.Atencao;
             if (diff.TotalDays < 5) return StatusBackup.Critico;
@@ -168,6 +246,11 @@ WHERE c.CodEmp = @CodEmp
       SELECT 1
       FROM ControleBackupCliente b
       WHERE {VinculoBackupCliente}
+        AND b.DataHoraUltimaSincronizacao IS NOT NULL
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM dbo.BackupConfirmacaoFtp f
+      WHERE f.CodEmp = c.CodEmp AND f.CodCliente = c.Codigo
   )
 ORDER BY c.Nome ASC";
 

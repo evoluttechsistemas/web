@@ -5,6 +5,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject TicketService Tickets
+@inject BackupFtpService BackupFtp
 @inject ILogger<MonitorBackups> Logger
 @implements IDisposable
 @inject UserState UserState
@@ -509,6 +510,12 @@
         margin-top: 2px;
     }
 
+    .mb-cli-code {
+        color: #156494;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
     .mb-badge {
         display: inline-flex;
         align-items: center;
@@ -785,6 +792,68 @@
     .mb-mcard-ticket {
         margin-top: 10px;
         text-align: right;
+    }
+
+    .mb-backup-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .mb-ftp-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1050;
+        display: grid;
+        place-items: center;
+        background: rgb(15 23 42 / 58%);
+        padding: 16px;
+    }
+
+    .mb-ftp-dialog {
+        width: min(620px, 100%);
+        max-height: 85vh;
+        overflow: auto;
+        padding: 18px;
+        border: 1px solid #0196AA;
+        border-radius: 12px;
+        background: #F0FEFD;
+        color: #0f172a;
+    }
+
+    .mb-ftp-dialog h2 {
+        font-size: 18px;
+        color: #156494;
+    }
+
+    .mb-ftp-search {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .mb-ftp-search input {
+        flex: 1;
+        min-width: 140px;
+        border: 1px solid #0196AA;
+        border-radius: 8px;
+        padding: 6px 8px;
+    }
+
+    .mb-ftp-arquivo {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-block: 8px;
+        overflow-wrap: anywhere;
+    }
+
+    .mb-ftp-feedback {
+        padding: 10px 12px;
+        margin-bottom: 12px;
+        border-left: 3px solid #0196AA;
+        background: #F0FEFD;
+        color: #156494;
     }
 
     /* ─── RESPONSIVE ─── */
@@ -1086,6 +1155,11 @@
         </div>
     }
 
+    @if (_confirmacaoFtpSucesso is not null)
+    {
+        <div class="mb-ftp-feedback" role="status">@_confirmacaoFtpSucesso</div>
+    }
+
     <!-- STAT CARDS -->
     <div class="mb-stats">
         <div class="mb-stat @(_filtroStatus == null ? "active" : "")"
@@ -1199,7 +1273,7 @@
                         <th class="no-sort">Cliente</th>
                         <th class="no-sort">CNPJ</th>
                         <th class="no-sort">Status</th>
-                        <th class="no-sort">Chamado</th>
+                        <th class="no-sort">Ações</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -1213,7 +1287,7 @@
                                         <div class="mb-cli-name" title="@(string.IsNullOrWhiteSpace(c.Apelido) ? c.NomeCliente : c.Apelido)">
                                             @(string.IsNullOrWhiteSpace(c.Apelido) ? c.NomeCliente : c.Apelido)
                                         </div>
-                                        <div class="mb-cli-cnpj">@FormatarCnpj(c.Cnpj)</div>
+                                        <div class="mb-cli-cnpj"><span class="mb-cli-code">Cód. @c.CodCliente</span> · @FormatarCnpj(c.Cnpj)</div>
                                     </div>
                                 </div>
                             </td>
@@ -1223,7 +1297,12 @@
                                     <span class="mb-badge-dot"></span> Nunca sincronizou
                                 </span>
                             </td>
-                                <td>@BotaoChamado(c.CodCliente, c.NomeCliente, null)</td>
+                                <td>
+                                    <div class="mb-backup-actions">
+                                        @BotaoFtp(c.CodCliente, c.NomeCliente)
+                                        @BotaoChamado(c.CodCliente, c.NomeCliente, null)
+                                    </div>
+                                </td>
                         </tr>
                     }
                 </tbody>
@@ -1301,7 +1380,7 @@
                             <th class="no-sort">Computador</th>
                             <th class="@SortClass("versao")" @onclick='() => Ordenar("versao")'>Versão <span class="mb-sort-ico">@SortArrow("versao")</span></th>
                             <th class="@SortClass("syncs")" @onclick='() => Ordenar("syncs")'>Syncs <span class="mb-sort-ico">@SortArrow("syncs")</span></th>
-                            <th class="no-sort">Chamado</th>
+                            <th class="no-sort">Ações</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1315,7 +1394,7 @@
                                             <div class="mb-cli-name" title="@(string.IsNullOrWhiteSpace(c.Apelido) ? c.NomeCliente : c.Apelido)">
                                                 @(string.IsNullOrWhiteSpace(c.Apelido) ? c.NomeCliente : c.Apelido)
                                             </div>
-                                            <div class="mb-cli-cnpj">@FormatarCnpj(c.Cnpj)</div>
+                                            <div class="mb-cli-cnpj"><span class="mb-cli-code">Cód. @c.CodCliente</span> · @FormatarCnpj(c.Cnpj)</div>
                                         </div>
                                     </div>
                                 </td>
@@ -1330,6 +1409,10 @@
                                         <div class="mb-when">
                                             <span class="mb-when-abs">@c.DataHoraUltimaSincronizacao.Value.ToString("dd/MM/yyyy HH:mm")</span>
                                             <span class="mb-when-rel">@TempoRelativo(c.DataHoraUltimaSincronizacao.Value)</span>
+                                            @if (c.ConfirmadoNoFtp)
+                                            {
+                                                <span class="mb-cli-code">Confirmado no FTP</span>
+                                            }
                                         </div>
                                     }
                                     else
@@ -1353,10 +1436,13 @@
                                 <td><span class="mb-ver">@(string.IsNullOrWhiteSpace(c.VersaoSistema) ? "—" : c.VersaoSistema)</span></td>
                                 <td><span class="mb-syncs">@c.QuantidadeSincronizacoes</span></td>
                                 <td>
-                                    @if (c.Status == StatusBackup.SemBackup)
-                                    {
-                                        @BotaoChamado(c.CodCliente, c.NomeCliente, c.DataHoraUltimaSincronizacao)
-                                    }
+                                    <div class="mb-backup-actions">
+                                        @BotaoFtp(c.CodCliente, c.NomeCliente)
+                                        @if (c.Status == StatusBackup.SemBackup)
+                                        {
+                                            @BotaoChamado(c.CodCliente, c.NomeCliente, c.DataHoraUltimaSincronizacao, c.ConfirmadoNoFtp)
+                                        }
+                                    </div>
                                 </td>
                             </tr>
                         }
@@ -1391,7 +1477,7 @@
                                     {
                                         <div class="mb-cli-cnpj" style="color:#7c3aed;">@c.Apelido</div>
                                     }
-                                    <div class="mb-cli-cnpj">@FormatarCnpj(c.Cnpj)</div>
+                                    <div class="mb-cli-cnpj"><span class="mb-cli-code">Cód. @c.CodCliente</span> · @FormatarCnpj(c.Cnpj)</div>
                                 </div>
                             </div>
                             <span class="mb-badge @StatusClass(c.Status)">
@@ -1405,6 +1491,10 @@
                                     @if (c.DataHoraUltimaSincronizacao.HasValue)
                                     {
                                         @($"{c.DataHoraUltimaSincronizacao.Value:dd/MM/yyyy HH:mm} · {TempoRelativo(c.DataHoraUltimaSincronizacao.Value)}")
+                                        @if (c.ConfirmadoNoFtp)
+                                        {
+                                            <span class="mb-cli-code"> · Confirmado no FTP</span>
+                                        }
                                     }
                                     else
                                     {
@@ -1430,12 +1520,13 @@
                             </div>
                         </div>
                     </div>
-                        @if (c.Status == StatusBackup.SemBackup)
-                        {
-                            <div class="mb-mcard-ticket">
-                                @BotaoChamado(c.CodCliente, c.NomeCliente, c.DataHoraUltimaSincronizacao)
-                            </div>
-                        }
+                        <div class="mb-mcard-ticket mb-backup-actions">
+                            @BotaoFtp(c.CodCliente, c.NomeCliente)
+                            @if (c.Status == StatusBackup.SemBackup)
+                            {
+                                @BotaoChamado(c.CodCliente, c.NomeCliente, c.DataHoraUltimaSincronizacao, c.ConfirmadoNoFtp)
+                            }
+                        </div>
                 }
             }
         </div>
@@ -1483,6 +1574,59 @@
     }
 
 </div>
+
+@if (_confirmacaoFtp is { } confirmacao)
+{
+    <div class="mb-ftp-overlay">
+        <section class="mb-ftp-dialog" role="dialog" aria-modal="true" aria-labelledby="mb-ftp-titulo">
+            <h2 id="mb-ftp-titulo">Confirmar backup no FTP</h2>
+            <p><strong>Cód. @confirmacao.Cliente · @confirmacao.Nome</strong></p>
+            <form class="mb-ftp-search" @onsubmit="BuscarArquivoFtpAsync" @onsubmit:preventDefault>
+                <input aria-label="Nome completo do arquivo" placeholder="Nome completo do arquivo, com extensão"
+                       @bind="_buscaArquivoFtp" @bind:event="oninput" maxlength="260" disabled="@_ocupadoFtp" />
+                <button class="mb-ticket-btn" type="submit" disabled="@(_ocupadoFtp || string.IsNullOrWhiteSpace(_buscaArquivoFtp))">
+                    Buscar no FTP
+                </button>
+            </form>
+
+            @if (_erroFtp is not null)
+            {
+                <p role="alert">@_erroFtp</p>
+            }
+            @if (_ocupadoFtp)
+            {
+                <p role="status">Consultando o FTP…</p>
+            }
+            else if (_arquivosFtp.Count == 0)
+            {
+                <p>Nenhum arquivo com data válida foi encontrado. Busque pelo nome completo se souber qual arquivo pertence ao cliente.</p>
+            }
+            else
+            {
+                <fieldset>
+                    <legend>Selecione o arquivo que pertence a este cliente</legend>
+                    @foreach (var arquivo in _arquivosFtp)
+                    {
+                        <label class="mb-ftp-arquivo" @key="arquivo.Caminho">
+                            <input type="radio" name="mb-arquivo-ftp" checked="@(_arquivoFtpSelecionado == arquivo)"
+                                   @onchange="() => _arquivoFtpSelecionado = arquivo" />
+                            <span>
+                                <strong>@arquivo.Caminho</strong><br />
+                                @arquivo.Modificado?.ToString("dd/MM/yyyy HH:mm") · @FormatarTamanho(arquivo.Tamanho)
+                            </span>
+                        </label>
+                    }
+                </fieldset>
+                <p>Os cinco dias são contados a partir da data exibida no arquivo.</p>
+            }
+            <div class="mb-backup-actions">
+                <button class="mb-ticket-btn" type="button" @onclick="ConfirmarArquivoFtpAsync"
+                        disabled="@(_ocupadoFtp || _arquivoFtpSelecionado is null)">Confirmar arquivo</button>
+                <button class="mb-ticket-btn" type="button" disabled="@_ocupadoFtp" @onclick="FecharConfirmacaoFtp">Fechar</button>
+            </div>
+        </section>
+    </div>
+}
 
 </ExigePermissao>
 
@@ -1566,15 +1710,113 @@
     private int _empresaDosDados;
     private int? _clienteAbrindoChamado;
 
-    private RenderFragment BotaoChamado(int codCliente, string nomeCliente, DateTime? ultimoBackup) => @<button
+    private sealed record ConfirmacaoFtp(int Empresa, int Cliente, string Nome);
+    private ConfirmacaoFtp? _confirmacaoFtp;
+    private bool _ocupadoFtp;
+    private string? _erroFtp;
+    private string? _confirmacaoFtpSucesso;
+    private string _buscaArquivoFtp = "";
+    private string? _nomeBuscadoFtp;
+    private List<BackupFtpItem> _arquivosFtp = new();
+    private BackupFtpItem? _arquivoFtpSelecionado;
+    private int _versaoAtualizacao;
+
+    private RenderFragment BotaoFtp(int codCliente, string nomeCliente) => @<button
+        type="button"
+        class="mb-ticket-btn"
+        disabled="@(codCliente <= 0 || _confirmacaoFtp is not null)"
+        @onclick="() => ConsultarFtpAsync(codCliente, nomeCliente)">
+        Confirmar FTP
+    </button>;
+
+    private async Task ConsultarFtpAsync(int codCliente, string nomeCliente)
+    {
+        if (_confirmacaoFtp is not null || codCliente <= 0 || _empresaDosDados <= 0
+            || _empresaDosDados != UserState.CurrentCompanyId || string.IsNullOrWhiteSpace(UserState.CurrentUser))
+            return;
+
+        _confirmacaoFtp = new ConfirmacaoFtp(_empresaDosDados, codCliente, nomeCliente);
+        _buscaArquivoFtp = "";
+        _confirmacaoFtpSucesso = null;
+        await CarregarArquivosFtpAsync(_confirmacaoFtp, null);
+    }
+
+    private async Task BuscarArquivoFtpAsync()
+    {
+        if (_confirmacaoFtp is { } confirmacao && !_ocupadoFtp)
+            await CarregarArquivosFtpAsync(confirmacao, _buscaArquivoFtp.Trim());
+    }
+
+    private async Task CarregarArquivosFtpAsync(ConfirmacaoFtp confirmacao, string? nomeBusca)
+    {
+        _ocupadoFtp = true;
+        _erroFtp = null;
+        _arquivoFtpSelecionado = null;
+        _arquivosFtp.Clear();
+        try
+        {
+            _nomeBuscadoFtp = string.IsNullOrWhiteSpace(nomeBusca) ? null : nomeBusca;
+            var arquivos = _nomeBuscadoFtp is null
+                ? (await BackupFtp.ListarDoClienteAsync(confirmacao.Cliente, confirmacao.Empresa, forcar: true)).Arquivos
+                : await BackupFtp.BuscarPorNomeExatoAsync(_nomeBuscadoFtp, forcar: true);
+            var agora = DateTime.Now;
+            _arquivosFtp = arquivos.Where(x => MonitorBackupService.PodeConfirmarArquivo(x, agora)).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Falha ao consultar o FTP do cliente {CodCliente}", confirmacao.Cliente);
+            _erroFtp = "Não foi possível consultar o FTP. Verifique o nome do arquivo ou tente novamente.";
+        }
+        finally { _ocupadoFtp = false; }
+    }
+
+    private async Task ConfirmarArquivoFtpAsync()
+    {
+        if (_ocupadoFtp || _confirmacaoFtp is not { } confirmacao || _arquivoFtpSelecionado is not { } arquivo)
+            return;
+
+        var usuario = UserState.CurrentUser;
+        if (confirmacao.Empresa != UserState.CurrentCompanyId || string.IsNullOrWhiteSpace(usuario))
+        {
+            _erroFtp = "A sessão ou a empresa mudou. Feche o painel e atualize o monitor.";
+            return;
+        }
+
+        _ocupadoFtp = true;
+        _erroFtp = null;
+        try
+        {
+            await MonitorBackupService.RegistrarConfirmacaoFtpAsync(confirmacao.Empresa, confirmacao.Cliente,
+                usuario, arquivo, _nomeBuscadoFtp);
+            FecharConfirmacaoFtp();
+            _confirmacaoFtpSucesso = $"Backup de {confirmacao.Nome} confirmado com a data do arquivo {arquivo.Modificado:dd/MM/yyyy HH:mm}.";
+            await AtualizarAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Falha ao confirmar backup no FTP para {CodCliente}", confirmacao.Cliente);
+            _erroFtp = ex is InvalidOperationException ? ex.Message
+                : "Não foi possível salvar a confirmação. Atualize a lista de arquivos e tente novamente.";
+        }
+        finally { _ocupadoFtp = false; }
+    }
+
+    private void FecharConfirmacaoFtp()
+    {
+        _confirmacaoFtp = null;
+        _arquivoFtpSelecionado = null;
+        _arquivosFtp.Clear();
+    }
+
+    private RenderFragment BotaoChamado(int codCliente, string nomeCliente, DateTime? ultimoBackup, bool confirmadoNoFtp = false) => @<button
         type="button"
         class="mb-ticket-btn"
         disabled="@(_clienteAbrindoChamado.HasValue || codCliente <= 0)"
-        @onclick="() => AbrirChamadoDeBackupAsync(codCliente, nomeCliente, ultimoBackup)">
+        @onclick="() => AbrirChamadoDeBackupAsync(codCliente, nomeCliente, ultimoBackup, confirmadoNoFtp)">
         @(_clienteAbrindoChamado == codCliente ? "Abrindo…" : "Abrir chamado")
     </button>;
 
-    private async Task AbrirChamadoDeBackupAsync(int codCliente, string nomeCliente, DateTime? ultimoBackup)
+    private async Task AbrirChamadoDeBackupAsync(int codCliente, string nomeCliente, DateTime? ultimoBackup, bool confirmadoNoFtp)
     {
         if (_clienteAbrindoChamado.HasValue || codCliente <= 0)
             return;
@@ -1592,7 +1834,9 @@
         try
         {
             var situacao = ultimoBackup.HasValue
-                ? $"Última sincronização registrada em {ultimoBackup.Value:dd/MM/yyyy HH:mm}."
+                ? confirmadoNoFtp
+                    ? $"Último backup confirmado no FTP com data de {ultimoBackup.Value:dd/MM/yyyy HH:mm}."
+                    : $"Última sincronização registrada em {ultimoBackup.Value:dd/MM/yyyy HH:mm}."
                 : "Nenhuma sincronização de backup registrada para este cliente.";
             codigo = await Tickets.CriarChamadoComAnexoAsync(
                 assunto: "Analisar backup do cliente",
@@ -1625,6 +1869,7 @@
     // ✅ SUBSTITUIR o método AtualizarAsync inteiro por este:
     private async Task AtualizarAsync()
     {
+        var versao = ++_versaoAtualizacao;
         // Spinner só aparece na primeira carga, quando ainda não há dados
         if (!_todos.Any())
         {
@@ -1639,6 +1884,8 @@
             var t1 = MonitorBackupService.ObterStatusBackupsAsync(codEmp);
             var t2 = MonitorBackupService.ObterClientesSemBackupAsync(codEmp);
             await Task.WhenAll(t1, t2);
+            if (versao != _versaoAtualizacao || codEmp != UserState.CurrentCompanyId)
+                return;
 
             _todos = t1.Result;
             _semBackup = t2.Result;
