@@ -38,6 +38,14 @@ namespace EvolutCRM.Services
 
     public class MonitorBackupService
     {
+        private const string VinculoBackupCliente = @"
+            b.CodEmp = c.CodEmp
+            AND (
+                (NULLIF(b.CnpjLimpo, '') IS NOT NULL
+                    AND (c.CnpjLimpo = b.CnpjLimpo OR c.CpfLimpo = b.CnpjLimpo))
+                OR (NULLIF(b.CnpjLimpo, '') IS NULL AND b.CodCliente = c.Codigo)
+            )";
+
         private readonly string _conn;
         private static readonly Dictionary<int, (List<MonitorBackupModel> dados, DateTime expira)> _cacheBackups = new();
         private static readonly SemaphoreSlim _lockBackups = new(1, 1);
@@ -71,9 +79,9 @@ namespace EvolutCRM.Services
             var lista = new List<MonitorBackupModel>();
             var agora = DateTime.Now;
 
-            const string sql = @"
+            const string sql = $@"
 SELECT
-    b.CodCliente,
+    c.Codigo                           AS CodCliente,
     b.Cnpj,
     c.Nome                             AS NomeCliente,
     ISNULL(c.Apelido, '')              AS Apelido,
@@ -85,15 +93,11 @@ SELECT
     SUM(b.QuantidadeSincronizacoes)    AS QuantidadeSincronizacoes
 FROM ControleBackupCliente b
 INNER JOIN Cliente c
-    ON c.CodEmp = b.CodEmp
-    AND (
-        c.CnpjLimpo = b.CnpjLimpo
-        OR c.CpfLimpo = b.CnpjLimpo
-    )
+    ON {VinculoBackupCliente}
 WHERE b.CodEmp = @CodEmp
   AND c.CodEmp = @CodEmp
   AND c.ClienteMensalista = 'S'
-GROUP BY b.CodCliente, b.Cnpj, c.Nome, c.Apelido
+GROUP BY c.Codigo, b.Cnpj, c.Nome, c.Apelido
 ORDER BY MAX(b.DataHoraUltimaSincronizacao) ASC";
 
             await using var con = new SqlConnection(_conn);
@@ -135,7 +139,7 @@ ORDER BY MAX(b.DataHoraUltimaSincronizacao) ASC";
             if (diff.TotalMinutes <= 5) return StatusBackup.EmCurso;
             if (diff.TotalHours <= 24) return StatusBackup.Ok;
             if (diff.TotalDays <= 2) return StatusBackup.Atencao;
-            if (diff.TotalDays <= 5) return StatusBackup.Critico;
+            if (diff.TotalDays < 5) return StatusBackup.Critico;
             return StatusBackup.SemBackup;
         }
 
@@ -151,7 +155,7 @@ ORDER BY MAX(b.DataHoraUltimaSincronizacao) ASC";
         {
             var lista = new List<ClienteSemBackupModel>();
 
-            const string sql = @"
+            const string sql = $@"
 SELECT
     c.Codigo                         AS CodCliente,
     c.Nome                           AS NomeCliente,
@@ -163,8 +167,7 @@ WHERE c.CodEmp = @CodEmp
   AND NOT EXISTS (
       SELECT 1
       FROM ControleBackupCliente b
-      WHERE b.CodEmp = @CodEmp
-        AND b.CodCliente = c.Codigo
+      WHERE {VinculoBackupCliente}
   )
 ORDER BY c.Nome ASC";
 

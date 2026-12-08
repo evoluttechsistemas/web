@@ -3,6 +3,9 @@
 @inject MonitorBackupService MonitorBackupService
 @inject MonitorServidorService MonitorServidor
 @inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject TicketService Tickets
+@inject ILogger<MonitorBackups> Logger
 @implements IDisposable
 @inject UserState UserState
 
@@ -757,6 +760,33 @@
         color: var(--mb-muted);
     }
 
+    .mb-ticket-btn {
+        padding: 6px 9px;
+        border: 1px solid #0196AA;
+        border-radius: 8px;
+        background: #F0FEFD;
+        color: #156494;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .mb-ticket-btn:hover:not(:disabled) {
+        background: #156494;
+        color: #fff;
+    }
+
+    .mb-ticket-btn:disabled {
+        opacity: .55;
+        cursor: default;
+    }
+
+    .mb-mcard-ticket {
+        margin-top: 10px;
+        text-align: right;
+    }
+
     /* ─── RESPONSIVE ─── */
     @@media (max-width: 900px) {
         .mb-wrap {
@@ -765,6 +795,11 @@
 
         .mb-table-card {
             display: none;
+        }
+
+        .mb-table-card.mb-never-synced {
+            display: block;
+            overflow-x: auto;
         }
 
         .mb-cards {
@@ -1044,6 +1079,13 @@
         </div>
     }
 
+    @if (!string.IsNullOrEmpty(_erroChamado))
+    {
+        <div role="alert" style="background:#fee2e2;color:#b91c1c;padding:12px;border-radius:10px;margin-bottom:16px;font-size:12px;">
+            @_erroChamado
+        </div>
+    }
+
     <!-- STAT CARDS -->
     <div class="mb-stats">
         <div class="mb-stat @(_filtroStatus == null ? "active" : "")"
@@ -1108,7 +1150,7 @@
                 </span>
             </div>
             <div class="mb-stat-num">@Contar(StatusBackup.Critico)</div>
-            <div class="mb-stat-sub">2 a 5 dias</div>
+            <div class="mb-stat-sub">Mais de 2 e menos de 5 dias</div>
         </div>
 
         <div class="mb-stat @(_filtroStatus == StatusBackup.SemBackup ? "active" : "")"
@@ -1140,7 +1182,7 @@
 
     @if (_semBackup.Any() && _filtroNuncaSincronizou)
     {
-        <div class="mb-table-card" style="margin-bottom:20px;border-color:#fca5a5;">
+        <div class="mb-table-card mb-never-synced" style="margin-bottom:20px;border-color:#fca5a5;">
             <div style="padding:14px 16px;background:#fff7f7;border-bottom:1.5px solid #fca5a5;display:flex;align-items:center;gap:10px;">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="10" />
@@ -1157,6 +1199,7 @@
                         <th class="no-sort">Cliente</th>
                         <th class="no-sort">CNPJ</th>
                         <th class="no-sort">Status</th>
+                        <th class="no-sort">Chamado</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -1180,6 +1223,7 @@
                                     <span class="mb-badge-dot"></span> Nunca sincronizou
                                 </span>
                             </td>
+                                <td>@BotaoChamado(c.CodCliente, c.NomeCliente, null)</td>
                         </tr>
                     }
                 </tbody>
@@ -1257,6 +1301,7 @@
                             <th class="no-sort">Computador</th>
                             <th class="@SortClass("versao")" @onclick='() => Ordenar("versao")'>Versão <span class="mb-sort-ico">@SortArrow("versao")</span></th>
                             <th class="@SortClass("syncs")" @onclick='() => Ordenar("syncs")'>Syncs <span class="mb-sort-ico">@SortArrow("syncs")</span></th>
+                            <th class="no-sort">Chamado</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1307,6 +1352,12 @@
                                 </td>
                                 <td><span class="mb-ver">@(string.IsNullOrWhiteSpace(c.VersaoSistema) ? "—" : c.VersaoSistema)</span></td>
                                 <td><span class="mb-syncs">@c.QuantidadeSincronizacoes</span></td>
+                                <td>
+                                    @if (c.Status == StatusBackup.SemBackup)
+                                    {
+                                        @BotaoChamado(c.CodCliente, c.NomeCliente, c.DataHoraUltimaSincronizacao)
+                                    }
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -1379,6 +1430,12 @@
                             </div>
                         </div>
                     </div>
+                        @if (c.Status == StatusBackup.SemBackup)
+                        {
+                            <div class="mb-mcard-ticket">
+                                @BotaoChamado(c.CodCliente, c.NomeCliente, c.DataHoraUltimaSincronizacao)
+                            </div>
+                        }
                 }
             }
         </div>
@@ -1505,6 +1562,65 @@
     }
 
     private string _erroDebug = "";
+    private string? _erroChamado;
+    private int _empresaDosDados;
+    private int? _clienteAbrindoChamado;
+
+    private RenderFragment BotaoChamado(int codCliente, string nomeCliente, DateTime? ultimoBackup) => @<button
+        type="button"
+        class="mb-ticket-btn"
+        disabled="@(_clienteAbrindoChamado.HasValue || codCliente <= 0)"
+        @onclick="() => AbrirChamadoDeBackupAsync(codCliente, nomeCliente, ultimoBackup)">
+        @(_clienteAbrindoChamado == codCliente ? "Abrindo…" : "Abrir chamado")
+    </button>;
+
+    private async Task AbrirChamadoDeBackupAsync(int codCliente, string nomeCliente, DateTime? ultimoBackup)
+    {
+        if (_clienteAbrindoChamado.HasValue || codCliente <= 0)
+            return;
+
+        var usuario = UserState.CurrentUser;
+        if (string.IsNullOrWhiteSpace(usuario) || _empresaDosDados <= 0 || _empresaDosDados != UserState.CurrentCompanyId)
+        {
+            _erroChamado = "Atualize o monitor na empresa atual antes de abrir o chamado.";
+            return;
+        }
+
+        _clienteAbrindoChamado = codCliente;
+        _erroChamado = null;
+        int codigo;
+        try
+        {
+            var situacao = ultimoBackup.HasValue
+                ? $"Última sincronização registrada em {ultimoBackup.Value:dd/MM/yyyy HH:mm}."
+                : "Nenhuma sincronização de backup registrada para este cliente.";
+            codigo = await Tickets.CriarChamadoComAnexoAsync(
+                assunto: "Analisar backup do cliente",
+                descricao: $"Chamado aberto pelo Monitor de Backup para {nomeCliente}.\n{situacao}\nVerificar a rotina de backup e investigar a falha de sincronização.",
+                codCliente: codCliente,
+                codSetor: 1,
+                codSituacao: 1,
+                codTipo: 1,
+                prioridade: 2,
+                usuarioResponsavel: usuario,
+                arquivo: null,
+                usuarioAbertura: usuario);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Erro ao abrir chamado de backup para o cliente {CodCliente} da empresa {CodEmp}",
+                codCliente, _empresaDosDados);
+            _erroChamado = "Não foi possível abrir o chamado de backup. Tente novamente.";
+            return;
+        }
+        finally
+        {
+            _clienteAbrindoChamado = null;
+        }
+
+        if (!_disposed)
+            Nav.NavigateTo($"/ticket/{codigo}?returnUrl=%2Fadmin%2Fmonitor-backups");
+    }
 
     // ✅ SUBSTITUIR o método AtualizarAsync inteiro por este:
     private async Task AtualizarAsync()
@@ -1519,12 +1635,14 @@
         try
         {
             // ✅ As duas queries rodam em paralelo em vez de sequencial
-            var t1 = MonitorBackupService.ObterStatusBackupsAsync(UserState.CurrentCompanyId);
-            var t2 = MonitorBackupService.ObterClientesSemBackupAsync(UserState.CurrentCompanyId);
+            var codEmp = UserState.CurrentCompanyId;
+            var t1 = MonitorBackupService.ObterStatusBackupsAsync(codEmp);
+            var t2 = MonitorBackupService.ObterClientesSemBackupAsync(codEmp);
             await Task.WhenAll(t1, t2);
 
             _todos = t1.Result;
             _semBackup = t2.Result;
+            _empresaDosDados = codEmp;
             _paginaSemBackup = 1;
             _paginaSemBackupItens = _semBackup.Skip(0).Take(_porPaginaSemBackup).ToList();
             _ultimaAtualizacao = DateTime.Now;
