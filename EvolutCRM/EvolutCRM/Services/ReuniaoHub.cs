@@ -98,8 +98,28 @@ public sealed class ReuniaoHub : Hub
         });
     }
 
+    /// <summary>
+    /// Diagnóstico da conexão de mídia (enviado pelo navegador): por onde cada dupla conectou
+    /// (rede local / internet / TURN), se o TURN respondeu, quedas e reconexões.
+    /// Vai para o log do HELP com "[REUNIAO n] USUARIO:". Limitado por conexão.
+    /// </summary>
+    public Task Diagnostico(string texto)
+    {
+        var sessao = _presenca.Obter(Context.ConnectionId);
+        if (sessao is null) return Task.CompletedTask;
+        var n = _diagnosticos.AddOrUpdate(Context.ConnectionId, 1, (_, v) => v + 1);
+        if (n > 150) return Task.CompletedTask;
+        var t = (texto ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (t.Length > 400) t = t[..400];
+        LogHelper.Log($"[REUNIAO {sessao.CodReuniao}] {sessao.Usuario}: {t}");
+        return Task.CompletedTask;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _diagnosticos = new();
+
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
+        _diagnosticos.TryRemove(Context.ConnectionId, out _);
         var sessao = _presenca.Remover(Context.ConnectionId);
         if (sessao is not null)
         {

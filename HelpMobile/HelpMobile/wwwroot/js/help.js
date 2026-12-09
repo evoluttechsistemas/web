@@ -325,3 +325,58 @@ window.helpMobile = (function () {
         audioIniciar, audioParar, audioCancelar
     };
 })();
+
+// Velocidade dos áudios do chat interno: botão 1x → 1,5x → 2x ao lado do player.
+// A escolha vale para todos os áudios e fica guardada neste navegador.
+(function () {
+    const VELOCIDADES = [1, 1.5, 2];
+    const CHAVE = "help.chatAudio.velocidade";
+    let atual = 1;
+    try {
+        const salva = parseFloat(localStorage.getItem(CHAVE));
+        if (VELOCIDADES.includes(salva)) atual = salva;
+    } catch (e) { }
+
+    const texto = v => v === 1 ? "1x" : v === 1.5 ? "1,5x" : "2x";
+
+    function atualizarBotao(b) {
+        if (b.textContent !== texto(atual)) b.textContent = texto(atual);
+        b.setAttribute("aria-label", "Velocidade do áudio: " + texto(atual) + ". Clique para mudar");
+        b.classList.toggle("rapido", atual !== 1);
+    }
+
+    function aplicar(audio) {
+        if (!audio) return;
+        audio.defaultPlaybackRate = atual;
+        audio.playbackRate = atual;
+    }
+
+    function atualizarTudo() {
+        document.querySelectorAll("[data-chat-velocidade]").forEach(atualizarBotao);
+        document.querySelectorAll(".chat-audio-player audio").forEach(aplicar);
+    }
+
+    // Captura: não deixa o clique no botão abrir/selecionar a mensagem
+    document.addEventListener("click", e => {
+        const b = e.target.closest && e.target.closest("[data-chat-velocidade]");
+        if (!b) return;
+        e.preventDefault();
+        e.stopPropagation();
+        atual = VELOCIDADES[(VELOCIDADES.indexOf(atual) + 1) % VELOCIDADES.length];
+        try { localStorage.setItem(CHAVE, String(atual)); } catch (err) { }
+        atualizarTudo();
+    }, true);
+
+    // Áudio que começa a tocar já vai na velocidade escolhida
+    document.addEventListener("play", e => {
+        if (e.target && e.target.closest && e.target.closest(".chat-audio-player")) aplicar(e.target);
+    }, true);
+
+    // Players novos (mensagens que chegam / trocar de conversa) já mostram a velocidade escolhida
+    let agendado = false;
+    new MutationObserver(() => {
+        if (agendado) return;
+        agendado = true;
+        requestAnimationFrame(() => { agendado = false; atualizarTudo(); });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+})();

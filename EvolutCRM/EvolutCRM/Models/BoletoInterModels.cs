@@ -11,6 +11,8 @@ public sealed class BoletoInterTitulo
     public int CodCliente { get; set; }
     public string Cliente { get; set; } = "";
     public string Telefone { get; set; } = "";
+    /// <summary>E-mail do cadastro do cliente (Cliente.Email).</summary>
+    public string Email { get; set; } = "";
     public decimal Valor { get; set; }
     public DateTime? Vencimento { get; set; }
     public bool Pago { get; set; }
@@ -23,8 +25,10 @@ public sealed class BoletoInterTitulo
     public string Erro { get; set; } = "";
     /// <summary>Etapa do boleto: nao-emitido, vinculo, pdf-pendente, conferir, erp, pdf-salvo, enviado.</summary>
     public string Etapa { get; set; } = "";
-    /// <summary>Último envio do PDF por WhatsApp (registrado no log financeiro).</summary>
+    /// <summary>Último envio do PDF por WhatsApp ou e-mail (registrado no log financeiro).</summary>
     public DateTime? UltimoEnvio { get; set; }
+    /// <summary>Último envio do PDF por e-mail (se for igual a UltimoEnvio, o último envio foi por e-mail).</summary>
+    public DateTime? UltimoEnvioEmail { get; set; }
     public bool PodeEmitir => !Pago && !TemVinculo && string.IsNullOrEmpty(Estado);
 }
 
@@ -73,9 +77,19 @@ public sealed class BoletoLotePrevia
     public DateTime? Vencimento { get; set; }
     /// <summary>EMITIR (emitir e enviar), RECUPERAR (recuperar PDF e enviar), ENVIAR (só enviar) ou PULAR.</summary>
     public string Acao { get; set; } = "";
+    /// <summary>Celular válido para WhatsApp (vazio se o cadastro não tem).</summary>
     public string Telefone { get; set; } = "";
+    /// <summary>E-mail válido do cadastro do cliente (vazio se não tem).</summary>
+    public string Email { get; set; } = "";
+    /// <summary>Por onde enviar: WHATSAPP ou EMAIL. Vem da escolha gravada do cliente (padrão WhatsApp).</summary>
+    public string Canal { get; set; } = "WHATSAPP";
+    /// <summary>O cliente já tem uma escolha gravada (de um envio anterior).</summary>
+    public bool CanalSalvo { get; set; }
     public string Motivo { get; set; } = "";
 }
+
+/// <summary>Escolha da tela, por cliente, ao iniciar o lote: WhatsApp ou e-mail (e o e-mail digitado, se o cadastro não tem).</summary>
+public sealed record BoletoLoteEnvioCliente(int CodCliente, string Canal, string Email);
 
 public sealed class BoletoLote
 {
@@ -103,6 +117,9 @@ public sealed class BoletoLoteItem
     public string Cliente { get; set; } = "";
     public string Acao { get; set; } = "";
     public string Telefone { get; set; } = "";
+    /// <summary>WHATSAPP ou EMAIL.</summary>
+    public string Canal { get; set; } = "WHATSAPP";
+    public string Email { get; set; } = "";
     /// <summary>PENDENTE, PROCESSANDO, AGUARDANDO_PDF, ENVIADO, PULADO, ERRO ou CANCELADO.</summary>
     public string Status { get; set; } = "";
     public string Mensagem { get; set; } = "";

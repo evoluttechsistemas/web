@@ -153,6 +153,8 @@
         public DateTime DataMovimento { get; set; }
         public DateTime DataVencimento { get; set; }
         public bool EhBoleto { get; set; }
+        /// <summary>Boleto já emitido e com o PDF salvo no HELP (pode ir junto no envio manual).</summary>
+        public bool TemBoletoPdf { get; set; }
 
         public string TipoIcone => EhBoleto ? "🧾 Boleto" : "⚡ PIX";
 

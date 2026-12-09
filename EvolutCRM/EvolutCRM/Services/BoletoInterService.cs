@@ -53,21 +53,23 @@ public sealed partial class BoletoInterService(
         if (inicio.Date > fim.Date || (fim.Date - inicio.Date).TotalDays > 366)
             throw new InvalidOperationException("Informe um período válido de até 366 dias.");
         using var conn = Conexao();
-        // Etapa = mesma regra do texto da tela (EstadoTexto). "Enviado" vem do log do envio por WhatsApp.
+        // Etapa = mesma regra do texto da tela (EstadoTexto). "Enviado" vem do log do envio por WhatsApp ou e-mail.
         return (await conn.QueryAsync<BoletoInterTitulo>("""
             WITH envios AS (
-            -- Último envio por WhatsApp de cada título (uma leitura só do log, em vez de uma por título)
-            SELECT SUBSTRING(x.d, 8, CASE WHEN CHARINDEX(';', x.d) > 8 THEN CHARINDEX(';', x.d) - 8 ELSE 0 END) CodTitulo, MAX(x.DataHora) UltimoEnvio
-            FROM (SELECT CAST(ph.Detalhe AS nvarchar(400)) d, ph.DataHora
+            -- Último envio (WhatsApp ou e-mail) de cada título (uma leitura só do log, em vez de uma por título)
+            SELECT SUBSTRING(x.d, 8, CASE WHEN CHARINDEX(';', x.d) > 8 THEN CHARINDEX(';', x.d) - 8 ELSE 0 END) CodTitulo, MAX(x.DataHora) UltimoEnvio,
+              MAX(CASE WHEN x.Titulo = 'BOLETO_INTER_EMAIL' THEN x.DataHora END) UltimoEnvioEmail
+            FROM (SELECT CAST(ph.Detalhe AS nvarchar(400)) d, ph.DataHora, ph.Titulo
                   FROM ParametrosHelp ph
                   WHERE ph.CodEmp = @Empresa AND ph.Tipo = 'LOG_FINANCEIRO'
-                    AND ph.Titulo = 'BOLETO_INTER_WHATSAPP') x
+                    AND ph.Titulo IN ('BOLETO_INTER_WHATSAPP', 'BOLETO_INTER_EMAIL')) x
             WHERE CHARINDEX(';', x.d) > 8
             GROUP BY SUBSTRING(x.d, 8, CASE WHEN CHARINDEX(';', x.d) > 8 THEN CHARINDEX(';', x.d) - 8 ELSE 0 END)
             ),
             base AS (
             SELECT cr.Codigo, cr.CodCliente, ISNULL(cr.NomeCliente, '') Cliente,
-              ISNULL(c.Celular, '') Telefone, ISNULL(cr.Valor, 0) Valor, cr.DataVencimento Vencimento,
+              ISNULL(c.Celular, '') Telefone, LTRIM(RTRIM(ISNULL(c.Email, ''))) Email,
+              ISNULL(cr.Valor, 0) Valor, cr.DataVencimento Vencimento,
               CAST(CASE WHEN cr.DataPagamento IS NOT NULL OR cr.ValorPago IS NOT NULL THEN 1 ELSE 0 END AS bit) Pago,
               COALESCE(NULLIF(cr.BoletoInterCodigoSolicitacao, ''),
                 CASE WHEN bb.Banco = 'cobBancoInter' THEN cr.NossoNumero END, '') CodigoSolicitacao,
@@ -81,7 +83,7 @@ public sealed partial class BoletoInterService(
                 OR NULLIF(LTRIM(RTRIM(CAST(cr.IDTransacaoPIX AS varchar(200)))), '') IS NOT NULL
                 OR NULLIF(cr.BoletoInterCodigoSolicitacao, '') IS NOT NULL THEN 1 ELSE 0 END AS bit) TemVinculo,
               ISNULL(cr.BoletoInterErro, '') Erro,
-              env.UltimoEnvio
+              env.UltimoEnvio, env.UltimoEnvioEmail
             FROM dbo.ContaReceber cr
             LEFT JOIN Cliente c ON c.Codigo = cr.CodCliente AND c.CodEmp = cr.CodEmp
             LEFT JOIN BoletoBancario bb ON bb.Codigo = cr.CodBoletoBancario
@@ -405,6 +407,111 @@ public sealed partial class BoletoInterService(
             throw new InvalidOperationException("A integração WhatsApp não confirmou o envio. Confira a conversa antes de reenviar.");
         await LogAsync(ctx, "BOLETO_INTER_WHATSAPP", $"Título {titulo}; instância {instancia}; destino {numero}"
             + (lote is { } l ? $"; lote {l}." : "."));
+    }
+
+    // ───────────── e-mail ─────────────
+
+    /// <summary>
+    /// Envia o PDF salvo por e-mail (botão "E-mail" da tela). Se o cadastro do cliente não tem e-mail,
+    /// o digitado fica gravado em Cliente.Email; se já tem, o cadastro não é alterado.
+    /// Retorna o e-mail que recebeu.
+    /// </summary>
+    public async Task<string> EnviarEmailAsync(int titulo, string email)
+    {
+        var ctx = await AutorizarAsync();
+        var destino = EmailValido(email) ?? throw new InvalidOperationException("Informe um e-mail válido.");
+        await using (var conn = Conexao())
+        {
+            var codCliente = await conn.ExecuteScalarAsync<int?>(
+                "SELECT CodCliente FROM dbo.ContaReceber WHERE Codigo = @Titulo AND CodEmp = @Empresa;",
+                new { Titulo = titulo, ctx.Empresa }) ?? throw new InvalidOperationException("Título não encontrado na empresa atual.");
+            await conn.OpenAsync();
+            await GravarEmailClienteSeVazioAsync(conn, null, ctx, codCliente, destino);
+        }
+        await EnviarEmailInternoAsync(ctx, titulo, destino, null);
+        return destino;
+    }
+
+    /// <summary>
+    /// Grava o e-mail no cadastro do cliente só se ele ainda não tem (Cliente.Email vazio).
+    /// Retorna true se gravou.
+    /// </summary>
+    private async Task<bool> GravarEmailClienteSeVazioAsync(SqlConnection conn, System.Data.Common.DbTransaction? tx,
+        Contexto ctx, int codCliente, string email)
+    {
+        if (codCliente <= 0) return false;
+        if (email.Length > 50)
+            throw new InvalidOperationException($"O e-mail {email} tem mais de 50 caracteres e não cabe no cadastro do cliente.");
+        var n = await conn.ExecuteAsync("""
+            UPDATE Cliente SET Email = @Email
+            WHERE Codigo = @Cliente AND CodEmp = @Empresa AND LTRIM(RTRIM(ISNULL(Email, ''))) = '';
+            """, new { Email = email, Cliente = codCliente, ctx.Empresa }, tx);
+        if (n > 0) await LogAsync(ctx, "CLIENTE_EMAIL", $"Cliente {codCliente}: e-mail {email} gravado no cadastro (envio de boleto).");
+        return n > 0;
+    }
+
+    private async Task EnviarEmailInternoAsync(Contexto ctx, int titulo, string email, int? lote)
+    {
+        var destino = EmailValido(email) ?? throw new InvalidOperationException("E-mail do cliente inválido. Corrija no cadastro do cliente.");
+        var pdf = await ObterPdfInternoAsync(ctx, titulo);
+        DadosMensagemBoleto dados;
+        using (var conn = Conexao())
+            dados = await conn.QuerySingleOrDefaultAsync<DadosMensagemBoleto>("""
+                SELECT ISNULL(NomeCliente, '') Cliente, ISNULL(Valor, 0) Valor, DataVencimento Vencimento,
+                       ISNULL(BoletoInterLinhaDigitavel, '') LinhaDigitavel
+                FROM dbo.ContaReceber WHERE Codigo = @Titulo AND CodEmp = @Empresa;
+                """, new { Titulo = titulo, ctx.Empresa }) ?? new DadosMensagemBoleto();
+        var nomeArquivo = dados.Vencimento is { } venc
+            ? $"Boleto {titulo} - vencimento {venc:dd-MM-yyyy}.pdf" : $"Boleto {titulo}.pdf";
+        var empresa = (ctx.NomeEmpresa ?? "").Trim();
+        var assunto = "Boleto" + (dados.Vencimento is { } v ? $" - vencimento {v:dd/MM/yyyy}" : "")
+            + (empresa.Length > 0 ? $" · {empresa}" : "");
+        var texto = MensagemBoleto(titulo, dados, ctx.NomeEmpresa ?? "").Replace("*", "");
+
+        await new EmailService(configuration).EnviarComAnexoAsync(destino, assunto,
+            MensagemBoletoHtml(titulo, dados, empresa), texto, pdf.Conteudo, nomeArquivo, "application/pdf",
+            empresa.Length > 0 ? $"Financeiro · {empresa}" : "Financeiro");
+
+        // Mesmo começo de detalhe do WhatsApp ("Título N;"): é por ele que a tela sabe que já foi enviado
+        await LogAsync(ctx, "BOLETO_INTER_EMAIL", $"Título {titulo}; e-mail {destino}" + (lote is { } l ? $"; lote {l}." : "."));
+    }
+
+    // Mesmo texto do WhatsApp, em HTML
+    private static string MensagemBoletoHtml(int titulo, DadosMensagemBoleto d, string nomeEmpresa)
+    {
+        static string H(string s) => System.Net.WebUtility.HtmlEncode(s);
+        var br = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        var nome = NomeApresentavel(d.Cliente);
+        var sb = new System.Text.StringBuilder();
+        sb.Append("<div style='font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#1e293b;line-height:1.6;max-width:560px'>");
+        sb.Append($"<p>{(nome.Length > 0 ? $"Olá, {H(nome)}!" : "Olá!")}</p>");
+        sb.Append($"<p>Segue em anexo o boleto referente ao título nº {titulo}.</p><p>");
+        if (d.Valor > 0) sb.Append($"<strong>Valor:</strong> {H(d.Valor.ToString("C", br))}<br/>");
+        if (d.Vencimento is { } venc) sb.Append($"<strong>Vencimento:</strong> {venc:dd/MM/yyyy}");
+        sb.Append("</p>");
+        var linha = d.LinhaDigitavel.Trim();
+        if (linha.Length > 0)
+            sb.Append($"<p><strong>Linha digitável:</strong><br/><span style='font-family:Consolas,monospace;font-size:14px'>{H(linha)}</span></p>");
+        sb.Append("<p>Caso o pagamento já tenha sido efetuado, por favor, desconsidere esta mensagem.<br/>Permanecemos à disposição para qualquer dúvida.</p>");
+        sb.Append($"<p>Atenciosamente,<br/>{H(string.IsNullOrWhiteSpace(nomeEmpresa) ? "Equipe Financeira" : $"Equipe Financeira · {nomeEmpresa.Trim()}")}</p>");
+        sb.Append("</div>");
+        return sb.ToString();
+    }
+
+    /// <summary>Primeiro e-mail válido do texto (aceita "a@b.com; c@d.com"), ou null.</summary>
+    public static string? EmailValido(string? texto)
+    {
+        var e = (texto ?? "").Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim()).FirstOrDefault();
+        if (string.IsNullOrEmpty(e) || e.Length > 100) return null;
+        try
+        {
+            var m = new System.Net.Mail.MailAddress(e);
+            var dominio = m.Host ?? "";
+            return m.Address.Equals(e, StringComparison.OrdinalIgnoreCase) && dominio.Contains('.') && !dominio.EndsWith('.')
+                ? e.ToLowerInvariant() : null;
+        }
+        catch (FormatException) { return null; }
     }
 
     private sealed class DadosMensagemBoleto

@@ -110,5 +110,39 @@ namespace EvolutCRM.Services
             await client.SendAsync(mensagem);
             await client.DisconnectAsync(true);
         }
+
+        /// <summary>
+        /// E-mail com um anexo (ex.: boleto em PDF). Usa a mesma conta do HELP (Email:* do appsettings).
+        /// </summary>
+        /// <param name="nomeRemetente">Nome que aparece para o cliente (o endereço continua o da conta do HELP).</param>
+        public Task EnviarComAnexoAsync(string destinatario, string assunto, string corpoHtml, string corpoTexto,
+            byte[] anexo, string nomeAnexo, string mimeAnexo, string nomeRemetente) =>
+            EnviarComAnexosAsync(destinatario, assunto, corpoHtml, corpoTexto,
+                new[] { (anexo, nomeAnexo, mimeAnexo) }, nomeRemetente);
+
+        /// <summary>E-mail com vários anexos (ex.: os boletos de uma cobrança). Pode ir sem anexo.</summary>
+        public async Task EnviarComAnexosAsync(string destinatario, string assunto, string corpoHtml, string corpoTexto,
+            IEnumerable<(byte[] Conteudo, string Nome, string Mime)> anexos, string nomeRemetente)
+        {
+            if (string.IsNullOrWhiteSpace(_usuario))
+                throw new InvalidOperationException("O envio de e-mail do HELP não está configurado (Email:Usuario no appsettings).");
+
+            var mensagem = new MimeMessage();
+            mensagem.From.Add(new MailboxAddress(string.IsNullOrWhiteSpace(nomeRemetente) ? "EvolutTech HELP" : nomeRemetente, _usuario));
+            mensagem.To.Add(MailboxAddress.Parse(destinatario));
+            mensagem.Subject = assunto;
+
+            var corpo = new BodyBuilder { HtmlBody = corpoHtml, TextBody = corpoTexto };
+            foreach (var (conteudo, nome, mime) in anexos)
+                corpo.Attachments.Add(nome, conteudo, ContentType.Parse(mime));
+            mensagem.Body = corpo.ToMessageBody();
+
+            using var client = new SmtpClient();
+            client.Timeout = 60000;
+            await client.ConnectAsync(_smtp, _porta, SecureSocketOptions.StartTls);
+            await client.AuthenticateAsync(_usuario, _senha);
+            await client.SendAsync(mensagem);
+            await client.DisconnectAsync(true);
+        }
     }
 }

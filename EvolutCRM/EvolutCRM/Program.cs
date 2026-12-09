@@ -144,6 +144,7 @@ builder.Services.AddSingleton<ReuniaoConviteNotifier>();   // convites chegam na
 
 // Indique e Ganhe (página pública do cliente + tela interna)
 builder.Services.AddScoped<IndicacaoService>();
+builder.Services.AddHostedService<EvolutCRM.Services.IndicacaoDescontoBackgroundService>();   // desconto das indicações nas mensalidades novas (de hora em hora)
 builder.Services.AddScoped<ContratoService>();   // contratos: modelos, envio do link e assinatura eletrônica
 builder.Services.AddSignalR();
 

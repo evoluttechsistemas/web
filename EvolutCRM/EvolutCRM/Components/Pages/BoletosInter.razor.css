@@ -755,6 +755,58 @@
 .bi-page button.bi-link-fraco { color: var(--bi-muted); }
 .bi-page button.bi-link-fraco:hover:not(:disabled) { color: var(--bi-err); }
 
+/* por onde cada cliente recebe (WhatsApp ou e-mail) */
+.bi-canais {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 12px 0;
+    padding: 12px 14px;
+    border: 1px solid #bfdbfe;
+    border-radius: 12px;
+    background: var(--bi-pri-bg);
+}
+.bi-page input.bi-canais-busca { max-width: 320px; }
+.bi-canais-lista {
+    max-height: 340px;
+    overflow-y: auto;
+    border: 1px solid var(--bi-line);
+    border-radius: 10px;
+    background: var(--bi-card);
+}
+.bi-canal-linha {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 320px);
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--bi-line);
+    font-size: 12.5px;
+}
+.bi-canal-linha:last-child { border-bottom: 0; }
+.bi-canal-opcoes { display: inline-flex; border: 1px solid var(--bi-line-2); border-radius: 8px; overflow: hidden; }
+.bi-page .bi-canal-opcoes button {
+    min-height: 0;
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 0;
+    background: var(--bi-card);
+    color: var(--bi-muted);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+.bi-page .bi-canal-opcoes button + button { border-left: 1px solid var(--bi-line-2); }
+.bi-page .bi-canal-opcoes button.ativo { background: var(--bi-pri); color: #fff; }
+.bi-canal-destino { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bi-canal-destino span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bi-canal-destino small { color: var(--bi-muted); font-size: 11px; }
+.bi-page .bi-canal-destino input { width: 100%; padding: 6px 8px; font-size: 12.5px; }
+.bi-canal-destino .bi-warning { color: var(--bi-warn); }
+@media (max-width: 760px) {
+    .bi-canal-linha { grid-template-columns: 1fr; }
+}
+
 /* clientes fora do automático */
 .bi-fora {
     display: flex;

@@ -14,6 +14,7 @@ const LIMITE_ICE_POR_PEER = 64;
 const LIMITE_PEERS_SEM_OFERTA = 12;
 const TEMPO_CONECTANDO = 15000;
 const TEMPO_DESCONECTADO = 10000;
+const ESPERA_MAXIMA_RECONEXAO = 30000;   // depois das tentativas rápidas, continua tentando a cada 30s
 
 let hub = null;
 let localStream = null;      // microfone + câmera
@@ -63,6 +64,98 @@ function nomeBonito(usuario) {
 
 function avisar(metodo, ...args) {
     try { dotNetRef?.invokeMethodAsync(metodo, ...args); } catch { }
+}
+
+// Diagnóstico: vai para o console e para o log do servidor (LogHelper, "[REUNIAO n] USUARIO: ...").
+// Sem endereço IP: só o tipo de rota (direta na rede local / pela internet / via TURN).
+let diagEnviados = 0;
+let timerQualidade = null;
+function diag(texto) {
+    console.info("[Reunião]", texto);
+    if (diagEnviados >= 120 || !hub || hub.state !== "Connected") return;
+    diagEnviados++;
+    hub.invoke("Diagnostico", String(texto).slice(0, 400)).catch(() => { });
+}
+
+function urlsIce(s) { return [].concat(s?.urls ?? []).map(String); }
+function semConsulta(u) { return String(u || "").replace(/\?.*$/, ""); }
+function temTurn() { return rtcConfig.iceServers.some(s => urlsIce(s).some(u => /^turns?:/i.test(u))); }
+
+// O TURN responde? Pede um endereço de retransmissão só a ele (sem STUN e sem rede local).
+async function testarTurn() {
+    const servidores = rtcConfig.iceServers.filter(s => urlsIce(s).some(u => /^turns?:/i.test(u)));
+    const urls = servidores.flatMap(urlsIce).map(semConsulta).join(", ");
+    if (!servidores.length) {
+        diag("TURN: nenhum configurado (appsettings Reuniao:IceServers). Só STUN: duplas na mesma rede ou atrás de NAT restrito podem não conectar.");
+        return;
+    }
+    let pc;
+    try {
+        pc = new RTCPeerConnection({ iceServers: servidores, iceTransportPolicy: "relay" });
+        let relay = 0;
+        const erros = new Set();
+        pc.onicecandidate = e => { if (e.candidate && / typ relay /.test(e.candidate.candidate)) relay++; };
+        pc.onicecandidateerror = e => erros.add(`${e.errorCode} ${e.errorText || ""} (${semConsulta(e.url)})`.trim());
+        pc.createDataChannel("teste");
+        await pc.setLocalDescription(await pc.createOffer());
+        await new Promise(r => {
+            const t = setTimeout(r, 8000);
+            pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); r(); } };
+        });
+        diag(relay > 0 ? `TURN OK (${urls}): ${relay} endereço(s) de retransmissão.`
+            : `TURN NÃO respondeu (${urls})${erros.size ? ": " + [...erros].join(" | ") : ""}. Confira a porta liberada no roteador, usuário/senha e se o serviço está rodando.`);
+    } catch (e) {
+        diag("TURN: falha no teste: " + mensagemErro(e));
+    } finally {
+        try { pc?.close(); } catch { }
+    }
+}
+
+// Por onde a dupla está conectada (par de candidatos escolhido pelo ICE) e qualidade do áudio
+async function rotaDaConexao(pc) {
+    try {
+        const stats = await pc.getStats();
+        let par = null;
+        stats.forEach(r => { if (r.type === "transport" && r.selectedCandidatePairId) par = stats.get(r.selectedCandidatePairId); });
+        if (!par) stats.forEach(r => { if (!par && r.type === "candidate-pair" && r.nominated && r.state === "succeeded") par = r; });
+        if (!par) return null;
+        const local = stats.get(par.localCandidateId), remoto = stats.get(par.remoteCandidateId);
+        const tl = local?.candidateType ?? "?", tr = remoto?.candidateType ?? "?";
+        const rota = tl === "relay" || tr === "relay" ? "via TURN"
+            : tl === "host" && tr === "host" ? "direta na rede local" : "direta pela internet";
+        let perdidos = 0, recebidos = 0;
+        stats.forEach(r => {
+            if (r.type === "inbound-rtp" && r.kind === "audio") { perdidos += r.packetsLost ?? 0; recebidos += r.packetsReceived ?? 0; }
+        });
+        return {
+            rota, tipos: `${tl}/${tr}`, protocolo: local?.protocol ?? "",
+            rtt: par.currentRoundTripTime != null ? Math.round(par.currentRoundTripTime * 1000) : null,
+            perda: recebidos + perdidos > 0 ? Math.round(perdidos * 100 / (recebidos + perdidos)) : 0
+        };
+    } catch { return null; }
+}
+
+function atualizarDicaTile(id, r) {
+    const tile = document.getElementById(`rn-tile-${id}`);
+    if (tile) tile.title = `Conexão ${r.rota}${r.rtt != null ? ` · ${r.rtt} ms` : ""}${r.perda ? ` · perda ${r.perda}%` : ""}`;
+}
+
+// A cada 5s: rota e qualidade de cada conexão (dica no quadro; log quando fica ruim por 15s)
+function iniciarMonitorQualidade() {
+    if (timerQualidade) clearInterval(timerQualidade);
+    timerQualidade = setInterval(async () => {
+        for (const peer of peers.values()) {
+            const pc = peer.connection;
+            if (!pc || pc.connectionState !== "connected") continue;
+            const r = await rotaDaConexao(pc);
+            if (!r) continue;
+            atualizarDicaTile(peer.connectionId, r);
+            const ruim = (r.rtt != null && r.rtt > 600) || r.perda >= 8;
+            peer.qualidadeRuim = ruim ? (peer.qualidadeRuim ?? 0) + 1 : 0;
+            if (peer.qualidadeRuim === 3)
+                diag(`conexão ruim com ${peer.usuario}: ${r.rota}${r.rtt != null ? ` · ${r.rtt} ms` : ""} · perda de áudio ${r.perda}%`);
+        }
+    }, 5000);
 }
 
 function mensagemErro(e) {
@@ -374,6 +467,11 @@ export async function entrar(token, referenciaDotNet, dono, usuario, iceServers)
 
     avisar("AtualizarEstadoConexao", "conectado");
     publicarEstado();
+
+    diagEnviados = 0;
+    diag(`entrou · ${navigator.userAgent.replace(/^Mozilla\/5\.0 /, "").slice(0, 160)} · ICE: ${rtcConfig.iceServers.flatMap(urlsIce).map(semConsulta).join(", ")}`);
+    testarTurn();
+    iniciarMonitorQualidade();
 }
 
 export async function encerrarSeDono(dono) {
@@ -402,6 +500,8 @@ async function encerrarChamada(manterMidia) {
     if (timerFala) clearInterval(timerFala);
     timerDuracao = null;
     timerFala = null;
+    if (timerQualidade) clearInterval(timerQualidade);
+    timerQualidade = null;
     medidores.clear();
     screenStream?.getTracks().forEach(t => t.stop());
     screenStream = null;
@@ -731,6 +831,14 @@ function novaConexao(peer) {
     peer.streamRemoto = new MediaStream();
     const sessao = peer.sessaoLocal;
 
+    // Erro ao falar com STUN/TURN (ex.: 701 = servidor inalcançável): registra os primeiros de cada conexão
+    let errosIce = 0;
+    connection.onicecandidateerror = ev => {
+        if (peer.connection !== connection || ++errosIce > 3) return;
+        diag(`ICE com ${peer.usuario}: erro ${ev.errorCode} ${ev.errorText || ""} em ${semConsulta(ev.url)}`);
+    };
+    let rotaRegistrada = false, falhaRegistrada = false;
+
     connection.onicecandidate = ev => {
         if (ev.candidate && hub && peer.connection === connection)
             hub.invoke("EnviarSinal", connectionId, { tipo: "ice", candidato: ev.candidate, sessao }).catch(() => { });
@@ -769,6 +877,18 @@ function novaConexao(peer) {
         tile?.classList.toggle("instavel", falhou || desconectou);
 
         if (estado === "connected" && !falhou && !desconectou) {
+            const voltou = peer.tentativas > 0;
+            if (!rotaRegistrada) {
+                rotaRegistrada = true;
+                // Registra por onde conectou (rede local, internet ou TURN)
+                setTimeout(async () => {
+                    if (peer.connection !== connection) return;
+                    const r = await rotaDaConexao(connection);
+                    if (!r) return;
+                    atualizarDicaTile(connectionId, r);
+                    diag(`conectado com ${peer.usuario}${voltou ? " (depois de reconectar)" : ""}: ${r.rota} [${r.tipos} ${r.protocolo}]${r.rtt != null ? ` · ${r.rtt} ms` : ""}`);
+                }, 1500);
+            }
             cancelarTemporizadores(peer);
             peer.tentativas = 0;
             peer.pediuReconexao = false;
@@ -776,6 +896,10 @@ function novaConexao(peer) {
             if (audio?.srcObject && audio.paused) tocarAudio(audio);
             ajustarQualidade();
         } else if (falhou) {
+            if (!falhaRegistrada) {
+                falhaRegistrada = true;
+                diag(`conexão com ${peer.usuario} FALHOU (estado ${estado}, ICE ${ice}, coleta ${connection.iceGatheringState}, sinalização ${connection.signalingState})${temTurn() ? "" : " · sem TURN configurado"}`);
+            }
             reconectarMidia(peer, connection);
         } else if (desconectou) {
             agendarLimiteMidia(peer, connection, TEMPO_DESCONECTADO);
@@ -797,7 +921,10 @@ function agendarLimiteMidia(peer, connection, tempo) {
     if (peer.timerFalha || peer.timerReconexao) return;
     peer.timerFalha = setTimeout(() => {
         peer.timerFalha = null;
-        if (!midiaConectada(connection)) reconectarMidia(peer, connection);
+        if (!midiaConectada(connection)) {
+            diag(`com ${peer.usuario}: sem mídia depois de ${tempo / 1000}s (estado ${connection.connectionState}, ICE ${connection.iceConnectionState}, sinalização ${connection.signalingState})`);
+            reconectarMidia(peer, connection);
+        }
     }, tempo);
 }
 
@@ -822,12 +949,11 @@ function reconectarMidia(peer, connection) {
         return;
     }
 
-    if (peer.tentativas >= MAX_TENTATIVAS) {
-        if (peer.tentativas === MAX_TENTATIVAS) {
-            peer.tentativas++;
-            avisar("Aviso", `A conexão de áudio e vídeo com ${nomeBonito(peer.usuario)} não foi restabelecida.`, "saiu");
-        }
-        return;
+    // Depois das tentativas rápidas, avisa uma vez e continua tentando a cada 30s enquanto os dois
+    // estiverem na sala (antes desistia e o quadro ficava "Conectando…" até alguém sair e entrar)
+    if (peer.tentativas === MAX_TENTATIVAS) {
+        avisar("Aviso", `A conexão de áudio e vídeo com ${nomeBonito(peer.usuario)} não foi restabelecida. Continuando a tentar…`, "saiu");
+        diag(`sem conexão com ${peer.usuario} depois de ${MAX_TENTATIVAS} tentativas${temTurn() ? "" : " (sem TURN configurado)"}`);
     }
 
     peer.tentativas++;
@@ -839,7 +965,7 @@ function reconectarMidia(peer, connection) {
             novaConexao(peer);
             await enviarOferta(peer);
         });
-    }, 1000 * peer.tentativas);
+    }, peer.tentativas > MAX_TENTATIVAS ? ESPERA_MAXIMA_RECONEXAO : 1000 * peer.tentativas);
 }
 
 // Malha: cada pessoa manda o vídeo separado para cada outra. Com 4 ou mais, a internet de quem

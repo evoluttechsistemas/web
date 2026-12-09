@@ -545,7 +545,7 @@
 
     private async Task GarantirJsAsync()
     {
-        js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/reunioes.js?v=8");
+        js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/reunioes.js?v=9");
         dotNetRef ??= DotNetObjectReference.Create(this);
     }
 

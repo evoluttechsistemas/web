@@ -301,12 +301,29 @@
                             {
                                 <p class="mb-acoes-obs">O ticket está na fila: ele fica no seu nome ao finalizar.</p>
                             }
-                            <p class="mb-acoes-obs">Gerar o insight faz a IA aprender com este atendimento.</p>
-                            <div class="mb-acoes-botoes mb-acoes-botoes-col">
-                                <button class="mb-botao mb-botao-finalizar" disabled="@executandoAcao" @onclick="() => FinalizarAsync(true)">
-                                    @if (executandoAcao) { <span class="mb-girando"></span> } else { <text>Finalizar e gerar insight</text> }
+                            @* Tocar numa opção só ESCOLHE (não finaliza). Quem finaliza é o botão de baixo,
+                               que diz exatamente o que vai acontecer. Assim um toque no lugar errado não finaliza com a opção errada. *@
+                            <div class="mb-fin-opcoes" role="radiogroup" aria-label="Insight">
+                                <button type="button" role="radio" aria-checked="@(escolhaInsight == false ? "true" : "false")"
+                                        class="mb-fin-opcao @(escolhaInsight == false ? "ativa" : "")"
+                                        disabled="@executandoAcao" @onclick="() => EscolherInsight(false)">
+                                    <span class="mb-fin-radio"></span>
+                                    <span><strong>Sem insight</strong><small>Só finaliza o ticket</small></span>
                                 </button>
-                                <button class="mb-botao" disabled="@executandoAcao" @onclick="() => FinalizarAsync(false)">Finalizar sem insight</button>
+                                <button type="button" role="radio" aria-checked="@(escolhaInsight == true ? "true" : "false")"
+                                        class="mb-fin-opcao @(escolhaInsight == true ? "ativa" : "")"
+                                        disabled="@executandoAcao" @onclick="() => EscolherInsight(true)">
+                                    <span class="mb-fin-radio"></span>
+                                    <span><strong>Com insight</strong><small>A IA aprende com este atendimento</small></span>
+                                </button>
+                            </div>
+                            <div class="mb-acoes-botoes mb-acoes-botoes-col mb-fin-confirmar">
+                                <button class="mb-botao mb-botao-finalizar" disabled="@(executandoAcao || escolhaInsight == null)" @onclick="ConfirmarFinalizarAsync">
+                                    @if (executandoAcao) { <span class="mb-girando"></span> }
+                                    else if (escolhaInsight == null) { <text>Escolha uma opção acima</text> }
+                                    else if (escolhaInsight == true) { <text>Finalizar com insight</text> }
+                                    else { <text>Finalizar sem insight</text> }
+                                </button>
                                 <button class="mb-botao mb-botao-sec" disabled="@executandoAcao" @onclick="@(() => IrEtapa("menu"))">Cancelar</button>
                             </div>
                         </div>
@@ -1136,6 +1153,29 @@
     {
         erroAcao = "";
         etapaAcoes = etapa;
+        etapaDesde = DateTime.UtcNow;
+        if (etapa == "finalizar") escolhaInsight = ultimaEscolhaInsight;
+    }
+
+    // Finalizar: a opção começa com a última usada (nesta sessão do app) e nada finaliza sem o botão de confirmar.
+    private static bool? ultimaEscolhaInsight;
+    private bool? escolhaInsight;
+    private DateTime etapaDesde = DateTime.MinValue;
+
+    /// <summary>Ignora toques logo depois de trocar de etapa (o mesmo toque que abriu "Finalizar" caindo no botão novo).</summary>
+    private bool ToqueRecente => (DateTime.UtcNow - etapaDesde).TotalMilliseconds < 450;
+
+    private void EscolherInsight(bool comInsight)
+    {
+        if (ToqueRecente) return;
+        escolhaInsight = comInsight;
+    }
+
+    private async Task ConfirmarFinalizarAsync()
+    {
+        if (ToqueRecente || escolhaInsight == null) return;
+        ultimaEscolhaInsight = escolhaInsight;
+        await FinalizarAsync(escolhaInsight.Value);
     }
 
     private string TituloAcoes() => etapaAcoes switch

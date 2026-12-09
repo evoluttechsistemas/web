@@ -469,6 +469,19 @@ button.mb-eq-off-nome:active:not(:disabled) { background: var(--mb-linha); }
 /* Áudio recebido no chat da equipe */
 .mb-audio-chat { display: block; width: 240px; max-width: 100%; height: 40px; margin: 2px 0; }
 
+/* Velocidade do áudio do chat (1x, 1,5x, 2x) */
+.chat-audio-player { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.chat-audio-player audio { min-width: 0; flex: 1 1 auto; }
+.chat-audio-vel {
+    flex: none; min-width: 48px; height: 34px; padding: 0 8px;
+    border: 1px solid rgba(100, 116, 139, .35); border-radius: 999px;
+    background: rgba(255, 255, 255, .85); color: #334155;
+    font: inherit; font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer;
+}
+.chat-audio-vel:hover { background: #fff; border-color: #2563eb; color: #1d4ed8; }
+.chat-audio-vel.rapido { background: #2563eb; border-color: #2563eb; color: #fff; }
+.chat-audio-vel:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
 /* Botão de acesso remoto na lista de tickets (abre sem entrar no ticket) */
 .mb-item-ar {
     flex: none;
@@ -1358,6 +1371,28 @@ button.mb-eq-off-nome:active:not(:disabled) { background: var(--mb-linha); }
 .mb-acoes-botoes-col .mb-botao { flex: none; width: 100%; }
 .mb-botao-finalizar { background: var(--mb-verde); }
 .mb-botao-finalizar:active:not(:disabled) { background: color-mix(in srgb, var(--mb-verde) 80%, #000); }
+
+/* Finalizar: escolha com/sem insight em opções grandes, separadas do botão que finaliza */
+.mb-fin-opcoes { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
+.mb-fin-opcao {
+    display: flex; align-items: center; gap: 14px;
+    width: 100%; min-height: 64px; padding: 12px 16px;
+    border: 2px solid var(--mb-linha); border-radius: 14px;
+    background: var(--mb-superficie); color: var(--mb-texto);
+    text-align: left; font: inherit;
+    -webkit-tap-highlight-color: transparent;
+}
+.mb-fin-opcao span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.mb-fin-opcao strong { font-size: 16px; }
+.mb-fin-opcao small { font-size: 13px; color: var(--mb-texto-2); }
+.mb-fin-opcao.ativa { border-color: var(--mb-verde); background: color-mix(in srgb, var(--mb-verde) 10%, var(--mb-superficie)); }
+.mb-fin-radio {
+    flex: none; width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid var(--mb-texto-2); box-sizing: border-box;
+}
+.mb-fin-opcao.ativa .mb-fin-radio { border-color: var(--mb-verde); box-shadow: inset 0 0 0 4px var(--mb-superficie); background: var(--mb-verde); }
+.mb-fin-confirmar { margin-top: 22px; }
+.mb-fin-confirmar .mb-botao-finalizar { height: 52px; font-size: 16px; }
 
 
 /* ───── Novo ticket ───── */

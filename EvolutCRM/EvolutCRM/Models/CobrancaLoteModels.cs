@@ -7,10 +7,18 @@ public sealed class CobrancaLotePrevia
     public string Cliente { get; set; } = "";
     /// <summary>Celular no formato do WhatsApp (vazio quando não tem celular válido).</summary>
     public string Telefone { get; set; } = "";
+    /// <summary>E-mail válido do cadastro do cliente (vazio se não tem).</summary>
+    public string Email { get; set; } = "";
+    /// <summary>WHATSAPP ou EMAIL: a mesma escolha gravada do envio de boletos (padrão WhatsApp).</summary>
+    public string Canal { get; set; } = "WHATSAPP";
+    /// <summary>O cliente já tem uma escolha gravada.</summary>
+    public bool CanalSalvo { get; set; }
     public int Titulos { get; set; }
     /// <summary>Total com multa e juros (mesma regra da tela de cobrança).</summary>
     public decimal Valor { get; set; }
     public int MaiorAtraso { get; set; }
+    /// <summary>LEMBRETE (até 5 dias de atraso no título mais atrasado) ou COBRANCA (6 dias ou mais).</summary>
+    public string Tipo { get; set; } = "COBRANCA";
     /// <summary>Texto que vai para o cliente (é montado de novo, com os valores do dia, na hora do envio).</summary>
     public string Mensagem { get; set; } = "";
     /// <summary>ENVIAR ou PULAR.</summary>
@@ -49,6 +57,9 @@ public sealed class CobrancaLoteItem
     public int CodCliente { get; set; }
     public string Cliente { get; set; } = "";
     public string Telefone { get; set; } = "";
+    /// <summary>WHATSAPP ou EMAIL.</summary>
+    public string Canal { get; set; } = "WHATSAPP";
+    public string Email { get; set; } = "";
     public int Titulos { get; set; }
     public decimal Valor { get; set; }
     /// <summary>PENDENTE, PROCESSANDO, ENVIADO, PULADO, ERRO ou CANCELADO.</summary>

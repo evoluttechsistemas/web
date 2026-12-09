@@ -7,7 +7,8 @@ namespace EvolutCRM.Services;
 
 /// <summary>
 /// Indique e Ganhe: o cliente indica contatos pelo link pessoal; cada indicação
-/// "Confirmada" (virou cliente) dá R$ 10 de desconto na mensalidade (ContaReceber.Valor).
+/// "Confirmado" (virou cliente) dá R$ 10 de desconto nas mensalidades em aberto de quem indicou
+/// (VendaD/VendaC/ContaReceber, ver IndicacaoDescontoService); "Cancelado" tira.
 /// Métodos públicos recebem CodEmp/CodCliente explícitos (a página do cliente não tem login).
 /// </summary>
 public sealed class IndicacaoService
@@ -19,11 +20,13 @@ public sealed class IndicacaoService
 
     private readonly string _conn;
     private readonly UserState _userState;
+    private readonly IndicacaoDescontoService _desconto;
 
     public IndicacaoService(IConfiguration configuration, UserState userState)
     {
         _conn = configuration.GetConnectionString("Connection")!;
         _userState = userState;
+        _desconto = new IndicacaoDescontoService(configuration);
     }
 
     private int CodEmpAtual => _userState.CurrentCompanyId;
@@ -180,7 +183,7 @@ public sealed class IndicacaoService
         // Mesmo número já indicado (por qualquer cliente) e ainda em andamento ou fechado
         using (var cmd = new SqlCommand(@"
             SELECT TOP 1 CodCliente FROM ClienteIndicacao
-            WHERE CodEmp = @CodEmp AND WhatsApp = @WhatsApp AND Status <> 'NaoFechou'", conn))
+            WHERE CodEmp = @CodEmp AND WhatsApp = @WhatsApp AND Status NOT IN ('NaoFechou', 'Cancelada')", conn))
         {
             cmd.Parameters.AddWithValue("@CodEmp", codEmp);
             cmd.Parameters.AddWithValue("@WhatsApp", whats);
@@ -363,8 +366,8 @@ public sealed class IndicacaoService
     {
         const string sql = @"
             SELECT COUNT(1),
-                   SUM(CASE WHEN I.Status = 'Recebida'   THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN I.Status = 'EmContato'  THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN I.Status IN ('Recebida', 'EmContato') THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN I.Status = 'Cancelada'  THEN 1 ELSE 0 END),
                    SUM(CASE WHEN I.Status = 'Confirmada' THEN 1 ELSE 0 END),
                    SUM(CASE WHEN I.Status = 'NaoFechou'  THEN 1 ELSE 0 END),
                    SUM(CASE WHEN I.Status = 'Confirmada' AND UPPER(ISNULL(C.ClienteMensalista, 'N')) = 'S' THEN 1 ELSE 0 END)
@@ -381,16 +384,37 @@ public sealed class IndicacaoService
         if (await rd.ReadAsync())
         {
             int N(int i) => rd.IsDBNull(i) ? 0 : Convert.ToInt32(rd[i]);
-            r.Total = N(0); r.Recebidas = N(1); r.EmContato = N(2); r.Confirmadas = N(3); r.NaoFecharam = N(4);
+            r.Total = N(0); r.Recebidas = N(1); r.Canceladas = N(2); r.Confirmadas = N(3); r.NaoFecharam = N(4);
             r.ConfirmadasValendo = N(5);
         }
         return r;
     }
 
-    public async Task AtualizarAsync(int codigo, string status, string? observacao)
+    /// <summary>
+    /// Muda o status e já ajusta o desconto nas mensalidades em aberto de quem indicou.
+    /// Retorna o que foi feito no desconto (null quando o status não mudou).
+    /// </summary>
+    public async Task<IndicacaoDescontoResultado?> AtualizarAsync(int codigo, string status, string? observacao)
     {
         if (!IndicacaoStatus.Todos.Contains(status))
             throw new InvalidOperationException("Status inválido.");
+
+        string? atual;
+        using (var c = new SqlConnection(_conn))
+        using (var cmdAtual = new SqlCommand("SELECT Status FROM ClienteIndicacao WHERE Codigo = @Codigo AND CodEmp = @CodEmp", c))
+        {
+            cmdAtual.Parameters.AddWithValue("@Codigo", codigo);
+            cmdAtual.Parameters.AddWithValue("@CodEmp", CodEmpAtual);
+            await c.OpenAsync();
+            atual = (await cmdAtual.ExecuteScalarAsync())?.ToString();
+        }
+        if (atual is null) throw new InvalidOperationException("Indicação não encontrada. Atualize a tela.");
+        var mudouStatus = atual != status;
+
+        // Antiga (desconto dado à mão): precisa do acerto antes, senão o HELP não sabe o que devolver
+        if (mudouStatus && atual == IndicacaoStatus.Confirmada && await _desconto.EhAntigaPendenteAsync(codigo))
+            throw new InvalidOperationException("Esta indicação foi confirmada antes do desconto automático (desconto dado à mão). "
+                + "Faça primeiro o acerto em \"Acertar indicações antigas\" e depois mude o status.");
 
         const string sql = @"
             UPDATE ClienteIndicacao
@@ -409,7 +433,26 @@ public sealed class IndicacaoService
         cmd.Parameters.AddWithValue("@Observacao", (object?)Limpar(observacao, 500) ?? DBNull.Value);
         await conn.OpenAsync();
         await cmd.ExecuteNonQueryAsync();
+
+        if (!mudouStatus) return null;
+        try
+        {
+            return await _desconto.SincronizarIndicacaoAsync(CodEmpAtual, codigo, UsuarioAtual);
+        }
+        catch (Exception ex)
+        {
+            // O status ficou salvo; a conferência de hora em hora ajusta o desconto depois
+            var r = new IndicacaoDescontoResultado();
+            r.Avisos.Add("O status foi salvo, mas o desconto não foi ajustado agora (" + ex.Message
+                + "). O HELP tenta de novo sozinho em até 1 hora.");
+            return r;
+        }
     }
+
+    public Task<List<IndicacaoAntigaModel>> ListarAntigasAsync() => _desconto.ListarAntigasAsync(CodEmpAtual);
+
+    public Task<IndicacaoDescontoResultado> AcertarAntigasClienteAsync(int codCliente, decimal precoCheio)
+        => _desconto.AcertarAntigasClienteAsync(CodEmpAtual, codCliente, precoCheio, UsuarioAtual);
 
     public async Task<List<IndicacaoClienteBuscaModel>> BuscarClientesAsync(string termo)
     {
@@ -470,10 +513,10 @@ public sealed class IndicacaoService
             LEFT JOIN Cliente C ON C.Codigo = I.CodCliente AND C.CodEmp = I.CodEmp
             WHERE I.CodEmp = @CodEmp
               AND (@CodCliente = 0 OR I.CodCliente = @CodCliente)
-              AND (@Status = '' OR I.Status = @Status)
+              AND (@Status = '' OR I.Status = @Status OR (@Status = 'Recebida' AND I.Status = 'EmContato'))
               AND (@Busca = '' OR I.NomeContato LIKE @BuscaLike OR I.NomeFantasia LIKE @BuscaLike
                    OR I.WhatsApp LIKE @BuscaNum OR C.Nome LIKE @BuscaLike OR C.Apelido LIKE @BuscaLike)
-            ORDER BY CASE I.Status WHEN 'Recebida' THEN 0 WHEN 'EmContato' THEN 1 ELSE 2 END, I.DataCriacao DESC;";
+            ORDER BY CASE I.Status WHEN 'Recebida' THEN 0 WHEN 'EmContato' THEN 0 ELSE 2 END, I.DataCriacao DESC;";
 
         var digitos = IndicacaoFormato.SomenteNumeros(busca);
         var lista = new List<IndicacaoModel>();

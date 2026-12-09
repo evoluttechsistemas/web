@@ -1671,6 +1671,46 @@
                             @(saida.Length > 0 ? $"Vai para {saida} (formato do WhatsApp)." : "Telefone inválido: informe com DDD.")
                         </p>
 
+                        @if (EnvioPermitePagamento)
+                        {
+                            var qtdPdf = TitulosComBoletoPdf.Count;
+                            <div style="margin-bottom:14px;">
+                                <span style="display:block; font-size:11px; font-weight:800; color:var(--muted);
+                                    text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px;">Enviar junto</span>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    @foreach (var (forma, rotulo) in new[] { ("", "Só a mensagem"), ("PIX", "⚡ Link PIX"), ("BOLETO", qtdPdf > 1 ? $"🧾 Boletos ({qtdPdf})" : "🧾 Boleto") })
+                                    {
+                                        var ativo = EnvioPagamento == forma;
+                                        var bloqueado = EnvioEnviando || EnvioGerandoPix || (forma == "BOLETO" && qtdPdf == 0);
+                                        <button type="button" disabled="@bloqueado"
+                                                title="@(forma == "BOLETO" && qtdPdf == 0 ? "Nenhum destes títulos tem boleto emitido no HELP" : forma == "PIX" ? "Gera um link PIX do Mercado Pago com o total em aberto (válido por 24 horas)" : "")"
+                                                style="padding:8px 14px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer;
+                                                border:1.5px solid @(ativo ? "var(--primary)" : "var(--border)");
+                                                background:@(ativo ? "var(--primary-soft)" : "var(--surface)");
+                                                color:@(ativo ? "var(--primary)" : "var(--text-2)");
+                                                opacity:@(bloqueado && !ativo ? ".5" : "1");"
+                                                @onclick="@(() => EscolherPagamentoAsync(forma))">
+                                            @(forma == "PIX" && EnvioGerandoPix ? "Gerando link…" : rotulo)
+                                        </button>
+                                    }
+                                </div>
+                                @if (EnvioPagamento == "BOLETO" && qtdPdf > 0)
+                                {
+                                    var semPdf = TitulosCobranca.Count - qtdPdf;
+                                    <p style="margin:6px 0 0; font-size:11.5px; color:var(--muted);">
+                                        Depois do texto vai o PDF de cada boleto (títulos @string.Join(", ", TitulosComBoletoPdf.Select(t => t.Codigo))).
+                                        @(semPdf > 0 ? $"{semPdf} título(s) sem boleto emitido não vão." : "")
+                                    </p>
+                                }
+                                else if (EnvioPagamento == "PIX" && EnvioLinkPix.Length > 0)
+                                {
+                                    <p style="margin:6px 0 0; font-size:11.5px; color:var(--muted);">
+                                        Link de @TitulosCobranca.Sum(t => t.ValorComJuros).ToString("C") colocado na mensagem.
+                                    </p>
+                                }
+                            </div>
+                        }
+
                         <label style="display:flex; flex-direction:column; gap:5px; font-size:11px; font-weight:800;
                             color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-bottom:14px;">
                             Mensagem (pode ajustar antes de enviar)
@@ -1688,15 +1728,15 @@
 
                         <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; align-items:center;">
                             <button class="admin-tab" style="padding:10px 16px;" disabled="@EnvioEnviando" @onclick="FecharEnvio">Cancelar</button>
-                            <button class="admin-tab" style="padding:10px 16px;" disabled="@EnvioEnviando"
-                                    title="Abre o WhatsApp deste computador com a mensagem pronta (como era antes)"
+                            <button class="admin-tab" style="padding:10px 16px;" disabled="@(EnvioEnviando || EnvioGerandoPix || (EnvioPermitePagamento && EnvioPagamento == "BOLETO"))"
+                                    title="@(EnvioPermitePagamento && EnvioPagamento == "BOLETO" ? "O boleto em PDF só vai pelo HELP" : "Abre o WhatsApp deste computador com a mensagem pronta (como era antes)")"
                                     @onclick="AbrirNoMeuWhatsAppAsync">Abrir no meu WhatsApp</button>
-                            <button disabled="@(EnvioEnviando || EnvioInstancia <= 0 || saida.Length == 0 || string.IsNullOrWhiteSpace(EnvioMensagem))"
+                            <button disabled="@(EnvioEnviando || EnvioGerandoPix || EnvioInstancia <= 0 || saida.Length == 0 || string.IsNullOrWhiteSpace(EnvioMensagem))"
                                     style="display:inline-flex; align-items:center; gap:6px; padding:10px 18px; border-radius:var(--radius-sm);
                                     background:linear-gradient(135deg,#059669,#047857); color:white; font-size:12.5px; font-weight:800;
                                     border:none; cursor:pointer; box-shadow:0 4px 12px rgba(5,150,105,.25);"
                                     @onclick="EnviarPeloHelpAsync">
-                                @(EnvioEnviando ? "Enviando..." : "📱 Enviar pelo HELP")
+                                @(EnvioEnviando ? (EnvioPermitePagamento && EnvioPagamento == "BOLETO" ? "Enviando texto e boletos..." : "Enviando...") : "📱 Enviar pelo HELP")
                             </button>
                         </div>
                     }
@@ -2503,7 +2543,7 @@
         ClienteCobrancaSelecionado.ValorTotalComJuros = TitulosCobranca.Sum(t => t.ValorComJuros);
     }
 
-    private string GerarMensagemCobranca()
+    private string GerarMensagemCobranca(string? pagamento = null)
     {
         if (ClienteCobrancaSelecionado == null) return "";
 
@@ -2523,6 +2563,11 @@
         sb.AppendLine();
         sb.AppendLine($"Total: {TitulosCobranca.Sum(t => t.ValorComJuros):C}");
         sb.AppendLine();
+        if (!string.IsNullOrWhiteSpace(pagamento))
+        {
+            sb.AppendLine(pagamento.Trim());
+            sb.AppendLine();
+        }
         sb.AppendLine("Qualquer dúvida, estou à disposição!");
 
         return sb.ToString();
@@ -2558,7 +2603,7 @@
         return $"https://wa.me/{celular}?text={Uri.EscapeDataString(GerarMensagemLembrete())}";
     }
 
-    private string GerarMensagemLembrete()
+    private string GerarMensagemLembrete(string? pagamento = null)
     {
         if (ClienteCobrancaSelecionado == null) return "";
         var nome = !string.IsNullOrWhiteSpace(ClienteCobrancaSelecionado.Apelido)
@@ -2576,6 +2621,11 @@
         sb.AppendLine();
         sb.AppendLine($"Total: {TitulosCobranca.Sum(t => t.ValorComJuros):C}");
         sb.AppendLine();
+        if (!string.IsNullOrWhiteSpace(pagamento))
+        {
+            sb.AppendLine(pagamento.Trim());
+            sb.AppendLine();
+        }
         sb.AppendLine("Caso já tenha sido pago, favor desconsiderar!");
         sb.AppendLine("Qualquer dúvida, estou à disposição!");
 
@@ -2694,6 +2744,16 @@
     private int EnvioInstancia;             // fica escolhida para os próximos envios desta tela
     private List<BoletoWhatsAppOpcao> InstanciasWhats = new();
 
+    // Junto com o lembrete/cobrança: só a mensagem, link PIX (Mercado Pago) ou os PDFs dos boletos emitidos
+    private string EnvioPagamento = "";     // "" | PIX | BOLETO
+    private string EnvioPagamentoTexto = "";
+    private string EnvioMensagemGerada = "";
+    private string EnvioLinkPix = "";       // gerado uma vez por abertura do envio
+    private bool EnvioGerandoPix;
+    private List<CobrancaTituloDto> TitulosComBoletoPdf =>
+        TitulosCobranca.Where(t => t.TemBoletoPdf).OrderBy(t => t.DataVencimento).ToList();
+    private bool EnvioPermitePagamento => EnvioTipo is "lembrete" or "cobranca";
+
     private Task AbrirLembreteWhatsApp() =>
         AbrirEnvioAsync("lembrete", "🔔 Lembrete via WhatsApp", GerarMensagemLembrete());
 
@@ -2712,6 +2772,10 @@
         EnvioTipo = tipo;
         EnvioTitulo = titulo;
         EnvioMensagem = mensagem;
+        EnvioMensagemGerada = mensagem;
+        EnvioPagamento = "";
+        EnvioPagamentoTexto = "";
+        EnvioLinkPix = "";
         EnvioTelefone = ClienteCobrancaSelecionado.Celular ?? "";
         EnvioErro = "";
         EnvioOk = "";
@@ -2729,8 +2793,87 @@
 
     private void FecharEnvio()
     {
-        if (EnvioEnviando) return;
+        if (EnvioEnviando || EnvioGerandoPix) return;
         EnvioAberto = false;
+    }
+
+    private async Task EscolherPagamentoAsync(string forma)
+    {
+        if (EnvioEnviando || EnvioGerandoPix || ClienteCobrancaSelecionado == null || !EnvioPermitePagamento) return;
+        if (forma == EnvioPagamento) return;
+        EnvioErro = "";
+        var texto = "";
+        if (forma == "PIX")
+        {
+            if (EnvioLinkPix.Length == 0)
+            {
+                EnvioGerandoPix = true;
+                try
+                {
+                    var (url, erro) = await GerarLinkPixEnvioAsync();
+                    if (url == null) { EnvioErro = erro; return; }
+                    EnvioLinkPix = url;
+                }
+                finally { EnvioGerandoPix = false; }
+            }
+            texto = $"Para pagar via PIX, é só acessar o link abaixo (válido por 24 horas):\n{EnvioLinkPix}";
+        }
+        else if (forma == "BOLETO")
+        {
+            var qtd = TitulosComBoletoPdf.Count;
+            if (qtd == 0) { EnvioErro = "Nenhum destes títulos tem boleto emitido no HELP (emita em Boletos Inter)."; return; }
+            texto = qtd == 1 ? "Segue o boleto para pagamento." : "Seguem os boletos para pagamento.";
+        }
+
+        var nova = EnvioTipo == "lembrete" ? GerarMensagemLembrete(texto) : GerarMensagemCobranca(texto);
+        var atual = EnvioMensagem ?? "";
+        if (atual == EnvioMensagemGerada)
+            EnvioMensagem = nova;                       // não mexeram no texto: monta de novo
+        else if (EnvioPagamentoTexto.Length > 0 && atual.Contains(EnvioPagamentoTexto))
+            EnvioMensagem = texto.Length > 0            // mexeram: troca só o trecho do pagamento
+                ? atual.Replace(EnvioPagamentoTexto, texto)
+                : atual.Replace(EnvioPagamentoTexto + "\n\n", "").Replace(EnvioPagamentoTexto, "");
+        else if (texto.Length > 0)
+            EnvioMensagem = atual.TrimEnd() + "\n\n" + texto;
+        EnvioMensagemGerada = nova;
+        EnvioPagamentoTexto = texto;
+        EnvioPagamento = forma;
+    }
+
+    private async Task<(string? Url, string Erro)> GerarLinkPixEnvioAsync()
+    {
+        var cli = ClienteCobrancaSelecionado!;
+        try
+        {
+            var config = await bxClienteService.ObterConfigMercadoPagoAsync();
+            if (config == null || string.IsNullOrWhiteSpace(config.TokenMercadoPago))
+                return (null, "Configuração do Mercado Pago não encontrada. Verifique o cadastro.");
+            var nome = !string.IsNullOrWhiteSpace(cli.Apelido) ? cli.Apelido : cli.NomeCliente;
+            var titulos = string.Join(", ", TitulosCobranca.Select(t => t.Codigo.ToString()));
+            var valor = TitulosCobranca.Sum(t => t.ValorComJuros);
+            var resultado = await bxClienteService.GerarLinkPagamentoMercadoPagoAsync(
+                valor: valor,
+                descricao: $"Mensalidade cliente: {nome} Títulos: {titulos}",
+                emailPagador: config.EmailMercadoPago,
+                cpfPagador: config.CPFMercadoPago,
+                nomePagador: nome,
+                token: config.TokenMercadoPago);
+            if (string.IsNullOrWhiteSpace(resultado) || resultado.StartsWith("ERRO:"))
+                return (null, (resultado ?? "").Replace("ERRO:", "Erro ao gerar PIX: ").Trim() is { Length: > 0 } e ? e : "Não foi possível gerar o link PIX.");
+            try
+            {
+                await LogFinanceiroService.RegistrarAsync(
+                    usuario: UserState.CurrentUser?.Trim() ?? "",
+                    codEmp: UserState.CurrentCompanyId,
+                    nomeEmpresa: UserState.CurrentCompany,
+                    tipoEvento: LogFinanceiroService.PIX_GERADO,
+                    detalhe: $"Títulos: {titulos} · Valor: {valor:C} · Cliente: {cli.NomeCliente} · para o {(EnvioTipo == "lembrete" ? "lembrete" : "cobrança")}",
+                    ip: null);
+            }
+            catch { /* o link já foi gerado */ }
+            return (resultado.Trim(), "");
+        }
+        catch (Exception ex) { return (null, "Erro ao gerar PIX: " + ex.Message); }
     }
 
     private async Task EnviarPeloHelpAsync()
@@ -2742,8 +2885,32 @@
         {
             var numero = await BoletoInter.EnviarTextoWhatsAppAsync(EnvioInstancia, EnvioTelefone, EnvioMensagem);
             var instancia = InstanciasWhats.FirstOrDefault(i => i.Codigo == EnvioInstancia)?.Nome ?? EnvioInstancia.ToString();
-            await RegistrarEnvioAsync($" · Enviado pelo HELP (WhatsApp {instancia}) para {numero}");
-            EnvioOk = $"Mensagem enviada pelo WhatsApp {instancia} para {numero}.";
+
+            // Os PDFs vão depois do texto, um por título (mesmo envio do botão do boleto e da cobrança automática)
+            int enviados = 0;
+            var comErro = new List<int>();
+            var boletos = EnvioPermitePagamento && EnvioPagamento == "BOLETO" ? TitulosComBoletoPdf : new();
+            foreach (var t in boletos)
+            {
+                try
+                {
+                    await Task.Delay(1500);
+                    await BoletoInter.EnviarWhatsAppAsync(t.Codigo, EnvioInstancia, EnvioTelefone);
+                    enviados++;
+                }
+                catch { comErro.Add(t.Codigo); }
+            }
+
+            var junto = EnvioPermitePagamento && EnvioPagamento == "PIX" ? " · com link PIX"
+                : boletos.Count > 0 ? $" · {enviados} boleto(s) enviado(s)" + (comErro.Count > 0 ? $", título(s) {string.Join(", ", comErro)} com erro" : "")
+                : "";
+            await RegistrarEnvioAsync($" · Enviado pelo HELP (WhatsApp {instancia}) para {numero}{junto}");
+            EnvioOk = $"Mensagem enviada pelo WhatsApp {instancia} para {numero}"
+                + (EnvioPagamento == "PIX" && EnvioPermitePagamento ? ", com o link PIX." : "")
+                + (boletos.Count > 0 ? $", com {enviados} boleto(s) em PDF." : "")
+                + (boletos.Count == 0 && EnvioPagamento != "PIX" ? "." : "");
+            if (comErro.Count > 0)
+                EnvioErro = $"O texto foi enviado, mas o boleto do(s) título(s) {string.Join(", ", comErro)} não foi. Envie pela tela Boletos Inter.";
         }
         catch (Exception ex) { EnvioErro = ex.Message; }
         finally { EnvioEnviando = false; }
@@ -2751,10 +2918,15 @@
 
     private async Task AbrirNoMeuWhatsAppAsync()
     {
+        if (EnvioPermitePagamento && EnvioPagamento == "BOLETO")
+        {
+            EnvioErro = "O boleto em PDF só vai pelo HELP. Para abrir no seu WhatsApp, escolha \"Só a mensagem\" ou \"Link PIX\".";
+            return;
+        }
         var celular = new string((EnvioTelefone ?? "").Where(char.IsDigit).ToArray());
         if (celular.Length == 0) { EnvioErro = "Informe o telefone."; return; }
         if (!celular.StartsWith("55")) celular = "55" + celular;
-        await RegistrarEnvioAsync(" · Aberto no WhatsApp do computador");
+        await RegistrarEnvioAsync(" · Aberto no WhatsApp do computador" + (EnvioPermitePagamento && EnvioPagamento == "PIX" ? " · com link PIX" : ""));
         await JS.InvokeVoidAsync("open", $"https://wa.me/{celular}?text={Uri.EscapeDataString(EnvioMensagem ?? "")}", "_blank");
         EnvioAberto = false;
     }

@@ -21,7 +21,7 @@
     .ig-btn--icone { width:36px; padding:0; justify-content:center; }
     .ig-btn:focus-visible, .ig-chip:focus-visible { outline:3px solid rgba(23,104,223,.4); outline-offset:2px; }
 
-    .ig-kpis { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:12px; margin-bottom:18px; }
+    .ig-kpis { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:12px; margin-bottom:18px; }
     .ig-kpi { background:#fff; border:1px solid #DCE5F1; border-radius:14px; padding:14px 16px; }
     .ig-kpi span { display:block; color:#6B7A90; font-size:.78rem; }
     .ig-kpi strong { display:block; margin-top:4px; font-size:1.45rem; font-weight:700; font-variant-numeric:tabular-nums; }
@@ -50,6 +50,19 @@
     .ig-status.EmContato { color:#2A24C2; border-color:#C9C7FF; background:#F5F4FF; }
     .ig-status.Confirmada { color:#03605F; border-color:#B5E4E2; background:#F2FBFA; }
     .ig-status.NaoFechou { color:#8A5A2B; border-color:#EBDCCB; background:#FCF8F4; }
+    .ig-status.Cancelada { color:#A2272C; border-color:#F6C9CB; background:#FFF4F4; }
+    .ig-aviso { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:0 0 14px; padding:10px 14px; border:1px solid #F3D9A4; border-radius:10px; background:#FFFAEE; color:#7A5200; font-size:.85rem; }
+    .ig-ok ul, .ig-erro ul { margin:6px 0 0; padding-left:18px; }
+    .ig-modal.largo { width:min(860px,100%); }
+    .ig-antiga { border:1px solid #DCE5F1; border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+    .ig-antiga-topo { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; }
+    .ig-antiga-topo .ig-campo { margin:0; }
+    .ig-antiga-topo input { width:140px; }
+    .ig-antiga table { width:100%; margin-top:10px; border-collapse:collapse; font-size:.82rem; }
+    .ig-antiga th, .ig-antiga td { padding:6px 8px; border-top:1px solid #EDF2F8; text-align:left; vertical-align:top; }
+    .ig-antiga th { color:#6B7A90; font-weight:600; font-size:.76rem; }
+    .ig-antiga .mexe { color:#03605F; }
+    .ig-antiga .nao { color:#8A5A2B; }
     .ig-obs { margin:4px 0 0; color:#4A5A72; font-size:.76rem; font-style:italic; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ig-vazio { padding:40px 20px; text-align:center; color:#4A5A72; font-size:.9rem; }
     .ig-erro { margin:0 0 14px; padding:10px 14px; border:1px solid #F6C9CB; border-radius:10px; background:#FFF4F4; color:#A2272C; font-size:.85rem; }
@@ -96,7 +109,7 @@
             <header class="ig-topo">
                 <div>
                     <h1>Indicações</h1>
-                    <p>Empresas indicadas pelos clientes. Ao marcar "Virou cliente", o cliente que indicou ganha R$ 10 de desconto na mensalidade (só para clientes mensalistas).</p>
+                    <p>Empresas indicadas pelos clientes. Ao marcar "Confirmado", o cliente que indicou ganha R$ 10 de desconto nas mensalidades em aberto (só mensalistas); "Cancelado" tira. Mensalidade com boleto ou PIX já emitido muda só a partir da próxima.</p>
                 </div>
                 <div style="display:flex; gap:8px;">
                     <button type="button" class="ig-btn ig-btn--sec ig-btn--icone" title="Atualizar" @onclick="CarregarAsync"><i class="fa-solid fa-rotate-right"></i></button>
@@ -110,14 +123,27 @@
             }
             @if (!string.IsNullOrWhiteSpace(Mensagem))
             {
-                <p class="ig-ok">@Mensagem</p>
+                <div class="ig-ok">@Mensagem
+                    @if (Avisos.Count > 0)
+                    {
+                        <ul>@foreach (var a in Avisos) { <li>@a</li> }</ul>
+                    }
+                </div>
+            }
+            @if (Antigas.Count > 0)
+            {
+                <div class="ig-aviso">
+                    <span><strong>@Antigas.Count cliente(s)</strong> com indicação confirmada antes do desconto automático (desconto dado à mão). Faça o acerto uma vez para o HELP passar a cuidar do desconto deles.</span>
+                    <button type="button" class="ig-btn ig-btn--sec" @onclick="AbrirAntigas">Acertar indicações antigas</button>
+                </div>
             }
 
             <div class="ig-kpis">
                 <div class="ig-kpi"><span>Total</span><strong>@Resumo.Total</strong></div>
-                <div class="ig-kpi"><span>Novas (aguardando contato)</span><strong>@Resumo.Recebidas</strong></div>
-                <div class="ig-kpi"><span>Em contato</span><strong>@Resumo.EmContato</strong></div>
-                <div class="ig-kpi destaque"><span>Viraram cliente</span><strong>@Resumo.Confirmadas</strong></div>
+                <div class="ig-kpi"><span>Pendentes</span><strong>@Resumo.Recebidas</strong></div>
+                <div class="ig-kpi destaque"><span>Confirmados</span><strong>@Resumo.Confirmadas</strong></div>
+                <div class="ig-kpi"><span>Não viraram cliente</span><strong>@Resumo.NaoFecharam</strong></div>
+                <div class="ig-kpi"><span>Cancelados</span><strong>@Resumo.Canceladas</strong></div>
                 <div class="ig-kpi" title="Só indicações de clientes mensalistas"><span>Descontos concedidos / mês</span><strong>@IndicacaoFormato.Moeda(Resumo.DescontoTotal)</strong></div>
             </div>
 
@@ -220,6 +246,71 @@
     </div>
 }
 
+@* ---------- Acerto das indicações antigas (desconto dado à mão) ---------- *@
+@if (MostrarAntigas)
+{
+    <div class="ig-fundo" @onclick="() => MostrarAntigas = false">
+        <section class="ig-modal largo" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <header>
+                <div>
+                    <h2>Acertar indicações antigas</h2>
+                    <p>Estes clientes ganharam o desconto à mão. Informe o <strong>valor cheio</strong> da mensalidade (sem desconto): o HELP grava esse valor no cadastro
+                        e, nas mensalidades em aberto, separa o desconto (preço cheio − R$ 10 por indicação). Confira a coluna "O que vai acontecer" antes de acertar.</p>
+                </div>
+                <button type="button" class="ig-btn ig-btn--sec ig-btn--icone" title="Fechar" @onclick="() => MostrarAntigas = false"><i class="fa-solid fa-xmark"></i></button>
+            </header>
+            <div class="ig-modal-corpo">
+                @if (Antigas.Count == 0)
+                {
+                    <div class="ig-vazio">Nenhuma indicação antiga para acertar.</div>
+                }
+                @foreach (var a in Antigas)
+                {
+                    var cheio = PrecoDe(a);
+                    var cod = a.CodCliente;
+                    <div class="ig-antiga" @key="cod">
+                        <div class="ig-antiga-topo">
+                            <div>
+                                <p class="ig-forte">@a.Nome <span class="ig-sub">· cód. @a.CodCliente</span></p>
+                                <p class="ig-sub">@a.Quantidade indicação(ões) confirmada(s) · desconto @IndicacaoFormato.Moeda(a.Desconto) · no cadastro hoje: @IndicacaoFormato.Moeda(a.ValorMensalidade)</p>
+                            </div>
+                            <div style="display:flex; gap:8px; align-items:flex-end;">
+                                <div class="ig-campo">
+                                    <label>Valor cheio da mensalidade</label>
+                                    <input type="number" step="0.01" min="0" value="@cheio.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                           @onchange="e => DefinirPreco(cod, e)" disabled="@AcertandoAntiga" />
+                                </div>
+                                <button type="button" class="ig-btn ig-btn--pri" disabled="@AcertandoAntiga" @onclick="() => AcertarAntigaAsync(a)">Acertar</button>
+                            </div>
+                        </div>
+                        <table>
+                            <thead><tr><th>Mensalidade em aberto</th><th>Valor hoje</th><th>O que vai acontecer</th></tr></thead>
+                            <tbody>
+                                @if (a.Vendas.Count == 0)
+                                {
+                                    <tr><td colspan="3" class="ig-sub">Nenhuma em aberto: só o cadastro passa para @IndicacaoFormato.Moeda(cheio).</td></tr>
+                                }
+                                @foreach (var v in a.Vendas)
+                                {
+                                    var (texto, mexe) = Previsao(a, v, cheio);
+                                    <tr>
+                                        <td>@(v.Vencimento?.ToString("dd/MM/yyyy") ?? "—")@(v.TemBoleto ? " · boleto/PIX emitido" : "")</td>
+                                        <td>@IndicacaoFormato.Moeda(v.Valor)</td>
+                                        <td class="@(mexe ? "mexe" : "nao")">@texto</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+            <footer>
+                <button type="button" class="ig-btn ig-btn--sec" @onclick="() => MostrarAntigas = false">Fechar</button>
+            </footer>
+        </section>
+    </div>
+}
+
 @* ---------- Link do cliente ---------- *@
 @if (MostrarLink)
 {
@@ -275,6 +366,58 @@
     private string Mensagem = "";
     private CancellationTokenSource? _buscaCts;
 
+    private List<string> Avisos = [];
+
+    // ── indicações antigas (desconto dado à mão) ──
+    private List<IndicacaoAntigaModel> Antigas = [];
+    private bool MostrarAntigas, AcertandoAntiga;
+    private readonly Dictionary<int, decimal> PrecoCheio = new();
+
+    private decimal PrecoDe(IndicacaoAntigaModel a) => PrecoCheio.TryGetValue(a.CodCliente, out var p) ? p : a.PrecoCheioSugerido;
+
+    private void DefinirPreco(int codCliente, ChangeEventArgs e)
+    {
+        var texto = (e.Value?.ToString() ?? "").Trim().Replace(',', '.');
+        if (decimal.TryParse(texto, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= 0)
+            PrecoCheio[codCliente] = Math.Round(v, 2);
+    }
+
+    // Mesma regra do IndicacaoDescontoService.AcertarAntigasClienteAsync
+    private static (string Texto, bool Mexe) Previsao(IndicacaoAntigaModel a, IndicacaoVendaAbertaModel v, decimal cheio)
+    {
+        var comDesconto = cheio - a.Desconto;
+        var valor = Math.Round(v.Valor, 2);
+        if (v.JaSeparado) return ("A venda já tem desconto lançado: não mexe", false);
+        if (v.Quantidade != 1) return ("Quantidade do item diferente de 1: não mexe", false);
+        if (valor == comDesconto)
+            return ($"Já está com o desconto: separa em {IndicacaoFormato.Moeda(cheio)} − {IndicacaoFormato.Moeda(a.Desconto)} (o total e o boleto não mudam)", true);
+        if (valor == cheio)
+            return v.TemBoleto
+                ? ("Boleto/PIX emitido no valor cheio: fica assim, o desconto vale a partir da próxima", false)
+                : ($"Está com o valor cheio: recebe o desconto → {IndicacaoFormato.Moeda(comDesconto)}", true);
+        return ($"Não bate com o valor cheio nem com {IndicacaoFormato.Moeda(comDesconto)}: não mexe (confira à mão)", false);
+    }
+
+    private void AbrirAntigas() { MostrarAntigas = true; }
+
+    private async Task AcertarAntigaAsync(IndicacaoAntigaModel a)
+    {
+        if (AcertandoAntiga) return;
+        AcertandoAntiga = true;
+        Erro = ""; Mensagem = ""; Avisos = [];
+        try
+        {
+            var r = await IndicacaoService.AcertarAntigasClienteAsync(a.CodCliente, PrecoDe(a));
+            Mensagem = $"{a.Nome}: indicações antigas acertadas. Daqui para a frente o HELP cuida do desconto dele.";
+            Avisos = r.Detalhes.Concat(r.Avisos).ToList();
+            PrecoCheio.Remove(a.CodCliente);
+            await CarregarAsync();
+            if (Antigas.Count == 0) MostrarAntigas = false;
+        }
+        catch (Exception ex) { Erro = ex.Message; }
+        finally { AcertandoAntiga = false; }
+    }
+
     private IndicacaoModel? Editando;
     private string EdStatus = IndicacaoStatus.Recebida;
     private string EdObservacao = "";
@@ -309,6 +452,7 @@
         {
             Lista = await IndicacaoService.ListarEmpresaAsync(FiltroStatus, Busca);
             Resumo = await IndicacaoService.ResumoEmpresaAsync();
+            Antigas = await IndicacaoService.ListarAntigasAsync();
         }
         catch (Exception ex)
         {
@@ -361,23 +505,28 @@
     {
         Erro = "";
         Mensagem = "";
+        Avisos = [];
         try
         {
             var virouCliente = status == IndicacaoStatus.Confirmada && i.Status != IndicacaoStatus.Confirmada;
             var desfez = i.Status == IndicacaoStatus.Confirmada && status != IndicacaoStatus.Confirmada;
-            await IndicacaoService.AtualizarAsync(i.Codigo, status, observacao);
+            var r = await IndicacaoService.AtualizarAsync(i.Codigo, status, observacao);
+            var desconto = r is null ? "" : " " + char.ToUpper(r.Resumo()[0]) + r.Resumo()[1..] + ".";
             Mensagem = virouCliente
                 ? (i.ClienteMensalista
-                    ? $"{i.NomeFantasia} virou cliente. {i.NomeCliente} ganhou R$ 10 de desconto na mensalidade."
-                    : $"{i.NomeFantasia} virou cliente. {i.NomeCliente} não é mensalista, então não gera desconto.")
+                    ? $"{i.NomeFantasia} confirmado. {i.NomeCliente} ganhou R$ 10 de desconto:{desconto}"
+                    : $"{i.NomeFantasia} confirmado. {i.NomeCliente} não é mensalista, então não gera desconto.")
                 : desfez
-                    ? $"{i.NomeFantasia} não conta mais como cliente. O desconto de {i.NomeCliente} foi retirado."
+                    ? $"{i.NomeFantasia} saiu de Confirmado. {i.NomeCliente} perdeu os R$ 10 de desconto:{desconto}"
                     : $"{i.NomeFantasia} atualizada para \"{IndicacaoStatus.Rotulo(status)}\".";
+            if (r is not null) Avisos = r.Detalhes.Concat(r.Avisos).ToList();
             await CarregarAsync();
         }
         catch (Exception ex)
         {
-            Erro = ex.Message;
+            var erro = ex.Message;
+            await CarregarAsync();   // volta o select para o status que ficou gravado
+            Erro = erro;
         }
     }
 

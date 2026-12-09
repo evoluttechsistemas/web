@@ -51,7 +51,7 @@
                     <div class="bi-lote-titulo">
                         <span class="@($"bi-badge lote-{lote.Status.ToLowerInvariant()}")">@StatusLote(lote.Status)</span>
                         <strong>Envio automático · lote #@lote.Codigo</strong>
-                        <small>Vencimentos @lote.Inicio.ToString("dd/MM") a @lote.Fim.ToString("dd/MM/yyyy") · WhatsApp @lote.Instancia · iniciado por @lote.Usuario às @lote.CriadoEm.ToString("HH:mm") de @lote.CriadoEm.ToString("dd/MM")</small>
+                        <small>Vencimentos @lote.Inicio.ToString("dd/MM") a @lote.Fim.ToString("dd/MM/yyyy") · @CanaisLote(lote) · iniciado por @lote.Usuario às @lote.CriadoEm.ToString("HH:mm") de @lote.CriadoEm.ToString("dd/MM")</small>
                     </div>
                     <div class="bi-actions">
                         @if (CancelandoLote)
@@ -102,7 +102,7 @@
                             <div class="bi-lote-linha" @key="i.CodTitulo">
                                 <span class="@($"bi-ponto ponto-{GrupoItem(i.Status)}")"></span>
                                 <div class="bi-lote-quem"><strong>#@i.CodTitulo · @i.Cliente</strong>
-                                    <small>@AcaoLote(i.Acao) · @i.Telefone</small></div>
+                                    <small>@AcaoLote(i.Acao) · @(i.Canal == "EMAIL" ? "📧 " + i.Email : "WhatsApp " + i.Telefone)</small></div>
                                 <div class="bi-lote-sit"><strong>@StatusItem(i.Status)</strong>
                                     @if (i.Mensagem.Length > 0) { <small>@i.Mensagem</small> }
                                     @if (i.ProcessadoEm is { } em && i.Processado) { <small>@em.ToString("dd/MM HH:mm")</small> }
@@ -115,13 +115,17 @@
             }
             else if (Previa is not null)
             {
-                var entram = Previa.Where(p => p.Acao != "PULAR").ToList();
+                var entram = Previa.Where(Entra).ToList();
                 var marcados = entram.Where(p => !Desmarcados.Contains(p.Codigo)).ToList();
                 var emitir = marcados.Count(p => p.Acao == "EMITIR");
-                var visiveis = Previa.Where(p => FiltroPrevia == "" || p.Acao == FiltroPrevia).ToList();
+                var porEmail = marcados.Count(p => CanalDe(p) == "EMAIL");
+                var porWhats = marcados.Count - porEmail;
+                var visiveis = Previa.Where(p => NoFiltroPrevia(p, FiltroPrevia)).ToList();
                 var nomeInstancia = Instancias.FirstOrDefault(i => i.Codigo == InstanciaLote)?.Nome;
+                var clientesCanal = ClientesDaPrevia();
                 var bloqueio = marcados.Count == 0 ? "Marque pelo menos um título."
-                    : InstanciaLote <= 0 ? "Escolha por qual WhatsApp enviar."
+                    : porWhats > 0 && Instancias.Count == 0 ? "Não há WhatsApp conectado: mande estes clientes por e-mail ou conecte uma instância."
+                    : porWhats > 0 && InstanciaLote <= 0 ? "Escolha por qual WhatsApp enviar."
                     : emitir > 0 && Configuracao <= 0 ? "Escolha a configuração do Banco Inter (campo acima) para emitir os boletos novos."
                     : "";
 
@@ -140,12 +144,15 @@
                     </select></label>
                     <div class="bi-lote-total">
                         <strong>@marcados.Count</strong> boletos
-                        <small>@(emitir > 0 ? $"{emitir} serão emitidos agora · " : "")cerca de @TempoEstimado(marcados.Count), 1 por minuto (seg–sex, 08h–18h)</small>
+                        <small>@porWhats por WhatsApp · @porEmail por e-mail · @(emitir > 0 ? $"{emitir} serão emitidos agora · " : "")cerca de @TempoEstimado(marcados.Count), 1 por minuto (seg–sex, 08h–18h)</small>
                     </div>
                     @if (ConfirmandoLote)
                     {
                         <div class="bi-lote-confirmar">
-                            <span>Emitir <strong>@emitir</strong> boletos novos no Inter e enviar <strong>@marcados.Count</strong> pelo WhatsApp <strong>@nomeInstancia</strong>?</span>
+                            <span>Emitir <strong>@emitir</strong> boletos novos no Inter e enviar <strong>@marcados.Count</strong>:
+                                @if (porWhats > 0) { <strong>@porWhats pelo WhatsApp @nomeInstancia</strong> }
+                                @if (porWhats > 0 && porEmail > 0) { <text> e </text> }
+                                @if (porEmail > 0) { <strong>@porEmail por e-mail</strong> }?</span>
                             <div class="bi-actions">
                                 <button disabled="@Ocupado" @onclick="IniciarLoteAsync">Sim, iniciar</button>
                                 <button class="bi-secondary" disabled="@Ocupado" @onclick="() => ConfirmandoLote = false">Voltar</button>
@@ -159,6 +166,73 @@
                     }
                 </div>
                 @if (bloqueio.Length > 0 && !ConfirmandoLote) { <p class="bi-lote-dica">@bloqueio</p> }
+
+                @* Por onde cada cliente recebe: WhatsApp ou e-mail. Fica gravado depois que o boleto sai
+                   e vem marcado nos próximos lotes, até alguém trocar aqui. *@
+                <div class="bi-canais">
+                    <div class="bi-fora-topo">
+                        <div><strong>📧 Quais clientes recebem por e-mail?</strong>
+                            <small>@QtdClientesEmail(clientesCanal) por e-mail · @(clientesCanal.Count - QtdClientesEmail(clientesCanal)) por WhatsApp.
+                                A escolha fica gravada para os próximos envios depois que o boleto sair.</small></div>
+                        <button class="bi-link" @onclick="() => MostrarCanais = !MostrarCanais">@(MostrarCanais ? "Esconder ▴" : "Escolher clientes ▾")</button>
+                    </div>
+                    @if (MostrarCanais)
+                    {
+                        if (clientesCanal.Count > 8)
+                        {
+                            <input class="bi-canais-busca" @bind="BuscaCanal" @bind:event="oninput" placeholder="Filtrar cliente pelo nome" />
+                        }
+                        <div class="bi-canais-lista">
+                            @foreach (var c in clientesCanal.Where(c => BuscaCanal.Trim().Length == 0 || c.Nome.Contains(BuscaCanal.Trim(), StringComparison.OrdinalIgnoreCase)))
+                            {
+                                var canal = CanalDe(c.Primeiro);
+                                var cod = c.Cod;
+                                <div class="bi-canal-linha" @key="cod">
+                                    <div class="bi-lote-quem"><strong>@c.Nome</strong>
+                                        <small>@c.Qtd título(s)@(c.Primeiro.CanalSalvo && !CanalCliente.ContainsKey(cod) ? " · escolha gravada" : "")</small></div>
+                                    <div class="bi-canal-opcoes" role="radiogroup" aria-label="Enviar para @c.Nome por">
+                                        <button type="button" role="radio" aria-checked="@(canal != "EMAIL" ? "true" : "false")" class="@(canal != "EMAIL" ? "ativo" : "")"
+                                            disabled="@(Ocupado || ConfirmandoLote)" @onclick="@(() => DefinirCanal(cod, "WHATSAPP"))">WhatsApp</button>
+                                        <button type="button" role="radio" aria-checked="@(canal == "EMAIL" ? "true" : "false")" class="@(canal == "EMAIL" ? "ativo" : "")"
+                                            disabled="@(Ocupado || ConfirmandoLote)" @onclick="@(() => DefinirCanal(cod, "EMAIL"))">E-mail</button>
+                                    </div>
+                                    <div class="bi-canal-destino">
+                                        @if (canal == "EMAIL")
+                                        {
+                                            if (c.Primeiro.Email.Length > 0)
+                                            {
+                                                <span>📧 @c.Primeiro.Email <small>do cadastro</small></span>
+                                            }
+                                            else
+                                            {
+                                                var digitado = EmailDigitado.GetValueOrDefault(cod, "");
+                                                <input type="email" maxlength="50" value="@digitado" disabled="@(Ocupado || ConfirmandoLote)"
+                                                    placeholder="E-mail do cliente (fica gravado no cadastro)" @oninput="e => DigitarEmail(cod, e)" />
+                                                if (digitado.Trim().Length > 0 && BoletoInterService.EmailValido(digitado) is null)
+                                                {
+                                                    <small class="bi-warning">E-mail inválido</small>
+                                                }
+                                                else if (digitado.Trim().Length == 0)
+                                                {
+                                                    <small class="bi-warning">Sem e-mail no cadastro: digite para enviar</small>
+                                                }
+                                            }
+                                        }
+                                        else if (c.Primeiro.Telefone.Length > 0)
+                                        {
+                                            <span>@c.Primeiro.Telefone</span>
+                                        }
+                                        else
+                                        {
+                                            <small class="bi-warning">Sem celular válido: mude para e-mail ou fica de fora</small>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                            @if (clientesCanal.Count == 0) { <p class="bi-vazio">Nenhum cliente marcado para enviar.</p> }
+                        </div>
+                    }
+                </div>
 
                 @* Clientes que nunca entram no automático: fica gravado e aparece em todos os próximos lotes *@
                 <div class="bi-fora">
@@ -205,7 +279,7 @@
                 <div class="bi-chips">
                     @foreach (var (chave, nome) in GruposPrevia)
                     {
-                        var qtd = chave == "" ? Previa.Count : Previa.Count(p => p.Acao == chave);
+                        var qtd = Previa.Count(p => NoFiltroPrevia(p, chave));
                         if (chave != "" && qtd == 0) continue;
                         <button class="@($"bi-chip chip-{(chave == "" ? "todos" : chave.ToLowerInvariant())} {(FiltroPrevia == chave ? "ativo" : "")}")"
                             @onclick="() => { FiltroPrevia = chave; MostrarListaPrevia = true; }">@nome <b>@qtd</b></button>
@@ -216,7 +290,7 @@
                 @if (MostrarListaPrevia)
                 {
                     <div class="bi-lote-lista">
-                        @if (visiveis.Any(p => p.Acao != "PULAR"))
+                        @if (visiveis.Any(Entra))
                         {
                             <div class="bi-lote-marcar">
                                 <button class="bi-link" @onclick="() => MarcarTodos(visiveis, true)">Marcar todos</button>
@@ -225,7 +299,7 @@
                         }
                         @foreach (var p in visiveis)
                         {
-                            var entra = p.Acao != "PULAR";
+                            var entra = Entra(p);
                             <div class="@($"bi-lote-linha com-acao {(entra ? "" : "pula")} {(entra && Desmarcados.Contains(p.Codigo) ? "fora" : "")}")" @key="p.Codigo">
                                 @if (entra)
                                 {
@@ -234,9 +308,10 @@
                                 }
                                 else { <span class="bi-ponto ponto-pulado"></span> }
                                 <div class="bi-lote-quem"><strong>#@p.Codigo · @p.Cliente</strong>
-                                    <small>Vence @p.Vencimento?.ToString("dd/MM/yyyy") · @p.Valor.ToString("C", Br)@(p.Telefone.Length > 0 ? " · " + p.Telefone : "")</small></div>
-                                <div class="bi-lote-sit"><strong>@AcaoLote(p.Acao)</strong>
-                                    @if (p.Motivo.Length > 0) { <small>@p.Motivo</small> }</div>
+                                    <small>Vence @p.Vencimento?.ToString("dd/MM/yyyy") · @p.Valor.ToString("C", Br)@DestinoPrevia(p)</small></div>
+                                <div class="bi-lote-sit"><strong>@(AcaoLote(entra ? p.Acao : "PULAR"))</strong>
+                                    @if (p.Motivo.Length > 0) { <small>@p.Motivo</small> }
+                                    else if (!entra) { <small>@MotivoSemContato(p)</small> }</div>
                                 <div>
                                     @if (p.ClienteNaLista)
                                     {
@@ -259,7 +334,7 @@
                 <div class="bi-lote-cabeca">
                     <div class="bi-lote-titulo">
                         <strong>Envio automático</strong>
-                        <small>Emite e envia por WhatsApp os boletos do período acima, 1 por minuto (seg–sex, 08h–18h). Continua mesmo com a tela fechada.
+                        <small>Emite e envia por WhatsApp ou e-mail os boletos do período acima, 1 por minuto (seg–sex, 08h–18h). Continua mesmo com a tela fechada.
                             @if (ClientesFora.Count > 0) { <span> @ClientesFora.Count cliente(s) ficam fora (lista de não enviar).</span> }</small>
                     </div>
                     <button disabled="@Ocupado" @onclick="VerPreviaAsync">Montar lote do período</button>
@@ -317,6 +392,7 @@
                                     <button class="bi-secondary" disabled="@Ocupado" @onclick="() => AbrirPdfAsync(t)">Abrir / imprimir</button>
                                     <button class="bi-secondary" disabled="@Ocupado" @onclick="() => BaixarAsync(t)">Baixar PDF</button>
                                     <button class="bi-secondary" disabled="@Ocupado" @onclick="() => PrepararWhatsAppAsync(t)">WhatsApp</button>
+                                    <button class="bi-secondary" disabled="@Ocupado" @onclick="() => PrepararEmail(t)">E-mail</button>
                                 }
                             </div></td>
                         </tr>
@@ -331,7 +407,7 @@
     @if (Selecionado is not null)
     {
         <div class="bi-overlay"><section class="bi-dialog" role="dialog" aria-modal="true" aria-label="Operação do boleto">
-            <h2>@(Modo == "pronto" ? "Boleto pronto" : Modo == "emitir" ? "Emitir boleto" : Modo == "vincular" ? "Vincular cobrança existente" : "Enviar PDF por WhatsApp")</h2>
+            <h2>@(Modo == "pronto" ? "Boleto pronto" : Modo == "emitir" ? "Emitir boleto" : Modo == "vincular" ? "Vincular cobrança existente" : Modo == "email" ? "Enviar PDF por e-mail" : "Enviar PDF por WhatsApp")</h2>
             <p>Título <strong>#@Selecionado.Codigo</strong> · @Selecionado.Cliente</p>
             <p>@Selecionado.Valor.ToString("C", Br) · vencimento @Selecionado.Vencimento?.ToString("dd/MM/yyyy")</p>
             @if (Modo == "pronto")
@@ -349,6 +425,15 @@
                 <label>Código da solicitação<input @bind="CodigoInformado" placeholder="UUID retornado pelo Banco Inter" disabled="@Ocupado" /></label>
                 <p>Se o título ainda não possui configuração, selecione o Banco Inter no filtro da tela.</p>
             }
+            else if (Modo == "email")
+            {
+                <label>E-mail de destino<input type="email" maxlength="100" @bind="EmailDestino" @bind:event="oninput" placeholder="E-mail do cliente" disabled="@Ocupado" /></label>
+                if (Selecionado.Email.Length == 0)
+                {
+                    <p>O cliente não tem e-mail no cadastro: este e-mail fica gravado nele.</p>
+                }
+                <p>Confira o destinatário. O PDF salvo vai como anexo, com o mesmo texto do WhatsApp.</p>
+            }
             else
             {
                 <label>Instância conectada<select @bind="Instancia" disabled="@Ocupado">
@@ -362,6 +447,7 @@
             {
                 <div class="bi-actions">
                     <button disabled="@Ocupado" @onclick="() => AcaoPronto(PrepararWhatsAppAsync)">Enviar por WhatsApp</button>
+                    <button class="bi-secondary" disabled="@Ocupado" @onclick="() => AcaoPronto(PrepararEmailAsync)">Enviar por e-mail</button>
                     <button class="bi-secondary" disabled="@Ocupado" @onclick="() => AcaoPronto(AbrirPdfAsync)">Abrir / imprimir</button>
                     <button class="bi-secondary" disabled="@Ocupado" @onclick="() => AcaoPronto(BaixarAsync)">Baixar PDF</button>
                     <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharDialogo">Fechar</button>
@@ -370,7 +456,7 @@
             else
             {
                 <div class="bi-actions">
-                    <button disabled="@Ocupado" @onclick="ConfirmarAsync">@(Modo == "whatsapp" ? "Enviar PDF" : Modo == "vincular" ? "Conferir e salvar PDF" : "Confirmar emissão")</button>
+                    <button disabled="@Ocupado" @onclick="ConfirmarAsync">@(Modo is "whatsapp" or "email" ? "Enviar PDF" : Modo == "vincular" ? "Conferir e salvar PDF" : "Confirmar emissão")</button>
                     <button class="bi-secondary" disabled="@Ocupado" @onclick="FecharDialogo">Cancelar</button>
                 </div>
             }
@@ -394,7 +480,7 @@
     private string Busca = "", Situacao = "abertos", Etapa = "todas", Mensagem = "Carregando usuário…";
     private bool Liberado, Ocupado, Encerrado;
     private int EmpresaTela, Configuracao, Instancia;
-    private string UsuarioTela = "", Modo = "", CodigoInformado = "", Telefone = "";
+    private string UsuarioTela = "", Modo = "", CodigoInformado = "", Telefone = "", EmailDestino = "";
     private List<BoletoInterTitulo> Titulos = new();
     private List<BoletoInterOpcao> Configuracoes = new();
     private List<BoletoWhatsAppOpcao> Instancias = new();
@@ -418,6 +504,61 @@
     private string FiltroLote = "", FiltroPrevia = "";
     private readonly HashSet<int> Desmarcados = new();   // títulos que a pessoa tirou da prévia
 
+    // ── Canal de cada cliente na prévia (WhatsApp ou e-mail) ──
+    private readonly Dictionary<int, string> CanalCliente = new();    // trocado nesta prévia
+    private readonly Dictionary<int, string> EmailDigitado = new();   // digitado (cliente sem e-mail no cadastro)
+    private bool MostrarCanais = true;
+    private string BuscaCanal = "";
+
+    private sealed record ClienteCanal(int Cod, string Nome, int Qtd, BoletoLotePrevia Primeiro);
+
+    private string CanalDe(BoletoLotePrevia p) =>
+        CanalCliente.TryGetValue(p.CodCliente, out var c) ? c : p.Canal == "EMAIL" ? "EMAIL" : "WHATSAPP";
+
+    private string EmailDe(BoletoLotePrevia p) =>
+        p.Email.Length > 0 ? p.Email : EmailDigitado.GetValueOrDefault(p.CodCliente, "").Trim();
+
+    private bool TemContato(BoletoLotePrevia p) =>
+        CanalDe(p) == "EMAIL" ? BoletoInterService.EmailValido(EmailDe(p)) is not null : p.Telefone.Length > 0;
+
+    /// <summary>Entra no lote: tem o que fazer e tem contato para o canal escolhido.</summary>
+    private bool Entra(BoletoLotePrevia p) => p.Acao != "PULAR" && TemContato(p);
+
+    private bool NoFiltroPrevia(BoletoLotePrevia p, string chave) =>
+        chave == "" || (chave == "PULAR" ? !Entra(p) : Entra(p) && p.Acao == chave);
+
+    private string MotivoSemContato(BoletoLotePrevia p) =>
+        CanalDe(p) == "EMAIL" ? "Sem e-mail válido: informe em \"Quais clientes recebem por e-mail?\""
+            : "Sem celular válido: mude o cliente para e-mail";
+
+    private string DestinoPrevia(BoletoLotePrevia p)
+    {
+        if (CanalDe(p) == "EMAIL") { var e = EmailDe(p); return e.Length > 0 ? " · 📧 " + e : " · 📧 sem e-mail"; }
+        return p.Telefone.Length > 0 ? " · " + p.Telefone : "";
+    }
+
+    // Clientes que podem entrar (independente do contato), um por linha
+    private List<ClienteCanal> ClientesDaPrevia() => (Previa ?? new())
+        .Where(p => p.Acao != "PULAR" && p.CodCliente > 0 && !Desmarcados.Contains(p.Codigo))
+        .GroupBy(p => p.CodCliente)
+        .Select(g => new ClienteCanal(g.Key, g.First().Cliente, g.Count(), g.First()))
+        .OrderBy(c => c.Nome, StringComparer.CurrentCultureIgnoreCase)
+        .ToList();
+
+    private void DefinirCanal(int codCliente, string canal) => CanalCliente[codCliente] = canal;
+
+    private void DigitarEmail(int codCliente, ChangeEventArgs e) => EmailDigitado[codCliente] = e.Value?.ToString() ?? "";
+
+    private static string CanaisLote(BoletoLote l)
+    {
+        var email = l.Itens.Count(i => i.Canal == "EMAIL");
+        var whats = l.Itens.Count - email;
+        var partes = new List<string>();
+        if (whats > 0) partes.Add(l.Instancia.Length > 0 ? $"WhatsApp {l.Instancia}" : "WhatsApp");
+        if (email > 0) partes.Add($"{email} por e-mail");
+        return string.Join(" + ", partes);
+    }
+
     private static readonly (string Chave, string Nome)[] GruposPrevia =
         { ("", "Todos"), ("EMITIR", "Emitir e enviar"), ("RECUPERAR", "Recuperar e enviar"), ("ENVIAR", "Só enviar"), ("PULAR", "Ficam de fora") };
     private static readonly (string Chave, string Nome)[] GruposItem =
@@ -432,10 +573,14 @@
 
     private void MarcarTodos(IEnumerable<BoletoLotePrevia> itens, bool marcado)
     {
-        foreach (var p in itens.Where(p => p.Acao != "PULAR")) Marcar(p.Codigo, marcado);
+        foreach (var p in itens.Where(Entra)) Marcar(p.Codigo, marcado);
     }
 
-    private void FecharPrevia() { Previa = null; ConfirmandoLote = false; Desmarcados.Clear(); BuscaFora = ""; ResultadosFora.Clear(); }
+    private void FecharPrevia()
+    {
+        Previa = null; ConfirmandoLote = false; Desmarcados.Clear(); BuscaFora = ""; ResultadosFora.Clear();
+        CanalCliente.Clear(); EmailDigitado.Clear(); BuscaCanal = "";
+    }
 
     // ── Clientes fora do automático (lista permanente) ──
     private List<BoletoClienteExcluido> ClientesFora = new();
@@ -548,19 +693,23 @@
         ConfirmandoLote = false;
         var previa = await Boletos.PreverLoteAsync(Inicio, Fim);
         VerificarContexto();
+        // Sem WhatsApp conectado ainda dá para montar o lote só por e-mail
         if (Instancias.Count == 0) Instancias = await Boletos.ListarInstanciasAsync();
-        if (Instancias.Count == 0) throw new InvalidOperationException("Não há instância WhatsApp conectada para esta empresa.");
         if (InstanciaLote == 0 && Instancias.Count == 1) InstanciaLote = Instancias[0].Codigo;
         ClientesFora = await Boletos.ListarClientesForaAsync();
         Previa = previa; Desmarcados.Clear(); FiltroPrevia = ""; MostrarListaPrevia = false;
+        CanalCliente.Clear(); EmailDigitado.Clear(); BuscaCanal = ""; MostrarCanais = true;
     });
 
     private Task IniciarLoteAsync() => ExecutarAsync(async () =>
     {
         ConfirmandoLote = false;
-        var marcados = (Previa ?? new()).Where(p => p.Acao != "PULAR" && !Desmarcados.Contains(p.Codigo))
-            .Select(p => p.Codigo).ToList();
-        var codigo = await Boletos.IniciarLoteAsync(Inicio, Fim, Configuracao, InstanciaLote, marcados);
+        var escolhidos = (Previa ?? new()).Where(p => Entra(p) && !Desmarcados.Contains(p.Codigo)).ToList();
+        var marcados = escolhidos.Select(p => p.Codigo).ToList();
+        var envios = escolhidos.GroupBy(p => p.CodCliente)
+            .Select(g => new BoletoLoteEnvioCliente(g.Key, CanalDe(g.First()), CanalDe(g.First()) == "EMAIL" ? EmailDe(g.First()) : ""))
+            .ToList();
+        var codigo = await Boletos.IniciarLoteAsync(Inicio, Fim, Configuracao, InstanciaLote, marcados, envios);
         FecharPrevia(); FiltroLote = ""; MostrarListaLote = false;
         await AtualizarLoteAsync();
         Mensagem = $"Lote #{codigo} iniciado. O primeiro boleto sai em instantes; depois, 1 por minuto.";
@@ -675,7 +824,7 @@
         ("emitir", "Para emitir", "Ainda não têm boleto no Inter"),
         ("enviar", "PDF salvo, não enviado", "Boleto emitido e PDF salvo: falta só enviar ao cliente"),
         ("pdf-pendente", "PDF pendente", "Cobrança registrada no Inter, mas o PDF ainda não foi salvo (use Recuperar PDF)"),
-        ("enviado", "Enviados", "PDF já enviado por WhatsApp"),
+        ("enviado", "Enviados", "PDF já enviado por WhatsApp ou e-mail"),
         ("atencao", "Atenção", "Conferir emissão no Inter, boleto do ERP (formato antigo) ou outro vínculo financeiro")
     };
 
@@ -762,9 +911,27 @@
         Telefone = ComDdi(t.Telefone); Selecionado = t; Modo = "whatsapp";
     });
 
+    private void PrepararEmail(BoletoInterTitulo t)
+    {
+        EmailDestino = BoletoInterService.EmailValido(t.Email) ?? t.Email;
+        Selecionado = t; Modo = "email";
+    }
+
+    private Task PrepararEmailAsync(BoletoInterTitulo t) { PrepararEmail(t); return Task.CompletedTask; }
+
+    private int QtdClientesEmail(List<ClienteCanal> clientes) => clientes.Count(c => CanalDe(c.Primeiro) == "EMAIL");
+
     private Task ConfirmarAsync() => ExecutarAsync(async () =>
     {
         var t = Selecionado ?? throw new InvalidOperationException("Selecione um título.");
+        if (Modo == "email")
+        {
+            var destino = await Boletos.EnviarEmailAsync(t.Codigo, EmailDestino);
+            Mensagem = $"PDF enviado por e-mail para {destino}.";
+            Selecionado = null;
+            if (MesmoContexto) await AtualizarTituloAsync(t.Codigo);   // já aparece como "Enviado"
+            return;
+        }
         if (Modo == "whatsapp")
         {
             await Boletos.EnviarWhatsAppAsync(t.Codigo, Instancia, Telefone);
@@ -827,7 +994,8 @@
     }
 
     private static string EstadoTexto(BoletoInterTitulo t) =>
-        t.TemPdf && t.UltimoEnvio is { } enviado ? $"Enviado por WhatsApp em {enviado:dd/MM/yyyy HH:mm}"
+        t.TemPdf && t.UltimoEnvio is { } enviado
+            ? $"Enviado por {(t.UltimoEnvioEmail == enviado ? "e-mail" : "WhatsApp")} em {enviado:dd/MM/yyyy HH:mm}"
         : t.TemPdf ? "PDF salvo, não enviado"
         : t.Estado == "EMISSAO_INCERTA" ? "Conferir emissão no Inter"
         : t.CodigoSolicitacao.Length > 0 && !Guid.TryParse(t.CodigoSolicitacao, out _) ? "Boleto emitido pelo ERP (formato antigo)"

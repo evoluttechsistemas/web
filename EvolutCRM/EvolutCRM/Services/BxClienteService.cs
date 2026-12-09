@@ -628,7 +628,8 @@ SELECT
     CR.Valor,
     CR.DataMovimento,
     CR.DataVencimento,
-    ISNULL(CLI.EmiteBoleto, 'N') AS EhBoleto
+    ISNULL(CLI.EmiteBoleto, 'N') AS EhBoleto,
+    CAST(CASE WHEN DATALENGTH(CR.BoletoPdf) > 0 THEN 1 ELSE 0 END AS bit) AS TemBoletoPdf
 FROM ContaReceber CR
 INNER JOIN Cliente CLI
     ON CLI.Codigo = CR.CodCliente
@@ -655,7 +656,8 @@ ORDER BY CR.DataVencimento;";
                     Valor = Convert.ToDecimal(reader["Valor"]),
                     DataMovimento = Convert.ToDateTime(reader["DataMovimento"]),
                     DataVencimento = Convert.ToDateTime(reader["DataVencimento"]),
-                    EhBoleto = reader["EhBoleto"]?.ToString() == "S"
+                    EhBoleto = reader["EhBoleto"]?.ToString() == "S",
+                    TemBoletoPdf = reader["TemBoletoPdf"] is bool pdf && pdf
                 });
             }
 

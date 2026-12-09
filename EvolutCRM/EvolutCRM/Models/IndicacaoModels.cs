@@ -2,20 +2,21 @@ namespace EvolutCRM.Models;
 
 public static class IndicacaoStatus
 {
-    public const string Recebida = "Recebida";
-    public const string EmContato = "EmContato";
-    public const string Confirmada = "Confirmada";   // virou cliente → gera desconto
-    public const string NaoFechou = "NaoFechou";
+    public const string Recebida = "Recebida";       // Pendente
+    public const string EmContato = "EmContato";     // não existe mais: vira Pendente (IndicacaoDescontoService)
+    public const string Confirmada = "Confirmada";   // Confirmado: virou cliente → quem indicou ganha o desconto
+    public const string NaoFechou = "NaoFechou";     // Não virou cliente
+    public const string Cancelada = "Cancelada";     // virou cliente e cancelou → quem indicou perde o desconto
 
-    public static readonly string[] Todos = [Recebida, EmContato, Confirmada, NaoFechou];
+    public static readonly string[] Todos = [Recebida, Confirmada, NaoFechou, Cancelada];
 
     /// <summary>Texto mostrado para o cliente e na tela interna.</summary>
     public static string Rotulo(string? status) => status switch
     {
-        EmContato => "Em contato",
-        Confirmada => "Virou cliente",
-        NaoFechou => "Não fechou",
-        _ => "Recebida"
+        Confirmada => "Confirmado",
+        NaoFechou => "Não virou cliente",
+        Cancelada => "Cancelado",
+        _ => "Pendente"
     };
 }
 
@@ -116,13 +117,41 @@ public sealed class IndicacaoMensalidadeModel
 public sealed class IndicacaoResumoModel
 {
     public int Total { get; set; }
+    /// <summary>Pendentes.</summary>
     public int Recebidas { get; set; }
-    public int EmContato { get; set; }
     public int Confirmadas { get; set; }
     public int NaoFecharam { get; set; }
+    public int Canceladas { get; set; }
     /// <summary>Confirmadas de clientes mensalistas (as que realmente geram desconto).</summary>
     public int ConfirmadasValendo { get; set; }
     public decimal DescontoTotal => ConfirmadasValendo * IndicacaoMensalidadeModel.DescontoPorIndicacao;
+}
+
+/// <summary>Cliente com indicações confirmadas antes do desconto automático (desconto dado à mão), esperando o acerto.</summary>
+public sealed class IndicacaoAntigaModel
+{
+    public int CodCliente { get; set; }
+    public string Nome { get; set; } = "";
+    /// <summary>Indicações antigas confirmadas (R$ 10 cada).</summary>
+    public int Quantidade { get; set; }
+    /// <summary>Cliente.ValorMensalidade hoje (normalmente já baixado à mão).</summary>
+    public decimal? ValorMensalidade { get; set; }
+    /// <summary>ValorMensalidade + R$ 10 por indicação: sugestão do valor cheio.</summary>
+    public decimal PrecoCheioSugerido { get; set; }
+    public List<IndicacaoVendaAbertaModel> Vendas { get; set; } = new();
+    public decimal Desconto => Quantidade * IndicacaoMensalidadeModel.DescontoPorIndicacao;
+}
+
+public sealed class IndicacaoVendaAbertaModel
+{
+    public int CodVendaC { get; set; }
+    public int CodTitulo { get; set; }
+    public DateTime? Vencimento { get; set; }
+    public decimal Valor { get; set; }
+    public bool TemBoleto { get; set; }
+    public decimal Quantidade { get; set; } = 1;
+    /// <summary>A venda já tem desconto lançado (não mexe).</summary>
+    public bool JaSeparado { get; set; }
 }
 
 public sealed class IndicacaoClienteBuscaModel

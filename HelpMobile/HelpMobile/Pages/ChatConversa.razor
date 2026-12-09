@@ -97,7 +97,10 @@
                             }
                             else if (m.Tipo == "FILE" && !string.IsNullOrWhiteSpace(m.ArquivoUrl) && EhAudio(m.ArquivoNome))
                             {
-                                <audio class="mb-audio-chat" controls preload="metadata" src="@Api.Url(m.ArquivoUrl)" @onclick:stopPropagation="true"></audio>
+                                <div class="chat-audio-player" @onclick:stopPropagation="true">
+                                    <audio class="mb-audio-chat" controls preload="metadata" src="@Api.Url(m.ArquivoUrl)"></audio>
+                                    <button type="button" class="chat-audio-vel" data-chat-velocidade title="Velocidade do áudio">1x</button>
+                                </div>
                             }
                             else if (m.Tipo == "FILE" && !string.IsNullOrWhiteSpace(m.ArquivoUrl))
                             {

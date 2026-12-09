@@ -865,6 +865,39 @@
 }
 .bi-page label.ca-dias input { width: 70px; }
 
+/* Lembrete (até 5 dias de atraso) ou cobrança (6 dias ou mais) */
+.ca-tipo { display: inline-block; margin: 2px 0 2px 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: middle; }
+.ca-tipo.lembrete { background: #fef3c7; color: #92400e; }
+.ca-tipo.cobranca { background: #dcfce7; color: #166534; }
+
+/* WhatsApp ou e-mail, por cliente */
+.ca-canal-dica {
+    margin: 10px 0 4px;
+    padding: 8px 12px;
+    border: 1px solid #bfdbfe;
+    border-radius: 10px;
+    background: var(--bi-pri-bg);
+    font-size: 12.5px;
+    color: var(--bi-text);
+}
+.ca-canal { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.ca-canal small { color: var(--bi-muted); font-size: 11px; }
+.ca-canal-opcoes { display: inline-flex; border: 1px solid var(--bi-line-2); border-radius: 8px; overflow: hidden; }
+.bi-page .ca-canal-opcoes button {
+    min-height: 0;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 0;
+    background: var(--bi-card);
+    color: var(--bi-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    box-shadow: none;
+}
+.bi-page .ca-canal-opcoes button + button { border-left: 1px solid var(--bi-line-2); }
+.bi-page .ca-canal-opcoes button.ativo { background: var(--bi-pri); color: #fff; }
+.bi-page .ca-canal input { width: 260px; max-width: 100%; padding: 5px 8px; font-size: 12px; }
+
 .ca-mensagem {
     margin: 8px 0 2px;
     padding: 10px 12px;

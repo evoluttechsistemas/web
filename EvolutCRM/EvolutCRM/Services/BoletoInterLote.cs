@@ -16,7 +16,10 @@ namespace EvolutCRM.Services;
 ///  - entra só o que está em aberto e ainda não foi enviado: não emitido (emite e envia), PDF pendente
 ///    (recupera e envia) e PDF salvo não enviado (só envia);
 ///  - nunca emite de novo: "conferir emissão", boleto do ERP, outro vínculo, já enviado e pago ficam de fora;
-///  - cliente sem celular válido no cadastro fica de fora (não emite boleto que não vai conseguir enviar);
+///  - cada cliente recebe por WhatsApp ou por e-mail (escolhido na prévia). A escolha fica gravada em
+///    dbo.BoletoInterEnvioCliente depois que o boleto sai, e vem marcada nos próximos lotes até alguém trocar;
+///    o e-mail digitado na prévia é gravado em Cliente.Email quando o cadastro não tem (se tem, usa o do cadastro);
+///  - cliente sem contato para o canal escolhido (sem celular / sem e-mail) fica de fora (não emite boleto que não vai conseguir enviar);
 ///  - antes de cada título confere de novo a situação dele (pode ter mudado depois da prévia);
 ///  - usa o mesmo bloqueio por título da tela: nunca emite o mesmo título ao mesmo tempo que alguém;
 ///  - 3 erros seguidos, instância desconectada ou usuário sem permissão: o lote pausa e mostra o motivo;
@@ -45,6 +48,7 @@ public sealed partial class BoletoInterService
             throw new InvalidOperationException("O período tem 500 títulos ou mais. Diminua o período do vencimento para montar o lote.");
         var hoje = DateTime.Today;
         var naLista = (await ListarClientesForaAsync()).Select(x => x.CodCliente).ToHashSet();
+        var canais = await CanaisGravadosAsync();
         var previa = new List<BoletoLotePrevia>();
         foreach (var t in titulos.Where(t => !t.Pago))
         {
@@ -55,7 +59,7 @@ public sealed partial class BoletoInterService
                 "nao-emitido" => ("EMITIR", ""),
                 "pdf-pendente" => ("RECUPERAR", ""),
                 "pdf-salvo" => ("ENVIAR", ""),
-                "enviado" => ("PULAR", "Já enviado por WhatsApp"),
+                "enviado" => ("PULAR", "Já enviado (WhatsApp ou e-mail)"),
                 "conferir" => ("PULAR", "Emissão sem confirmação: confira no Inter"),
                 "erp" => ("PULAR", "Boleto emitido pelo ERP (formato antigo)"),
                 "vinculo" => ("PULAR", "Possui outro vínculo financeiro (PIX ou boleto)"),
@@ -63,12 +67,10 @@ public sealed partial class BoletoInterService
             };
             if (p.Acao == "EMITIR" && t.Vencimento?.Date < hoje) (p.Acao, p.Motivo) = ("PULAR", "Vencimento já passou");
             if (p.ClienteNaLista && p.Acao != "PULAR") (p.Acao, p.Motivo) = ("PULAR", "Cliente na lista de não emitir/enviar");
-            if (p.Acao != "PULAR")
-            {
-                var celular = CelularWhatsApp(t.Telefone);
-                if (celular is null) (p.Acao, p.Motivo) = ("PULAR", "Sem celular válido no cadastro do cliente");
-                else p.Telefone = celular;
-            }
+            // Contato: a tela decide o canal de cada cliente (sem celular, ainda pode ir por e-mail)
+            p.Telefone = CelularWhatsApp(t.Telefone) ?? "";
+            p.Email = EmailValido(t.Email) ?? "";
+            if (canais.TryGetValue(t.CodCliente, out var canal)) { p.Canal = canal; p.CanalSalvo = true; }
             previa.Add(p);
         }
         return previa;
@@ -76,21 +78,51 @@ public sealed partial class BoletoInterService
 
     /// <summary>Grava o lote e os títulos. Quem processa é o servidor, 1 por minuto.</summary>
     /// <param name="selecionados">Títulos marcados na prévia (null = todos que podem entrar).</param>
+    /// <param name="envios">Por cliente: WhatsApp ou e-mail (quem não está aqui usa a escolha gravada / WhatsApp).</param>
     public async Task<int> IniciarLoteAsync(DateTime inicio, DateTime fim, int configuracao, int instancia,
-        IReadOnlyCollection<int>? selecionados = null)
+        IReadOnlyCollection<int>? selecionados = null, IReadOnlyCollection<BoletoLoteEnvioCliente>? envios = null)
     {
         var ctx = await AutorizarAsync();
         await GarantirTabelasLoteAsync();
+        var escolhas = (envios ?? Array.Empty<BoletoLoteEnvioCliente>())
+            .GroupBy(e => e.CodCliente).ToDictionary(g => g.Key, g => g.Last());
         // Refaz a prévia aqui (não confia na lista da tela, que pode estar desatualizada)
-        var fazer = (await PreverLoteAsync(inicio, fim))
-            .Where(p => p.Acao != "PULAR" && (selecionados is null || selecionados.Contains(p.Codigo))).ToList();
+        var fazer = new List<(BoletoLotePrevia P, string Canal, string Email)>();
+        var emailsNovos = new Dictionary<int, string>();
+        foreach (var p in (await PreverLoteAsync(inicio, fim))
+            .Where(p => p.Acao != "PULAR" && (selecionados is null || selecionados.Contains(p.Codigo))))
+        {
+            var escolha = escolhas.GetValueOrDefault(p.CodCliente);
+            var canal = (escolha?.Canal ?? p.Canal) == "EMAIL" ? "EMAIL" : "WHATSAPP";
+            if (canal == "EMAIL")
+            {
+                // E-mail do cadastro tem preferência; o digitado só vale (e é gravado) se o cadastro não tem
+                var email = p.Email.Length > 0 ? p.Email : EmailValido(escolha?.Email)
+                    ?? throw new InvalidOperationException($"Informe um e-mail válido para {p.Cliente} ou mude o envio dele para WhatsApp.");
+                if (p.Email.Length == 0)
+                {
+                    if (email.Length > 50)
+                        throw new InvalidOperationException($"O e-mail de {p.Cliente} tem mais de 50 caracteres e não cabe no cadastro do cliente.");
+                    emailsNovos[p.CodCliente] = email;
+                }
+                fazer.Add((p, "EMAIL", email));
+            }
+            else if (p.Telefone.Length > 0)
+                fazer.Add((p, "WHATSAPP", ""));
+            // WhatsApp sem celular válido: fica de fora (a tela já mostra "sem celular")
+        }
         if (fazer.Count == 0) throw new InvalidOperationException("Nenhum título para emitir ou enviar neste período.");
+        var porWhats = fazer.Count(x => x.Canal == "WHATSAPP");
+        var porEmail = fazer.Count - porWhats;
 
         await using var conn = Conexao();
         await conn.OpenAsync();
-        if (!await InstanciaConectadaAsync(conn, ctx.Empresa, instancia))
+        if (porWhats > 0 && !await InstanciaConectadaAsync(conn, ctx.Empresa, instancia))
             throw new InvalidOperationException("Selecione uma instância do WhatsApp conectada.");
-        if (fazer.Any(p => p.Acao == "EMITIR"))
+        if (porWhats == 0) instancia = 0;
+        if (porEmail > 0 && string.IsNullOrWhiteSpace(configuration["Email:Usuario"]))
+            throw new InvalidOperationException("O envio de e-mail do HELP não está configurado (Email:Usuario no appsettings).");
+        if (fazer.Any(x => x.P.Acao == "EMITIR"))
         {
             if (configuracao <= 0) throw new InvalidOperationException("Selecione a configuração do Banco Inter para emitir os boletos novos.");
             await LerConfiguracaoAsync(conn, ctx, configuracao, exigirAtivo: true);
@@ -112,14 +144,19 @@ public sealed partial class BoletoInterService
                 """, new { ctx.Empresa, NomeEmpresa = ctx.NomeEmpresa ?? "", ctx.Usuario, Configuracao = configuracao,
                     Instancia = instancia, Inicio = inicio.Date, Fim = fim.Date }, tx);
             await conn.ExecuteAsync("""
-                INSERT INTO dbo.BoletoInterLoteItem (CodLote, Ordem, CodTitulo, Cliente, Acao, Telefone, Status)
-                VALUES (@Lote, @Ordem, @Titulo, @Cliente, @Acao, @Telefone, 'PENDENTE');
-                """, fazer.Select((p, i) => new { Lote = lote, Ordem = i + 1, Titulo = p.Codigo,
-                    Cliente = Corta(p.Cliente, 200), p.Acao, p.Telefone }), tx);
+                INSERT INTO dbo.BoletoInterLoteItem (CodLote, Ordem, CodTitulo, Cliente, Acao, Telefone, Canal, Email, Status)
+                VALUES (@Lote, @Ordem, @Titulo, @Cliente, @Acao, @Telefone, @Canal, @Email, 'PENDENTE');
+                """, fazer.Select((x, i) => new { Lote = lote, Ordem = i + 1, Titulo = x.P.Codigo,
+                    Cliente = Corta(x.P.Cliente, 200), x.P.Acao,
+                    Telefone = x.Canal == "WHATSAPP" ? x.P.Telefone : "", x.Canal,
+                    Email = x.Canal == "EMAIL" ? x.Email : null }), tx);
+            // E-mails digitados na prévia: grava no cadastro de quem ainda não tinha
+            foreach (var (cliente, email) in emailsNovos)
+                await GravarEmailClienteSeVazioAsync(conn, tx, ctx, cliente, email);
             await tx.CommitAsync();
         }
         await LogAsync(ctx, "BOLETO_INTER_LOTE", $"Lote {lote} iniciado; vencimentos {inicio:dd/MM/yyyy} a {fim:dd/MM/yyyy}; "
-            + $"{fazer.Count} títulos; instância {instancia}.");
+            + $"{fazer.Count} títulos ({porWhats} por WhatsApp, {porEmail} por e-mail); instância {instancia}.");
         return lote;
     }
 
@@ -131,7 +168,7 @@ public sealed partial class BoletoInterService
         await using var conn = Conexao();
         var lote = await conn.QuerySingleOrDefaultAsync<BoletoLote>("""
             SELECT TOP (1) l.Codigo, l.Status, ISNULL(l.Motivo, '') Motivo, l.Usuario,
-              ISNULL(w.Nome, CAST(l.Instancia AS varchar(20))) Instancia,
+              CASE WHEN l.Instancia = 0 THEN '' ELSE ISNULL(w.Nome, CAST(l.Instancia AS varchar(20))) END Instancia,
               CAST(l.VencInicio AS datetime) Inicio, CAST(l.VencFim AS datetime) Fim, l.CriadoEm, l.ProximoEm
             FROM dbo.BoletoInterLote l
             LEFT JOIN WhatsAppInstancia w ON w.Codigo = l.Instancia AND w.CodEmp = l.CodEmp
@@ -140,7 +177,8 @@ public sealed partial class BoletoInterService
             """, new { ctx.Empresa });
         if (lote is null) return null;
         lote.Itens = (await conn.QueryAsync<BoletoLoteItem>("""
-            SELECT CodTitulo, Cliente, Acao, Telefone, Status, ISNULL(Mensagem, '') Mensagem, ProcessadoEm
+            SELECT CodTitulo, Cliente, Acao, Telefone, ISNULL(Canal, 'WHATSAPP') Canal, ISNULL(Email, '') Email,
+              Status, ISNULL(Mensagem, '') Mensagem, ProcessadoEm
             FROM dbo.BoletoInterLoteItem WHERE CodLote = @Lote ORDER BY Ordem;
             """, new { Lote = lote.Codigo })).ToList();
         return lote;
@@ -167,7 +205,7 @@ public sealed partial class BoletoInterService
             SELECT Instancia FROM dbo.BoletoInterLote WHERE Codigo = @Lote AND CodEmp = @Empresa AND Status = 'PAUSADO';
             """, new { Lote = lote, ctx.Empresa })
             ?? throw new InvalidOperationException("O lote não está pausado. Atualize a tela.");
-        if (!await InstanciaConectadaAsync(conn, ctx.Empresa, instancia))
+        if (await TemWhatsAppNaFilaAsync(conn, lote) && !await InstanciaConectadaAsync(conn, ctx.Empresa, instancia))
             throw new InvalidOperationException("A instância do WhatsApp deste lote está desconectada. Reconecte antes de continuar.");
         await conn.ExecuteAsync("""
             UPDATE dbo.BoletoInterLote SET Status = 'ATIVO', Motivo = NULL, ErrosSeguidos = 0, ProximoEm = GETDATE(),
@@ -272,6 +310,8 @@ public sealed partial class BoletoInterService
         public int CodTitulo { get; set; }
         public string Acao { get; set; } = "";
         public string Telefone { get; set; } = "";
+        public string Canal { get; set; } = "WHATSAPP";
+        public string Email { get; set; } = "";
         public string Status { get; set; } = "";
         public int Tentativas { get; set; }
     }
@@ -326,7 +366,7 @@ public sealed partial class BoletoInterService
                     $"{l.Usuario}, que iniciou o lote, não tem mais permissão no financeiro. Outro usuário pode clicar em Continuar.");
                 return;
             }
-            if (!await InstanciaConectadaAsync(conn, l.CodEmp, l.Instancia))
+            if (await TemWhatsAppNaFilaAsync(conn, l.Codigo) && !await InstanciaConectadaAsync(conn, l.CodEmp, l.Instancia))
             {
                 await PausarPeloSistemaAsync(conn, ctx, l.Codigo,
                     "A instância do WhatsApp deste lote está desconectada. Reconecte e clique em Continuar.");
@@ -344,7 +384,8 @@ public sealed partial class BoletoInterService
                 if (situacao != "ATIVO") return;
 
                 var item = await conn.QueryFirstOrDefaultAsync<ItemExec>("""
-                    SELECT TOP (1) Codigo, CodTitulo, Acao, Telefone, Status, Tentativas
+                    SELECT TOP (1) Codigo, CodTitulo, Acao, Telefone, ISNULL(Canal, 'WHATSAPP') Canal, ISNULL(Email, '') Email,
+                      Status, Tentativas
                     FROM dbo.BoletoInterLoteItem
                     WHERE CodLote = @Lote AND Status IN ('PENDENTE', 'AGUARDANDO_PDF')
                     ORDER BY CASE Status WHEN 'PENDENTE' THEN 0 ELSE 1 END, Ordem;
@@ -424,7 +465,7 @@ public sealed partial class BoletoInterService
                         SELECT COUNT(*) FROM dbo.BoletoInterLoteExcluido WHERE CodEmp = @Empresa AND CodCliente = @Cliente;
                         """, new { ctx.Empresa, Cliente = dados.CodCliente }) > 0)
                     return Pulado("Cliente colocado na lista de não emitir/enviar.");
-                if (await JaEnviadoAsync(conn, ctx.Empresa, item.CodTitulo)) return Pulado("Já tinha sido enviado por WhatsApp.");
+                if (await JaEnviadoAsync(conn, ctx.Empresa, item.CodTitulo)) return Pulado("Já tinha sido enviado (WhatsApp ou e-mail).");
                 temPdf = await conn.ExecuteScalarAsync<bool>("""
                     SELECT CAST(CASE WHEN DATALENGTH(BoletoPdf) > 0 THEN 1 ELSE 0 END AS bit)
                     FROM dbo.ContaReceber WHERE Codigo = @Titulo AND CodEmp = @Empresa;
@@ -457,9 +498,14 @@ public sealed partial class BoletoInterService
                         : new("AGUARDANDO_PDF", "Cobrança registrada; aguardando o Inter gerar o PDF para enviar.", true, false);
             }
 
-            await EnviarWhatsAppInternoAsync(ctx, item.CodTitulo, l.Instancia, item.Telefone, l.Codigo);
-            return new("ENVIADO", emitiuAgora ? "Boleto emitido e enviado por WhatsApp."
-                : temPdf ? "PDF enviado por WhatsApp." : "PDF recuperado e enviado por WhatsApp.", true, false);
+            var porEmail = item.Canal == "EMAIL";
+            if (porEmail) await EnviarEmailInternoAsync(ctx, item.CodTitulo, item.Email, l.Codigo);
+            else await EnviarWhatsAppInternoAsync(ctx, item.CodTitulo, l.Instancia, item.Telefone, l.Codigo);
+            // Saiu: grava por onde este cliente recebe (vem marcado nos próximos lotes)
+            await GravarCanalClienteAsync(ctx, dados.CodCliente, porEmail ? "EMAIL" : "WHATSAPP");
+            var por = porEmail ? $"por e-mail ({item.Email})" : "por WhatsApp";
+            return new("ENVIADO", emitiuAgora ? $"Boleto emitido e enviado {por}."
+                : temPdf ? $"PDF enviado {por}." : $"PDF recuperado e enviado {por}.", true, false);
         }
         catch (TituloOcupadoException)
         {
@@ -474,7 +520,7 @@ public sealed partial class BoletoInterService
                 logger.LogWarning(ex, "Lote {Lote}: falha no título {Titulo}.", l.Codigo, item.CodTitulo);
             var motivo = ex is InvalidOperationException or UnauthorizedAccessException ? ex.Message
                 : ex is HttpRequestException or TaskCanceledException
-                    ? "Sem resposta da integração (Inter ou WhatsApp). Confira antes de repetir."
+                    ? "Sem resposta da integração (Inter, WhatsApp ou e-mail). Confira antes de repetir."
                     : "Erro inesperado: " + ex.Message;
             return Falhou(emitiuAgora ? "Boleto emitido, mas o envio falhou: " + motivo : motivo);
         }
@@ -487,7 +533,8 @@ public sealed partial class BoletoInterService
     private async Task TratarInterrompidosAsync(SqlConnection conn, Contexto ctx, int lote)
     {
         var presos = (await conn.QueryAsync<ItemExec>("""
-            SELECT Codigo, CodTitulo, Acao, Telefone, Status, Tentativas FROM dbo.BoletoInterLoteItem
+            SELECT Codigo, CodTitulo, Acao, Telefone, ISNULL(Canal, 'WHATSAPP') Canal, ISNULL(Email, '') Email, Status, Tentativas
+            FROM dbo.BoletoInterLoteItem
             WHERE CodLote = @Lote AND Status = 'PROCESSANDO';
             """, new { Lote = lote })).ToList();
         foreach (var p in presos)
@@ -497,8 +544,10 @@ public sealed partial class BoletoInterService
                 UPDATE dbo.BoletoInterLoteItem SET Status = @Status, Mensagem = @Mensagem, ProcessadoEm = GETDATE()
                 WHERE Codigo = @Item AND Status = 'PROCESSANDO';
                 """, new { Item = p.Codigo, Status = enviado ? "ENVIADO" : "ERRO",
-                    Mensagem = enviado ? "Enviado por WhatsApp (confirmado depois de reiniciar o HELP)."
-                        : "Interrompido no meio (o HELP reiniciou). Confira o título pela tela: se o PDF estiver salvo e o cliente não recebeu, envie pelo botão WhatsApp." });
+                    Mensagem = enviado ? "Enviado (confirmado depois de reiniciar o HELP)."
+                        : p.Canal == "EMAIL"
+                            ? "Interrompido no meio (o HELP reiniciou). Confira o título pela tela: se o PDF estiver salvo e o cliente não recebeu, envie pelo botão E-mail."
+                            : "Interrompido no meio (o HELP reiniciou). Confira o título pela tela: se o PDF estiver salvo e o cliente não recebeu, envie pelo botão WhatsApp." });
         }
     }
 
@@ -515,9 +564,54 @@ public sealed partial class BoletoInterService
         conn.ExecuteScalarAsync<bool>("""
             SELECT CAST(CASE WHEN EXISTS (
               SELECT 1 FROM ParametrosHelp
-              WHERE CodEmp = @Empresa AND Tipo = 'LOG_FINANCEIRO' AND Titulo = 'BOLETO_INTER_WHATSAPP'
+              WHERE CodEmp = @Empresa AND Tipo = 'LOG_FINANCEIRO' AND Titulo IN ('BOLETO_INTER_WHATSAPP', 'BOLETO_INTER_EMAIL')
                 AND CAST(Detalhe AS nvarchar(400)) LIKE @Prefixo) THEN 1 ELSE 0 END AS bit);
             """, new { Empresa = empresa, Prefixo = $"Título {titulo};%" });
+
+    /// <summary>Ainda tem título para sair por WhatsApp neste lote (só então a instância precisa estar conectada).</summary>
+    private static async Task<bool> TemWhatsAppNaFilaAsync(SqlConnection conn, int lote) =>
+        await conn.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM dbo.BoletoInterLoteItem
+            WHERE CodLote = @Lote AND Status IN ('PENDENTE', 'AGUARDANDO_PDF', 'PROCESSANDO')
+              AND ISNULL(Canal, 'WHATSAPP') = 'WHATSAPP';
+            """, new { Lote = lote }) > 0;
+
+    /// <summary>Por onde cada cliente recebe o boleto (gravado no último envio do lote).</summary>
+    private async Task<Dictionary<int, string>> CanaisGravadosAsync()
+    {
+        var ctx = await AutorizarAsync();
+        await GarantirTabelasLoteAsync();
+        await using var conn = Conexao();
+        return (await conn.QueryAsync<(int CodCliente, string Canal)>(
+                "SELECT CodCliente, Canal FROM dbo.BoletoInterEnvioCliente WHERE CodEmp = @Empresa;", new { ctx.Empresa }))
+            .ToDictionary(x => x.CodCliente, x => x.Canal == "EMAIL" ? "EMAIL" : "WHATSAPP");
+    }
+
+    private async Task GravarCanalClienteAsync(Contexto ctx, int codCliente, string canal)
+    {
+        if (codCliente <= 0) return;
+        try
+        {
+            await using var conn = Conexao();
+            var anterior = await conn.ExecuteScalarAsync<string?>("""
+                MERGE dbo.BoletoInterEnvioCliente WITH (HOLDLOCK) AS d
+                USING (SELECT @Empresa CodEmp, @Cliente CodCliente) AS s
+                  ON d.CodEmp = s.CodEmp AND d.CodCliente = s.CodCliente
+                WHEN MATCHED AND d.Canal <> @Canal THEN
+                  UPDATE SET Canal = @Canal, Usuario = @Usuario, AtualizadoEm = GETDATE()
+                WHEN NOT MATCHED THEN
+                  INSERT (CodEmp, CodCliente, Canal, Usuario) VALUES (@Empresa, @Cliente, @Canal, @Usuario)
+                OUTPUT ISNULL(deleted.Canal, '');
+                """, new { ctx.Empresa, Cliente = codCliente, Canal = canal, ctx.Usuario });
+            if (anterior is not null && (anterior.Length > 0 || canal == "EMAIL"))
+                await LogAsync(ctx, "BOLETO_INTER_CANAL", $"Cliente {codCliente}: boletos passam a ir por {(canal == "EMAIL" ? "e-mail" : "WhatsApp")}.");
+        }
+        catch (Exception ex)
+        {
+            // O boleto já saiu: não marca erro por causa disso
+            logger.LogWarning(ex, "Não foi possível gravar o canal de envio do cliente {Cliente}.", codCliente);
+        }
+    }
 
     private static async Task<bool> InstanciaConectadaAsync(SqlConnection conn, int empresa, int instancia) =>
         instancia > 0 && await conn.ExecuteScalarAsync<int>("""
@@ -594,6 +688,21 @@ public sealed partial class BoletoInterService
                 Tentativas   INT           NOT NULL CONSTRAINT DF_BoletoInterLoteItem_Tent DEFAULT (0),
                 ProcessadoEm DATETIME      NULL,
                 CONSTRAINT UQ_BoletoInterLoteItem UNIQUE (CodLote, CodTitulo)
+            );
+            IF COL_LENGTH('dbo.BoletoInterLoteItem', 'Canal') IS NULL
+                ALTER TABLE dbo.BoletoInterLoteItem ADD Canal VARCHAR(10) NOT NULL
+                    CONSTRAINT DF_BoletoInterLoteItem_Canal DEFAULT ('WHATSAPP');   -- WHATSAPP ou EMAIL
+            IF COL_LENGTH('dbo.BoletoInterLoteItem', 'Email') IS NULL
+                ALTER TABLE dbo.BoletoInterLoteItem ADD Email VARCHAR(100) NULL;
+            IF OBJECT_ID('dbo.BoletoInterEnvioCliente', 'U') IS NULL
+            CREATE TABLE dbo.BoletoInterEnvioCliente
+            (
+                CodEmp       INT           NOT NULL,
+                CodCliente   INT           NOT NULL,
+                Canal        VARCHAR(10)   NOT NULL,           -- WHATSAPP ou EMAIL (gravado quando o boleto sai pelo lote)
+                Usuario      NVARCHAR(100) NOT NULL,
+                AtualizadoEm DATETIME      NOT NULL CONSTRAINT DF_BoletoInterEnvioCliente_Atual DEFAULT (GETDATE()),
+                CONSTRAINT PK_BoletoInterEnvioCliente PRIMARY KEY (CodEmp, CodCliente)
             );
             IF OBJECT_ID('dbo.BoletoInterLoteExcluido', 'U') IS NULL
             CREATE TABLE dbo.BoletoInterLoteExcluido

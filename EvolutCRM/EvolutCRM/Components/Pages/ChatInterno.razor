@@ -1835,7 +1835,10 @@
                                 }
                                 else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl) && ChatAudio.EhAudio(msg.ArquivoMime, msg.ArquivoNome))
                                 {
-                                    <audio class="ct-msg-audio" controls preload="metadata" src="@msg.ArquivoUrl" @onclick:stopPropagation="true"></audio>
+                                    <div class="chat-audio-player" @onclick:stopPropagation="true">
+                                        <audio class="ct-msg-audio" controls preload="metadata" src="@msg.ArquivoUrl"></audio>
+                                        <button type="button" class="chat-audio-vel" data-chat-velocidade title="Velocidade do áudio (1x, 1,5x, 2x)">1x</button>
+                                    </div>
                                 }
                                 else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl))
                                 {
