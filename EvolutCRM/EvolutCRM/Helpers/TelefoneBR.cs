@@ -78,7 +78,6 @@ namespace EvolutCRM.Helpers
                     v.Add(ddd + com9);
                 }
             }
-
             return v.ToList();
         }
 

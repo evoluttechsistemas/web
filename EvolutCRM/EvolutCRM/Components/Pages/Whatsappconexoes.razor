@@ -2,6 +2,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject EvolutCRM.Services.UserState UserState
+@inject EvolutCRM.Services.LigacaoService Ligacao
 @using System.Net.Http.Json
 @using System.Text.Json
 
@@ -374,6 +375,15 @@
         font-weight: 800;
         font-size: .82rem;
     }
+
+    /* Ligações de voz (serviço HelpLigacao) */
+    .wa-ligacao { margin-top: 12px; padding: 12px; border-radius: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; display: grid; gap: 8px; }
+    .wa-ligacao.off { background: #f8fafc; border-color: #e2e8f0; }
+    .wa-ligacao-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 800; font-size: .85rem; color: #14532d; }
+    .wa-ligacao small { color: #475569; font-size: .76rem; line-height: 1.35; }
+    .wa-ligacao small.erro { color: #b91c1c; }
+    .wa-ligacao .wa-qr-area { margin: 0; }
+    .wa-ligacao-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
 </style>
 
 <div class="wa-page">
@@ -536,6 +546,68 @@
                             </button>
                         }
                     </div>
+
+                    @if (Ligacao.Habilitado)
+                    {
+                        var sl = Ligacao.Sessao(inst.Codigo);
+                        var numeroLig = new string((sl?.Numero ?? "").Where(char.IsDigit).ToArray());
+                        var numeroInst = new string((inst.Numero ?? "").Where(char.IsDigit).ToArray());
+                        <div class="wa-ligacao @(sl?.Status == "conectado" ? "" : "off")">
+                            <div class="wa-ligacao-topo">
+                                <span>📞 Ligações pelo HELP</span>
+                                <span class="wa-status-pill @PillLigacao(sl)">@TextoLigacao(sl)</span>
+                            </div>
+
+                            @if (!Ligacao.ServicoConectado)
+                            {
+                                <small class="erro">O serviço de ligações (HelpLigacao) está fora do ar no servidor.</small>
+                            }
+                            else if (sl is null)
+                            {
+                                <small>Desativado. Ao ativar, o número entra como mais um aparelho conectado só para as ligações (as mensagens continuam iguais).</small>
+                            }
+                            else if (sl.Status == "qr")
+                            {
+                                <div class="wa-qr-area">
+                                    @if (!string.IsNullOrWhiteSpace(sl.Qr))
+                                    {
+                                        <img src="@sl.Qr" alt="QR Code das ligações" />
+                                        <div class="wa-qr-hint">Leia com o celular <b>deste número</b>: WhatsApp → Aparelhos conectados → Conectar um aparelho</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="wa-qr-loading"><div class="wa-spinner"></div> Gerando QR Code...</div>
+                                    }
+                                </div>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(sl.Erro))
+                            {
+                                <small class="erro">@sl.Erro</small>
+                            }
+                            else if (sl.Status == "conectado" && numeroLig.Length > 0 && numeroInst.Length > 0 && numeroLig != numeroInst)
+                            {
+                                <small class="erro">Atenção: as ligações estão conectadas no número @numeroLig, diferente desta conexão (@numeroInst). O cliente vai ver as ligações vindo desse outro número.</small>
+                            }
+                            else if (sl.Status == "conectado")
+                            {
+                                <small>Ativo@(numeroLig.Length > 0 ? $" no número {numeroLig}" : "")@(sl.EmLigacao ? " · em ligação agora" : "").</small>
+                            }
+
+                            @if (Ligacao.ServicoConectado)
+                            {
+                                <div class="wa-ligacao-acoes">
+                                    @if (sl is null || sl.Status is "desconectado" or "erro")
+                                    {
+                                        <button class="btn-conectar" disabled="@ProcessandoLigacao" @onclick="@(() => AtivarLigacaoAsync(inst))">📞 Ativar ligações</button>
+                                    }
+                                    @if (sl is not null)
+                                    {
+                                        <button class="btn-desconectar" disabled="@ProcessandoLigacao" @onclick="@(() => DesativarLigacaoAsync(inst))">Desativar ligações</button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
 
                 </div>
             }
@@ -932,6 +1004,53 @@
             Processando = false;
         }
     }
+
+    // ── Ligações (serviço HelpLigacao) ─────────────────────
+    private bool ProcessandoLigacao;
+
+    private async Task AtivarLigacaoAsync(InstanciaVm inst)
+    {
+        ProcessandoLigacao = true;
+        try
+        {
+            var erro = await Ligacao.AtivarSessaoAsync(inst.Codigo, inst.Nome);
+            Sucesso = erro.Length == 0;
+            Mensagem = Sucesso ? $"Ligações de {inst.Nome}: leia o QR que vai aparecer no cartão com o celular desse número." : erro;
+        }
+        finally { ProcessandoLigacao = false; }
+    }
+
+    private async Task DesativarLigacaoAsync(InstanciaVm inst)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Desativar as ligações de {inst.Nome}? O aparelho das ligações sai dos aparelhos conectados desse número (as mensagens não mudam)."))
+            return;
+        ProcessandoLigacao = true;
+        try
+        {
+            var erro = await Ligacao.DesativarSessaoAsync(inst.Codigo);
+            Sucesso = erro.Length == 0;
+            Mensagem = Sucesso ? $"Ligações de {inst.Nome} desativadas." : erro;
+        }
+        finally { ProcessandoLigacao = false; }
+    }
+
+    private static string PillLigacao(LigacaoSessao? s) => s?.Status switch
+    {
+        "conectado" => "pill-conectado",
+        "qr" or "iniciando" => "pill-aguardando",
+        "erro" => "pill-erro",
+        _ => "pill-desconectado"
+    };
+
+    private static string TextoLigacao(LigacaoSessao? s) => s?.Status switch
+    {
+        "conectado" => "● Ativo",
+        "qr" => "⏳ Aguardando QR",
+        "iniciando" => "⏳ Conectando",
+        "erro" => "⚠ Erro",
+        "desconectado" => "○ Desconectado",
+        _ => "○ Desativado"
+    };
 
     // ── Helpers de UI ──────────────────────────────────────
     private string PillClass(string status) => status switch

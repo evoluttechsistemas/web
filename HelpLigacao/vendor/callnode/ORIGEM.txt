@@ -1,0 +1,10 @@
+Motor de chamada copiado SEM ALTERAÇÕES de:
+  https://github.com/paulohsilvestre/wa-node-call-ba
+  commit f9db8e52f8c0d915f1a1c29f009506e7ec2bf02c (03/07/2026), autor Paulo Silvestre
+  (créditos do autor: @w3nder e JotaDev66/WaCalls)
+
+Pastas copiadas: src/ e native/ (opus_mlow.dll = codec MLow, binário pronto do projeto).
+
+ATENÇÃO: o repositório original não tem arquivo de licença. Antes de usar em produção,
+peça ao autor uma licença (ex.: abrir uma issue pedindo MIT) ou troque este motor por
+outro com licença definida. Para trocar, só o arquivo src/servico.ts usa esta pasta.

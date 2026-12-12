@@ -13,6 +13,7 @@ public class EquipeStatusState : IDisposable
     private readonly UsuarioStatusService _service;
     private readonly UsuarioStatusNotifier _notifier;
     private readonly UserState _userState;
+    private readonly LigacaoService _ligacao;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     private PeriodicTimer? _timer;
@@ -25,11 +26,12 @@ public class EquipeStatusState : IDisposable
 
     public event Action? OnChange;
 
-    public EquipeStatusState(UsuarioStatusService service, UsuarioStatusNotifier notifier, UserState userState)
+    public EquipeStatusState(UsuarioStatusService service, UsuarioStatusNotifier notifier, UserState userState, LigacaoService ligacao)
     {
         _service = service;
         _notifier = notifier;
         _userState = userState;
+        _ligacao = ligacao;
     }
 
     public EquipeMembroModel? Eu =>
@@ -42,6 +44,7 @@ public class EquipeStatusState : IDisposable
         _iniciado = true;
 
         _notifier.OnMudanca += AoMudarStatus;
+        _ligacao.OnEvento += AoMudarLigacao;
 
         await RecarregarAsync(incluirCadastro: true);
 
@@ -59,6 +62,17 @@ public class EquipeStatusState : IDisposable
         }
         catch (OperationCanceledException) { }
         catch (ObjectDisposedException) { }
+    }
+
+    // Alguém atendeu/ligou/desligou: só refaz a marca "Em ligação" (não precisa ir ao banco)
+    private void AoMudarLigacao(LigacaoEvento ev)
+    {
+        if (ev.Tipo is not ("atendida" or "encerrada" or "atualizada")) return;
+        if (ev.Chamada is not null && ev.Chamada.CodEmp != _userState.CurrentCompanyId) return;
+        var membros = Membros;
+        var antes = membros.Count(m => m.EmLigacao);
+        _ligacao.MarcarEmLigacao(membros, _userState.CurrentCompanyId);
+        if (antes != membros.Count(m => m.EmLigacao) || ev.Tipo != "atualizada") OnChange?.Invoke();
     }
 
     private void AoMudarStatus(int codEmp)
@@ -84,7 +98,9 @@ public class EquipeStatusState : IDisposable
             {
                 _recarregarPendente = false;
 
-                Membros = await _service.ObterEquipeAsync();
+                var membros = await _service.ObterEquipeAsync();
+                _ligacao.MarcarEmLigacao(membros, _userState.CurrentCompanyId);
+                Membros = membros;
                 if (incluirCadastro || StatusDisponiveis.Count == 0)
                     StatusDisponiveis = await _service.ListarAsync(false);
             }
@@ -117,6 +133,7 @@ public class EquipeStatusState : IDisposable
     public void Dispose()
     {
         _notifier.OnMudanca -= AoMudarStatus;
+        _ligacao.OnEvento -= AoMudarLigacao;
         _cts?.Cancel();
         _timer?.Dispose();
         _cts?.Dispose();

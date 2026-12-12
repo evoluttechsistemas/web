@@ -1,0 +1,30 @@
+{
+  "name": "helpligacao",
+  "version": "1.0.0",
+  "description": "Liga\u00e7\u00f5es de voz do WhatsApp para o HELP (servi\u00e7o separado do BaileysHelp)",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "tsx src/servico.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@evan/opus": "^1.0.3",
+    "@roamhq/wrtc": "^0.8.0",
+    "baileys": "7.0.0-rc13",
+    "fluent-ffmpeg": "^2.1.3",
+    "koffi": "^2.12.0",
+    "node-cache": "^5.1.2",
+    "pino": "^9.7.0",
+    "qrcode": "^1.5.4",
+    "tsx": "^4.20.0",
+    "ws": "^8.21.0"
+  },
+  "devDependencies": {
+    "@types/fluent-ffmpeg": "^2.1.27",
+    "@types/node": "^22.15.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/ws": "^8.18.1",
+    "typescript": "^5.8.0"
+  }
+}

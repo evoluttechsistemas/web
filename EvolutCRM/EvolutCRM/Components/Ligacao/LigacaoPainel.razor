@@ -1,0 +1,367 @@
+@* Ligações de WhatsApp: fica no MainLayout, em qualquer tela do HELP.
+   - Chamada recebida: toca só para o responsável do ticket; sem responsável, para todos.
+   - Ligação em andamento: tempo, mutar, abrir o ticket e desligar.
+   O áudio vai pelo navegador (ligacao.js) → /ligacao/audio → serviço HelpLigacao. *@
+@inject LigacaoService Lig
+@inject LigacaoTelaState Tela
+@inject UserState UserState
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if (Tocando.Count > 0 || Atual is not null)
+{
+    <div class="lg-area" role="region" aria-label="Ligações de WhatsApp" aria-live="assertive">
+        @foreach (var c in Tocando)
+        {
+            <div class="lg-card lg-card--tocando" @key="c.CallId">
+                <div class="lg-topo">
+                    <span class="lg-sonar"><span class="lg-avatar"><i class="fa-solid fa-phone"></i></span></span>
+                    <div class="lg-texto">
+                        <p class="lg-rotulo">Ligação de WhatsApp</p>
+                        <p class="lg-nome">@c.NomeExibicao</p>
+                        <p class="lg-detalhe">
+                            @LigacaoFormato.Telefone(c.Telefone)
+                            @(c.CodTicket > 0 ? $" · Ticket #{c.CodTicket}" : " · sem ticket aberto")
+                        </p>
+                        <p class="lg-para">
+                            @(c.ParaTodos
+                                ? (string.IsNullOrEmpty(c.Responsavel) ? "Sem responsável · tocando para todos" : $"{c.Responsavel} indisponível · tocando para todos")
+                                : "Você é o responsável pelo ticket")
+                        </p>
+                    </div>
+                </div>
+                <div class="lg-acoes">
+                    <button type="button" class="lg-btn lg-btn--recusar" disabled="@_ocupado" @onclick="@(() => RecusarAsync(c))"
+                            title="@(c.ParaTodos ? "Some só da sua tela; continua tocando para os outros" : "Recusa a ligação")">
+                        <i class="fa-solid fa-phone-slash"></i> @(c.ParaTodos ? "Ignorar" : "Recusar")
+                    </button>
+                    <button type="button" class="lg-btn lg-btn--atender" disabled="@_ocupado" @onclick="@(() => AtenderAsync(c))">
+                        <i class="fa-solid fa-phone"></i> Atender
+                    </button>
+                </div>
+            </div>
+        }
+
+        @if (Atual is not null)
+        {
+            var emCurso = Atual.Estado == "ativa";
+            <div class="lg-card lg-card--ativa" @key="@("ativa-" + Atual.CallId)">
+                <div class="lg-topo">
+                    <span class="lg-avatar @(emCurso ? "lg-avatar--ativa" : "")"><i class="fa-solid fa-phone-volume"></i></span>
+                    <div class="lg-texto">
+                        <p class="lg-rotulo">@(Atual.Recebida ? "Ligação recebida" : "Ligação para o cliente")</p>
+                        <p class="lg-nome">@Atual.NomeExibicao</p>
+                        <p class="lg-detalhe">
+                            @LigacaoFormato.Telefone(Atual.Telefone)
+                            @(Atual.CodTicket > 0 ? $" · Ticket #{Atual.CodTicket}" : "")
+                        </p>
+                    </div>
+                    <span class="lg-tempo @(emCurso ? "" : "lg-tempo--espera")">@StatusTexto(Atual)</span>
+                </div>
+                <div class="lg-controles">
+                    <button type="button" class="lg-ctl @(Atual.Mutado ? "lg-ctl--ligado" : "")" disabled="@(!emCurso)" @onclick="MutarAsync"
+                            title="@(Atual.Mutado ? "Ativar o microfone" : "Desligar o microfone")">
+                        <i class="fa-solid @(Atual.Mutado ? "fa-microphone-slash" : "fa-microphone")"></i>
+                        <span>@(Atual.Mutado ? "Mudo" : "Mutar")</span>
+                    </button>
+                    @if (Atual.CodTicket > 0)
+                    {
+                        <button type="button" class="lg-ctl" @onclick="AbrirTicket" title="Abrir o ticket do cliente">
+                            <i class="fa-solid fa-ticket"></i><span>Ticket</span>
+                        </button>
+                    }
+                    <button type="button" class="lg-ctl lg-ctl--desligar" disabled="@_desligando" @onclick="DesligarAsync" title="Desligar">
+                        <i class="fa-solid fa-phone-slash"></i><span>Desligar</span>
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<LigacaoChamada> Tocando = new();
+    private LigacaoChamada? Atual;
+    private readonly HashSet<string> _anunciadas = new();
+
+    private IJSObjectReference? js;
+    private DotNetObjectReference<LigacaoPainel>? _ref;
+    private Guid _tela;
+    private bool _registrado;
+    private bool _descartado;
+    private bool _ocupado;
+    private bool _desligando;
+    private bool _tocando;
+    private Timer? _relogio;
+
+    private string Usuario => (UserState.CurrentUser ?? "").Trim().ToUpperInvariant();
+    private int Emp => UserState.CurrentCompanyId;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        var tentativas = 0;
+        while (!UserState.IsReady && tentativas < 200 && !_descartado) { await Task.Delay(100); tentativas++; }
+        if (_descartado || !UserState.IsReady || string.IsNullOrWhiteSpace(Usuario)) return;
+        if (!Lig.Habilitado) return;
+
+        try { js = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ligacao.js?v=2"); }
+        catch { return; }
+
+        _ref = DotNetObjectReference.Create(this);
+        _tela = Lig.RegistrarTela(Usuario, Emp);
+        _registrado = true;
+        Lig.OnEvento += AoEvento;
+        Tela.OnLigarTicket += LigarTicketAsync;
+        _relogio = new Timer(_ => { if (Atual?.Estado == "ativa") _ = InvokeAsync(StateHasChanged); }, null, 1000, 1000);
+        await AtualizarAsync();
+    }
+
+    private void AoEvento(LigacaoEvento ev)
+    {
+        if (_descartado) return;
+        _ = InvokeAsync(() => TratarEventoAsync(ev));
+    }
+
+    private async Task TratarEventoAsync(LigacaoEvento ev)
+    {
+        if (_descartado) return;
+        var c = ev.Chamada;
+        var estavaTocandoAqui = c is not null && Tocando.Any(x => x.CallId == c.CallId);
+
+        if (c is not null && Atual is not null && c.CallId == Atual.CallId)
+        {
+            if (c.Encerrada) await EncerrarLocalAsync(c);
+        }
+        else if (c is not null && estavaTocandoAqui && ev.Tipo == "atendida" && c.Atendente != Usuario)
+        {
+            await Toast(c.Estado == "celular"
+                ? $"Ligação de {c.NomeExibicao} atendida no celular"
+                : $"{c.Atendente} atendeu a ligação de {c.NomeExibicao}", "info");
+        }
+        else if (c is not null && estavaTocandoAqui && ev.Tipo == "encerrada" && c.Situacao == "PERDIDA")
+        {
+            await Toast($"📞 Ligação perdida de {c.NomeExibicao}", "warning");
+        }
+
+        await AtualizarAsync();
+    }
+
+    private async Task AtualizarAsync()
+    {
+        if (_descartado) return;
+        Tocando = Atual is null ? Lig.TocandoPara(Usuario, Emp) : new();
+
+        if (js is not null)
+        {
+            try
+            {
+                var novas = Tocando.Where(c => _anunciadas.Add(c.CallId)).ToList();
+                if (Tocando.Count > 0 && (novas.Count > 0 || !_tocando))
+                {
+                    var c = novas.FirstOrDefault() ?? Tocando[0];
+                    await js.InvokeVoidAsync("tocar", $"📞 Ligação de {c.NomeExibicao}",
+                        c.CodTicket > 0 ? $"Ticket #{c.CodTicket} · {LigacaoFormato.Telefone(c.Telefone)}" : LigacaoFormato.Telefone(c.Telefone));
+                    _tocando = true;
+                }
+                else if (Tocando.Count == 0 && _tocando)
+                {
+                    await js.InvokeVoidAsync("pararToque");
+                    _tocando = false;
+                }
+            }
+            catch { /* sem som: o cartão aparece mesmo assim */ }
+        }
+        StateHasChanged();
+    }
+
+    private async Task AtenderAsync(LigacaoChamada c)
+    {
+        if (_ocupado || js is null) return;
+        _ocupado = true;
+        try
+        {
+            var erroMic = await js.InvokeAsync<string>("prepararMicrofone");
+            if (!string.IsNullOrEmpty(erroMic)) { await Toast(erroMic, "error"); return; }
+
+            var (ok, erro, passe) = await Lig.AtenderAsync(c.CallId, Usuario);
+            if (!ok) { await Toast(erro, "warning"); return; }
+
+            Atual = c;
+            await AbrirAudioAsync(passe);
+            if (c.CodTicket > 0) Nav.NavigateTo($"/ticket/{c.CodTicket}");
+        }
+        catch (Exception ex)
+        {
+            await Toast("Não foi possível atender: " + ex.Message, "error");
+        }
+        finally
+        {
+            _ocupado = false;
+            await AtualizarAsync();
+        }
+    }
+
+    private async Task RecusarAsync(LigacaoChamada c)
+    {
+        if (_ocupado) return;
+        _ocupado = true;
+        try { await Lig.RecusarAsync(c.CallId, Usuario); }
+        finally
+        {
+            _ocupado = false;
+            await AtualizarAsync();
+        }
+    }
+
+    /// <summary>Botão "Ligar" do ticket (vem pelo LigacaoTelaState desta mesma tela).</summary>
+    private Task LigarTicketAsync(int codTicket) => InvokeAsync(async () =>
+    {
+        if (_descartado) return;
+        if (Atual is not null) { await Toast("Você já está em uma ligação.", "warning"); return; }
+        if (js is null) { await Toast("Aguarde o HELP terminar de carregar e tente de novo.", "warning"); return; }
+        if (_ocupado) return;
+        _ocupado = true;
+        try
+        {
+            var erroMic = await js.InvokeAsync<string>("prepararMicrofone");
+            if (!string.IsNullOrEmpty(erroMic)) { await Toast(erroMic, "error"); return; }
+
+            var (ok, erro, chamada, passe) = await Lig.LigarAsync(codTicket, Usuario, Emp);
+            if (!ok || chamada is null) { await Toast(erro, "warning"); return; }
+
+            Atual = chamada;
+            await AbrirAudioAsync(passe);
+        }
+        catch (Exception ex)
+        {
+            await Toast("Não foi possível ligar: " + ex.Message, "error");
+        }
+        finally
+        {
+            _ocupado = false;
+            await AtualizarAsync();
+        }
+    });
+
+    private async Task AbrirAudioAsync(string passe)
+    {
+        if (js is null) return;
+        if (_tocando) { try { await js.InvokeVoidAsync("pararToque"); } catch { } _tocando = false; }
+        var url = await js.InvokeAsync<string>("endereco", passe);
+        var erro = await js.InvokeAsync<string>("iniciar", url, _ref);
+        if (!string.IsNullOrEmpty(erro)) await Toast(erro, "error");
+    }
+
+    private async Task DesligarAsync()
+    {
+        var c = Atual;
+        if (c is null || _desligando) return;
+        _desligando = true;
+        try
+        {
+            if (c.Encerrada) { await EncerrarLocalAsync(c); return; }
+            await Lig.DesligarAsync(c.CallId, Usuario);
+            // O "encerrada" do serviço chega em seguida e limpa a tela; garante a limpeza se demorar
+            _ = Task.Delay(4000).ContinueWith(_ => InvokeAsync(async () =>
+            {
+                if (Atual?.CallId == c.CallId) await EncerrarLocalAsync(c);
+            }));
+        }
+        finally { _desligando = false; }
+    }
+
+    private async Task MutarAsync()
+    {
+        var c = Atual;
+        if (c is null || js is null) return;
+        var novo = !c.Mutado;
+        try { await js.InvokeVoidAsync("mutar", novo); } catch { }
+        await Lig.MutarAsync(c.CallId, Usuario, novo);
+        StateHasChanged();
+    }
+
+    private void AbrirTicket()
+    {
+        if (Atual?.CodTicket > 0) Nav.NavigateTo($"/ticket/{Atual.CodTicket}");
+    }
+
+    private async Task EncerrarLocalAsync(LigacaoChamada c)
+    {
+        if (Atual?.CallId != c.CallId) return;
+        Atual = null;
+        if (js is not null) { try { await js.InvokeVoidAsync("parar"); } catch { } }
+
+        var resumo = c.Situacao switch
+        {
+            "ATENDIDA" => $"Ligação encerrada · {LigacaoFormato.Duracao(c.SegundosConectada)}",
+            "NAO_ATENDIDA" => "O cliente não atendeu.",
+            "RECUSADA" when !c.Recebida => "O cliente recusou a ligação.",
+            "OCUPADO" => "O cliente está ocupado.",
+            "CANCELADA" => "Ligação cancelada.",
+            "FALHOU" => "A ligação não conectou. Tente de novo.",
+            "" => "Ligação encerrada.",
+            _ => "Ligação encerrada."
+        };
+        await Toast(resumo, c.Situacao is "ATENDIDA" or "CANCELADA" or "" ? "info" : "warning");
+        await AtualizarAsync();
+    }
+
+    private static string StatusTexto(LigacaoChamada c) => c.Estado switch
+    {
+        "chamando" => "Chamando…",
+        "conectando" => "Conectando…",
+        "ativa" => LigacaoFormato.Relogio(c.SegundosConectada),
+        "encerrada" => "Encerrada",
+        _ => "…"
+    };
+
+    // ---------- chamadas do ligacao.js ----------
+
+    [JSInvokable]
+    public async Task<string?> NovoEnderecoAudio()
+    {
+        var c = Atual;
+        if (c is null || js is null) return null;
+        var passe = Lig.NovoPasse(c.CallId, Usuario);
+        if (passe is null) return null;
+        return await js.InvokeAsync<string>("endereco", passe);
+    }
+
+    [JSInvokable]
+    public Task AudioCaiu() => InvokeAsync(() =>
+        Toast("O áudio da ligação caiu. Se não voltar, desligue e ligue de novo.", "error"));
+
+    private async Task Toast(string texto, string tipo)
+    {
+        try { await JS.InvokeVoidAsync("crmToast", texto, tipo); } catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _descartado = true;
+        Lig.OnEvento -= AoEvento;
+        Tela.OnLigarTicket -= LigarTicketAsync;
+        if (_registrado) Lig.RemoverTela(_tela);
+        _relogio?.Dispose();
+
+        // Tela fechada/recarregada no meio da ligação: o áudio morre junto, então desliga
+        var c = Atual;
+        if (c is not null && !c.Encerrada) _ = Lig.DesligarAsync(c.CallId, Usuario);
+
+        if (js is not null)
+        {
+            try
+            {
+                await js.InvokeVoidAsync("pararToque");
+                await js.InvokeVoidAsync("parar");
+                await js.DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+            catch { }
+        }
+        _ref?.Dispose();
+    }
+}

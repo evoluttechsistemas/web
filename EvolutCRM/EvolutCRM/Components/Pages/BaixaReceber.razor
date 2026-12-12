@@ -2096,8 +2096,9 @@
             </div>
 
             <p style="margin:0 0 14px; font-size:12px; color:var(--danger); font-weight:600;">
-                Os títulos serão excluídos do contas a receber. Título pago, com boleto/PIX gerado ou que veio de
-                venda/OS do ERP não é cancelado por aqui.
+                Os títulos serão excluídos do contas a receber. Se vierem de uma venda, a venda também é excluída
+                (itens, caixa e venda), com registro do cancelamento, igual ao ERP. Título pago, com boleto/PIX gerado
+                ou que veio de OS/faturamento do ERP não é cancelado por aqui.
             </p>
 
             @if (!string.IsNullOrWhiteSpace(CancelarMensagem))

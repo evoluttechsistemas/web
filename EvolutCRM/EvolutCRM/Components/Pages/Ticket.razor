@@ -34,6 +34,8 @@
 @inject RespostaRapidaService RespostasRapidas
 @inject EvolutCRM.Services.AssistenteAtendenteService AssistenteIA
 @inject EvolutCRM.Services.BackupFtpService BackupFtp
+@inject EvolutCRM.Services.LigacaoService Ligacao
+@inject EvolutCRM.Services.LigacaoTelaState LigacaoTela
 
 
 <style>
@@ -1614,6 +1616,10 @@ input, select, textarea {
 /* =========================================================
                ACESSO REMOTO
                ========================================================= */
+.btn-ligar-whats { background: #18A957 !important; border-color: #18A957 !important; }
+.btn-ligar-whats:hover { background: #128A46 !important; }
+.btn-ligar-whats--off { background: rgba(255,255,255,.16) !important; border-color: rgba(255,255,255,.25) !important; opacity: .6; }
+
 .btn-acesso-remoto {
     border: 1px solid rgba(255,255,255,.25);
     background: rgba(255,255,255,.16);
@@ -2541,6 +2547,250 @@ textarea[id^="obsAnotacao_"] {
             color: #64748b;
             border-color: #cbd5e1;
         }
+
+/* =========================================================
+   VISUAL NOVO DO TICKET (só aparência)
+   Tudo aqui vale só dentro de .ticket-v2 (ticket já aberto); a abertura de ticket novo não muda.
+   ========================================================= */
+.ticket-v2.container-ticket.ticket-modern-container { background: #eef2f7 !important; }
+
+/* ── Topo ── */
+.ticket-v2 .ticket-modern-topbar {
+    background: #102a5c !important;
+    border: none !important;
+    border-radius: 12px !important;
+    box-shadow: 0 4px 14px rgba(16,42,92,.22) !important;
+    padding: 8px 12px !important;
+    min-height: 56px !important;
+    gap: 12px !important;
+    flex-wrap: wrap !important;
+}
+.ticket-v2 .ticket-header-left { gap: 12px !important; flex: 1 1 360px !important; }
+.ticket-v2 .ticket-back-btn {
+    width: 36px !important; height: 36px !important; border-radius: 10px !important;
+    border: none !important; background: rgba(255,255,255,.12) !important;
+}
+.ticket-v2 .ticket-back-btn:hover { background: rgba(255,255,255,.22) !important; transform: none !important; }
+.ticket-v2 .ticket-ticket-line { gap: 8px !important; }
+.ticket-v2 .tv2-codigo { font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 700; }
+.ticket-v2 .tv2-cliente { font-size: 14.5px; font-weight: 700; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-v2 .tv2-situacao { font-size: 11px; font-weight: 700; background: #fde68a; color: #713f12 !important; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.ticket-v2 .ticket-whatsapp-chip {
+    min-height: 20px !important; padding: 0 9px !important; font-size: 11px !important; font-weight: 600 !important;
+    background: rgba(255,255,255,.14) !important; box-shadow: none !important;
+}
+.ticket-v2 .ticket-whatsapp-chip svg { color: #86efac !important; }
+.ticket-v2 .tv2-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 11.5px; color: rgba(255,255,255,.8) !important; }
+.ticket-v2 .tv2-meta-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: rgba(255,255,255,.8) !important; }
+.ticket-v2 .tv2-meta-item b { color: #fff !important; font-weight: 700; }
+.ticket-v2 .tv2-meta .ticket-versao-badge { padding: 1px 8px; font-size: 10.5px; gap: 4px; }
+.ticket-v2 .ticket-header-right { gap: 8px !important; }
+.ticket-v2 .ticket-history-header-actions { gap: 8px !important; }
+.ticket-v2 .btn-acesso-remoto { height: 36px; padding: 0 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600; gap: 7px; }
+.ticket-v2 .btn-acesso-remoto:hover { transform: none; }
+.ticket-v2 .btn-ligar-whats { background: #15803d !important; border-color: #15803d !important; }
+.ticket-v2 .btn-ligar-whats:hover { background: #166534 !important; }
+.ticket-v2 .btn-ligar-whats--off { background: rgba(255,255,255,.16) !important; border-color: transparent !important; }
+.ticket-v2 .tv2-grupo { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.1); }
+.ticket-v2 .tv2-grupo .btn-acesso-remoto { height: 32px; padding: 0 11px; border: none; border-radius: 8px; background: transparent; }
+.ticket-v2 .tv2-grupo .btn-acesso-remoto:hover { background: rgba(255,255,255,.16); }
+.ticket-v2 .tv2-btn-icone {
+    width: 36px; height: 36px; border-radius: 10px; border: none; background: rgba(255,255,255,.12);
+    display: grid; place-items: center; cursor: pointer;
+}
+.ticket-v2 .tv2-btn-icone:hover { background: rgba(255,255,255,.22); }
+
+/* ── Colunas ── */
+.ticket-v2 .ticket-modern-grid { grid-template-columns: minmax(250px, 290px) minmax(0, 1fr) !important; gap: 10px !important; }
+.ticket-v2 .ticket-modern-panel { border: 1px solid #e2e8f0 !important; border-radius: 12px !important; box-shadow: none !important; }
+
+/* ── Lateral ── */
+.ticket-v2 .ticket-modern-right { padding: 12px 14px 0 !important; }
+.ticket-v2 .ticket-info-profile {
+    background: #fff !important; border: none !important; box-shadow: none !important; border-radius: 0 !important;
+    padding: 0 0 12px !important; margin-bottom: 6px !important; border-bottom: 1px solid #eef2f7 !important; gap: 10px;
+}
+.ticket-v2 .ticket-info-avatar-img, .ticket-v2 .ticket-info-avatar-fallback { width: 40px !important; height: 40px !important; border-radius: 10px !important; }
+.ticket-v2 .ticket-info-avatar-fallback { background: #102a5c !important; }
+.ticket-v2 .ticket-info-row {
+    grid-template-columns: minmax(0, 1fr) !important; gap: 4px !important;
+    padding: 6px 0 !important; border-bottom: none !important; font-size: 12.5px !important;
+}
+.ticket-v2 .ticket-info-row label { font-size: 11px !important; font-weight: 600 !important; color: #5b6472 !important; letter-spacing: 0 !important; }
+.ticket-v2 .ticket-info-row:focus-within label { color: #1d4ed8 !important; }
+.ticket-v2 .ticket-info-row input, .ticket-v2 .ticket-info-row select {
+    height: 34px !important; border: 1px solid #d5dbe5 !important; border-radius: 8px !important;
+    font-size: 12.5px !important; padding: 4px 10px !important;
+}
+.ticket-v2 .ticket-info-row select { padding-right: 28px !important; }
+.ticket-v2 .ticket-info-row textarea { border: 1px solid #d5dbe5 !important; border-radius: 8px !important; font-size: 12.5px !important; }
+.ticket-v2 .ticket-info-value { font-size: 12.5px !important; font-weight: 600 !important; }
+.ticket-v2 .ticket-info-row .whats-btn { width: 32px !important; height: 30px !important; border-radius: 8px !important; }
+.ticket-v2 .ticket-info-row .btn-editar-cliente { height: 24px !important; font-size: 11px !important; padding: 2px 9px !important; font-weight: 600 !important; }
+.ticket-v2 .tv2-lado-a-lado { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ticket-v2 .ticket-modern-right .ticket-panel-title {
+    margin: 8px 0 6px !important; padding-top: 12px; border-top: 1px solid #eef2f7;
+    color: #5b6472 !important; font-size: 11px !important; font-weight: 600 !important; text-transform: none !important;
+}
+.ticket-v2 .ticket-doc-search {
+    height: 34px !important; border-radius: 8px !important; font-size: 12.5px !important;
+    border: 1px solid #d5dbe5 !important; background-color: #f8fafc !important;
+}
+.ticket-v2 .tv2-btn-detalhes {
+    width: 100%; height: 36px; border: none; border-radius: 8px; background: transparent; color: #334155;
+    font-size: 12.5px; font-weight: 600; padding: 0 4px; display: flex; align-items: center; justify-content: space-between; cursor: pointer;
+}
+.ticket-v2 .tv2-btn-detalhes:hover { background: #eef2f7; }
+.ticket-v2 .tv2-btn-detalhes svg { transition: transform .15s ease; }
+.ticket-v2 .tv2-btn-detalhes.aberto svg { transform: rotate(180deg); }
+.ticket-v2 .ticket-save-sticky {
+    grid-template-columns: minmax(0, 1fr) !important; gap: 8px !important;
+    margin: auto -14px 0 !important; padding: 10px 14px 12px !important;
+    background: #fff !important; border-top: 1px solid #eef2f7 !important; box-shadow: none !important; backdrop-filter: none !important;
+}
+.ticket-v2 .ticket-save-sticky > button { height: 38px !important; min-height: 38px !important; font-size: 13px !important; font-weight: 600 !important; border-radius: 10px !important; }
+.ticket-v2 .btn-salvar-ticket-fixo { background: #15803d !important; }
+.ticket-v2 .btn-salvar-ticket-fixo:hover { box-shadow: none !important; transform: none !important; filter: brightness(1.08) !important; }
+.ticket-v2 .ticket-save-sticky > .tv2-btn-card { background: #fff !important; color: #102a5c !important; border: 1px solid #cbd5e1 !important; cursor: pointer; }
+.ticket-v2 .ticket-save-sticky > .tv2-btn-card:hover { background: #f8fafc !important; }
+
+/* ── Conversa ── */
+.ticket-v2 .ticket-history-main::before { content: none !important; display: none !important; }
+.ticket-v2 .ticket-modern-center.ticket-history-main { background: #efeae2 !important; background-image: none !important; }
+.ticket-v2 .tv2-conversa-topo {
+    flex: 0 0 auto; height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 0 10px 0 16px; background: #fff; border-bottom: 1px solid #e2e8f0;
+}
+.ticket-v2 .tv2-conversa-titulo { font-size: 13.5px; font-weight: 700; color: #102a5c; }
+.ticket-v2 .tv2-btn-assistente {
+    height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid #e2e8f0; background: #fff; color: #4338ca;
+    font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+}
+.ticket-v2 .tv2-btn-assistente:hover { background: #eef2ff; }
+.ticket-v2 .tv2-btn-assistente.ativo { background: #4338ca; border-color: #4338ca; color: #fff; }
+.ticket-v2 .historico-wrap { padding: 18px 22px 10px !important; gap: 12px !important; }
+.ticket-v2 .historico-box { padding: 7px 10px 5px !important; border-radius: 10px !important; max-width: min(72%, 620px) !important; }
+.ticket-v2 .hist-me { border-top-right-radius: 3px !important; }
+.ticket-v2 .hist-other { border-top-left-radius: 3px !important; }
+.ticket-v2 .historico-topo { font-size: 11.5px !important; margin-bottom: 2px !important; }
+.ticket-v2 .historico-topo span:first-child { font-weight: 700 !important; max-width: 320px; }
+.ticket-v2 .historico-topo { justify-content: flex-start !important; text-align: left !important; }
+.ticket-v2 .historico-topo span:last-child { margin-left: 0 !important; }
+.ticket-v2 .historico-texto { font-size: 13px !important; line-height: 1.45 !important; }
+.ticket-v2 .msg-editada-label { font-size: 10px !important; }
+
+/* ações (editar / excluir / responder): aparecem ao passar o mouse */
+.ticket-v2 .historico-box .msg-actions {
+    position: absolute; top: -13px; right: 8px; z-index: 4; margin: 0 !important;
+    display: flex; gap: 2px !important; padding: 3px; flex-wrap: nowrap;
+    background: #fff; border-radius: 9px; box-shadow: 0 2px 8px rgba(15,23,42,.16);
+    opacity: 0; pointer-events: none; transition: opacity .12s ease;
+}
+.ticket-v2 .historico-box:hover .msg-actions,
+.ticket-v2 .historico-box:focus-within .msg-actions { opacity: 1; pointer-events: auto; }
+.ticket-v2 .msg-actions .btn-msg-action {
+    width: 28px; height: 28px; padding: 0 !important; border: none !important; border-radius: 7px !important;
+    background: #fff !important; color: #334155 !important; display: grid; place-items: center;
+}
+.ticket-v2 .msg-actions .btn-msg-action:hover { background: #eef2f7 !important; transform: none; }
+.ticket-v2 .msg-actions .btn-msg-action.excluir { color: #b91c1c !important; }
+
+/* rodapé: data/hora + status do WhatsApp */
+.ticket-v2 .tv2-rodape { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 3px; font-size: 10.5px; color: #667781; white-space: nowrap; }
+.ticket-v2 .tv2-hora { font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; }
+.ticket-v2 .tv2-st { font-size: 12px; font-weight: 700; color: #667781; letter-spacing: -3px; padding-right: 3px; }
+.ticket-v2 .tv2-st-lido { color: #2563eb; }
+.ticket-v2 .tv2-st-erro { color: #b91c1c; letter-spacing: 0; padding-right: 0; }
+.ticket-v2 .tv2-st-enviando { letter-spacing: 0; padding-right: 0; font-size: 11px; }
+
+/* player de áudio (o player original do navegador fica escondido quando o ticket-player.js carrega) */
+.ticket-v2 .tv2-player .tv2-play, .ticket-v2 .tv2-player .tv2-onda, .ticket-v2 .tv2-player .tv2-tempo { display: none; }
+.tv2-js .ticket-v2 .tv2-player audio { display: none !important; }
+.tv2-js .ticket-v2 .tv2-player .tv2-play { display: grid; }
+.tv2-js .ticket-v2 .tv2-player .tv2-onda { display: block; }
+.tv2-js .ticket-v2 .tv2-player .tv2-tempo { display: inline; }
+.ticket-v2 .tv2-player { background: transparent !important; border: none !important; padding: 2px 0 !important; gap: 10px !important; margin-top: 4px; }
+.ticket-v2 .tv2-play { width: 34px; height: 34px; border-radius: 50%; border: none; background: #15803d; color: #fff; place-items: center; cursor: pointer; flex: 0 0 auto; }
+.ticket-v2 .tv2-play:hover { background: #166534; }
+.ticket-v2 .tv2-play .tv2-ico-pause { display: none; }
+.ticket-v2 .tv2-player.tocando .tv2-ico-play { display: none; }
+.ticket-v2 .tv2-player.tocando .tv2-ico-pause { display: block; }
+.ticket-v2 .tv2-onda { position: relative; width: 218px; height: 26px; flex: 0 1 218px; min-width: 120px; overflow: hidden; cursor: pointer; }
+.ticket-v2 .tv2-barras { position: absolute; left: 0; top: 0; height: 100%; width: 218px; background: rgba(21,128,61,.32);
+    -webkit-mask: var(--tv2-onda) left center / 218px 26px no-repeat; mask: var(--tv2-onda) left center / 218px 26px no-repeat; }
+.ticket-v2 .tv2-barras-tocado { width: var(--tv2-p, 0%); background: #15803d; }
+.ticket-v2 .tv2-tempo { font-size: 11.5px; color: #475569; font-variant-numeric: tabular-nums; min-width: 32px; }
+.ticket-v2 .tv2-player .audio-mini-speed { background: rgba(21,128,61,.12) !important; color: #166534 !important; font-size: 10.5px !important; }
+
+/* transcrição: abre e fecha; fechada mostra a primeira linha */
+.ticket-v2 .tv2-transc { margin-top: 6px; background: rgba(255,255,255,.55); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #374151; }
+.ticket-v2 .hist-other .tv2-transc { background: rgba(15,23,42,.045); }
+.ticket-v2 .tv2-transc summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ticket-v2 .tv2-transc summary::-webkit-details-marker { display: none; }
+.ticket-v2 .tv2-transc-rotulo { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: #166534; }
+.ticket-v2 .tv2-transc-rotulo::after { content: " ▾"; font-size: 10px; }
+.ticket-v2 .tv2-transc[open] .tv2-transc-rotulo::after { content: " ▴"; }
+.ticket-v2 .tv2-transc-previa { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; color: #4b5563; }
+.ticket-v2 .tv2-transc[open] .tv2-transc-previa { display: none; }
+.ticket-v2 .tv2-transc-texto { margin-top: 4px; font-style: italic; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.ticket-v2 .tv2-transc.erro { background: rgba(220,38,38,.07); color: #7f1d1d; font-weight: 600; font-size: 11px; }
+
+/* ── Campo de mensagem ── */
+.ticket-v2 .tv2-compositor { background: #fff !important; border-top: 1px solid #e2e8f0 !important; padding: 8px 12px 10px !important; }
+.ticket-v2 .tv2-composer-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.ticket-v2 .tv2-destino { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: #eef2f7; }
+.ticket-v2 .tv2-destino button {
+    height: 28px; padding: 0 11px; border: none; border-radius: 7px; background: transparent; color: #475569;
+    font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+}
+.ticket-v2 .tv2-destino button.ativo { background: #fff; color: #15803d; box-shadow: 0 1px 2px rgba(15,23,42,.12); }
+.ticket-v2 .tv2-destino button.interna.ativo { color: #92400e; }
+.ticket-v2 .tv2-gravando { font-size: 12px; font-weight: 700; color: #dc2626; }
+.ticket-v2 .tv2-atalhos { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: #5b6472; }
+.ticket-v2 .tv2-atalhos kbd {
+    font: inherit; font-size: 10.5px; font-weight: 700; background: #e2e8f0; color: #334155;
+    border-radius: 5px; padding: 1px 6px; margin-right: 4px; box-shadow: none;
+}
+.ticket-v2 .tv2-composer { display: flex; align-items: flex-end; gap: 8px; }
+.ticket-v2 .tv2-campo {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center; min-height: 42px; box-sizing: border-box;
+    padding: 5px 12px; background: #fff; border: 1px solid #d5dbe5; border-radius: 12px;
+}
+.ticket-v2 .tv2-campo:focus-within { border-color: #93c5fd; box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+.ticket-v2 .tv2-composer.interna .tv2-campo { background: #fffbeb; border-color: #f59e0b; }
+.ticket-v2 .tv2-tool {
+    position: relative; width: 42px; height: 42px; flex: 0 0 auto; display: grid; place-items: center; cursor: pointer;
+    border-radius: 12px; border: 1px solid #d5dbe5; background: #fff; color: #334155;
+}
+.ticket-v2 .tv2-tool:hover { background: #eef2f7; }
+.ticket-v2 .tv2-tool:disabled { opacity: .6; cursor: default; }
+.ticket-v2 .tv2-tool.ia { color: #4338ca; }
+.ticket-v2 .tv2-tool.gravando { background: #fee2e2; border-color: #fecaca; color: #991b1b; animation: pulseRec 1s infinite; }
+.ticket-v2 .tv2-tool.com-agenda::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #15803d; }
+.ticket-v2 .tv2-mic { width: 42px; height: 42px; flex: 0 0 auto; border-radius: 50%; border: none; background: #15803d; color: #fff; display: grid; place-items: center; cursor: pointer; }
+.ticket-v2 .tv2-mic:hover { background: #166534; }
+.ticket-v2 .tv2-mic.gravando { background: #dc2626; animation: pulseRec 1s infinite; }
+.ticket-v2 .tv2-mais-wrap { position: relative; flex: 0 0 auto; }
+.ticket-v2 .tv2-mais-menu {
+    position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 40; min-width: 200px;
+    display: flex; flex-direction: column; gap: 2px; padding: 6px;
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 12px 28px rgba(15,23,42,.16);
+}
+.ticket-v2 .tv2-mais-item {
+    width: 100%; height: 38px; padding: 0 10px; display: flex; align-items: center; gap: 10px;
+    border: none; border-radius: 8px; background: transparent; color: #1f2937;
+    font-family: inherit; font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; margin: 0;
+}
+.ticket-v2 .tv2-mais-item:hover { background: #eef2f7; }
+.ticket-v2 .tv2-mais-menu .tv2-mais-item, .ticket-v2 .tv2-mais-menu .tv2-mais-item span {
+    color: #1f2937 !important; font-size: 13px !important; font-weight: 500 !important;
+    text-transform: none !important; letter-spacing: 0 !important;
+}
+
+@@media (max-width: 1100px) {
+    .ticket-v2 .tv2-atalhos { display: none; }
+    .ticket-v2 .tv2-grupo .btn-acesso-remoto span { display: none; }
+}
 </style>
 
 @if (Carregando)
@@ -2915,34 +3165,34 @@ else
 {
     var ticketEhWhatsApp = !string.IsNullOrWhiteSpace(TicketAtual.TelefoneWhatsApp);
     var telefoneOrigemWhats = ticketEhWhatsApp ? TicketAtual.TelefoneWhatsApp : NumeroTelefone;
+    var situacaoTopo = SituacoesTicket.FirstOrDefault(s => s.Codigo == TicketAtual.CodSituacao);
 
-    <div class="container-ticket ticket-modern-container" @onclick="() => _mostrarPopoverVersoes = false">
+    <div class="container-ticket ticket-modern-container ticket-v2" @onclick="() => { _mostrarPopoverVersoes = false; _menuMaisAberto = false; }">
 
         <header class="ticket-modern-topbar">
             <div class="ticket-header-left">
-                <button type="button" class="ticket-back-btn" @onclick="Voltar" title="Voltar">←</button>
-                @if (_noHelpDesktop)
-                {
-                    <button type="button" class="ticket-back-btn" @onclick="AbrirEmJanelaSeparada"
-                            title="Abrir este ticket em uma janela separada" aria-label="Abrir em janela separada">⧉</button>
-                }
+                <button type="button" class="ticket-back-btn" @onclick="Voltar" title="Voltar" aria-label="Voltar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
                 <div class="ticket-title-wrap">
                     <div class="ticket-ticket-line">
-                        <div class="ticket-code-box">
-                            <span class="ticket-code-number">#@TicketAtual.Codigo</span>
-                        </div>
+                        <span class="tv2-codigo">#@TicketAtual.Codigo</span>
+                        @if (!string.IsNullOrWhiteSpace(NomeCliente))
+                        {
+                            <span class="tv2-cliente" title="@NomeCliente">@NomeCliente</span>
+                        }
+                        @if (situacaoTopo != null)
+                        {
+                            <span class="tv2-situacao">@situacaoTopo.Descricao</span>
+                        }
                         @if (ticketEhWhatsApp)
                         {
-                            <span class="ticket-whatsapp-chip">
-                                <span class="ticket-whats-icon">🟢</span>
-                                WhatsApp
-                                @if (!string.IsNullOrWhiteSpace(telefoneOrigemWhats))
-                                {
-                                    <small>@telefoneOrigemWhats</small>
-                                }
-                            </span>
+                            <span class="ticket-whatsapp-chip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13.5 7.8L3 21l1.3-4.4A9 9 0 1 1 21 12z"/></svg> WhatsApp</span>
                         }
-
+                    </div>
+                    <div class="tv2-meta">
+                        @if (ticketEhWhatsApp && !string.IsNullOrWhiteSpace(telefoneOrigemWhats))
+                        {
+                            <span class="tv2-meta-item"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg> @telefoneOrigemWhats</span>
+                        }
                         @if (versoesCliente != null && versoesCliente.Any())
                         {
                             var melhorPc = versoesCliente
@@ -2958,7 +3208,7 @@ else
                                       style="cursor:pointer;"
                                       @onclick="() => _mostrarPopoverVersoes = !_mostrarPopoverVersoes"
                                       @onclick:stopPropagation="true">
-                                    🖥️ @melhorPc.NomeComputador
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg> @melhorPc.NomeComputador
                                     <b>@(string.IsNullOrWhiteSpace(melhorPc.Versao) ? "sem versão" : melhorPc.Versao)</b>
                                     @if (totalPcs > 1)
                                     {
@@ -3001,35 +3251,49 @@ else
                                 }
                             </div>
                         }
+                        <span class="tv2-meta-item"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Tempo aberto <b>@TempoEmAtendimentoTexto</b></span>
+                        <span class="tv2-meta-item">Resp. média <b>@TempoMedioRespostaTexto</b></span>
                     </div>
                 </div>
             </div>
 
             <div class="ticket-header-right">
                 <div class="ticket-history-header-actions">
-                    <button type="button" class="btn-acesso-remoto" @onclick="AbrirModalAcessoRemoto">
-                        <span class="btn-acesso-remoto-icon">▶</span>
-                        <span>Acesso remoto</span>
-                    </button>
-                    @if (PodeVerBackupsCliente && TicketAtual?.CodCliente > 0)
+                    @if (ticketEhWhatsApp)
                     {
-                        <button type="button" class="btn-acesso-remoto" title="Backups automáticos deste cliente" @onclick="AbrirModalBackupsCliente">
-                            <span class="btn-acesso-remoto-icon">💾</span>
-                            <span>Backups</span>
+                        var motivoSemLigar = Ligacao.MotivoSemLigacao(TicketAtual.CodInstanciaWhatsApp);
+                        var jaEmLigacao = Ligacao.ChamadaDoUsuario(UserState.CurrentUser ?? "") is not null;
+                        <button type="button" class="btn-acesso-remoto btn-ligar-whats @(motivoSemLigar.Length > 0 || jaEmLigacao ? "btn-ligar-whats--off" : "")"
+                                disabled="@_ligandoWhats"
+                                title="@(motivoSemLigar.Length > 0 ? motivoSemLigar : jaEmLigacao ? "Você já está em uma ligação" : $"Ligar pelo WhatsApp para {telefoneOrigemWhats}")"
+                                @onclick="LigarParaClienteAsync">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
+                            <span>@(_ligandoWhats ? "Ligando..." : "Ligar")</span>
                         </button>
                     }
-                    <button type="button" class="btn-tickets-cliente" @onclick="AbrirModalTicketsCliente">
-                        📁 Tickets do cliente
-                    </button>
+                    <div class="tv2-grupo">
+                        <button type="button" class="btn-acesso-remoto" @onclick="AbrirModalAcessoRemoto">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                            <span>Acesso remoto</span>
+                        </button>
+                        @if (PodeVerBackupsCliente && TicketAtual?.CodCliente > 0)
+                        {
+                            <button type="button" class="btn-acesso-remoto" title="Backups automáticos deste cliente" @onclick="AbrirModalBackupsCliente">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
+                                <span>Backups</span>
+                            </button>
+                        }
+                        <button type="button" class="btn-acesso-remoto" @onclick="AbrirModalTicketsCliente">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                            <span>Tickets do cliente</span>
+                        </button>
+                    </div>
                 </div>
-                <div class="ticket-kpi-card">
-                    <small>Tempo aberto</small>
-                    <strong>@TempoEmAtendimentoTexto</strong>
-                </div>
-                <div class="ticket-kpi-card">
-                    <small>Resp. média</small>
-                    <strong>@TempoMedioRespostaTexto</strong>
-                </div>
+                @if (_noHelpDesktop)
+                {
+                    <button type="button" class="tv2-btn-icone" @onclick="AbrirEmJanelaSeparada"
+                            title="Abrir este ticket em uma janela separada" aria-label="Abrir em janela separada"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg></button>
+                }
                 @if (VisualizadoresTicket.Any())
                 {
                     <div class="ticket-viewers">
@@ -3052,6 +3316,20 @@ else
             <!-- CENTRO: HISTÓRICO + COMPOSITOR -->
             <main class="ticket-modern-panel ticket-modern-center ticket-history-main"
                   style="display:flex; flex-direction:column; overflow:hidden; padding:0;">
+
+                <div class="tv2-conversa-topo">
+                    <span class="tv2-conversa-titulo">Conversa</span>
+                    @if (id > 0 && PodeResponderTickets)
+                    {
+                        <button type="button" class="tv2-btn-assistente @(_aiaAberto ? "ativo" : "")"
+                                title="Assistente IA: converse com a IA sobre este ticket (só você vê)"
+                                aria-pressed="@(_aiaAberto ? "true" : "false")"
+                                @onclick="AlternarAssistenteIA">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+                            <span>Assistente IA</span>
+                        </button>
+                    }
+                </div>
 
                 <!-- Histórico -->
                 <div class="historico-wrap" id="historico-@id">
@@ -3106,7 +3384,6 @@ else
 
                             <div class="historico-topo">
                                 <span>@h.Usuario</span>
-                                <span>@h.DataHora.ToString("dd/MM/yyyy HH:mm")</span>
                             </div>
 
                             @if (h.MensagemExcluida == "S")
@@ -3187,25 +3464,25 @@ else
                                     <div class="msg-actions">
                                         @if (podeEditarMensagem && !editandoEstaMensagem)
                                         {
-                                            <button type="button" class="btn-msg-action"
+                                            <button type="button" class="btn-msg-action" title="Editar" aria-label="Editar"
                                                     @onclick="() => IniciarEdicaoMensagem(h.Codigo, h.Anotacao)">
-                                                ✏️ Editar
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>
                                             </button>
                                         }
                                         @if (podeExcluirMensagem)
                                         {
-                                            <button type="button" class="btn-msg-action"
+                                            <button type="button" class="btn-msg-action excluir" title="Excluir" aria-label="Excluir"
                                                     @onclick="() => ExcluirMensagem(h.Codigo)">
-                                                🗑️ Excluir
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
                                             </button>
                                         }
-                                        <button type="button" class="btn-msg-action" @onclick="() => IniciarResposta(h)">↩ Responder</button>
+                                        <button type="button" class="btn-msg-action" title="Responder" aria-label="Responder" @onclick="() => IniciarResposta(h)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg></button>
                                     </div>
                                 }
                                 else
                                 {
                                     <div class="msg-actions">
-                                        <button type="button" class="btn-msg-action" @onclick="() => IniciarResposta(h)">↩ Responder</button>
+                                        <button type="button" class="btn-msg-action" title="Responder" aria-label="Responder" @onclick="() => IniciarResposta(h)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg></button>
                                     </div>
                                 }
                             }
@@ -3218,43 +3495,6 @@ else
                                         Seu navegador não suporta vídeo.
                                     </video>
                                     <div class="video-message-name">🎥 @h.VideoFileName</div>
-                                </div>
-                            }
-
-                            @if (!string.IsNullOrWhiteSpace(h.StatusEnvioWhatsApp) && h.EnvioCliente != "S")
-                            {
-                                <div class="msg-status-whats">
-                                    @{
-                                        var statusWhats = (h.StatusEnvioWhatsApp ?? "").Trim().ToLower();
-                                    }
-                                    @switch (statusWhats)
-                                    {
-                                        case "":
-                                        case "sending":
-                                        case "pending":
-                                            <span style="color:#fef3c7;">🕓 Enviando...</span>
-                                            break;
-                                        case "sent":
-                                            <span style="color:#ffffff;">✓ Enviado</span>
-                                            break;
-                                        case "received":
-                                        case "delivered":
-                                        case "delivery_ack":
-                                        case "delivered2user":
-                                            <span style="color:#ffffff;">✓✓ Entregue</span>
-                                            break;
-                                        case "read":
-                                        case "read_ack":
-                                            <span style="color:#90caf9;">✓✓ Lido</span>
-                                            break;
-                                        case "error":
-                                        case "failed":
-                                            <span style="color:#ffb4b4;">⚠ Erro</span>
-                                            break;
-                                        default:
-                                            <span style="color:#fef3c7;">🕓 Enviando...</span>
-                                            break;
-                                    }
                                 </div>
                             }
 
@@ -3393,13 +3633,22 @@ else
 
                             @if (!string.IsNullOrWhiteSpace(h.AudioUrl))
                             {
-                                <div class="audio-mini-container">
+                                <div class="audio-mini-container tv2-player" data-tv2-player>
                                     @* preload="none": o áudio só é baixado ao dar play. Com vários áudios na conversa, cada player
-                                       segurava uma conexão aberta e, passado o limite do navegador, os seguintes ficavam "0:00" sem tocar. *@
+                                       segurava uma conexão aberta e, passado o limite do navegador, os seguintes ficavam "0:00" sem tocar.
+                                       O player original continua aqui (escondido quando o ticket-player.js carrega) e o botão/onda só o controlam. *@
                                     <audio controls preload="none" class="audio-mini-player"
                                            onloadedmetadata="window.aplicarVelocidadeAudio(this)">
                                         <source src="@h.AudioUrl" type="@(h.AudioMimeType ?? "audio/mpeg")" />
                                     </audio>
+                                    <button type="button" class="tv2-play" aria-label="Tocar ou pausar o áudio" data-tv2-play>
+                                        <svg class="tv2-ico-play" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><svg class="tv2-ico-pause" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+                                    </button>
+                                    <div class="tv2-onda" data-tv2-onda title="Clique para ir a esse ponto do áudio" style="@EvolutCRM.Services.OndaAudio.Estilo(h.Codigo)">
+                                        <div class="tv2-barras"></div>
+                                        <div class="tv2-barras tv2-barras-tocado"></div>
+                                    </div>
+                                    <span class="tv2-tempo" data-tv2-tempo>0:00</span>
                                     <button type="button" class="audio-mini-speed" @onclick="AlterarVelocidadeAudioGlobal">
                                         @($"{VelocidadeAudioGlobal:0.#}x")
                                     </button>
@@ -3408,19 +3657,20 @@ else
                                 @if (!string.IsNullOrWhiteSpace(h.TranscricaoAudio))
                                 {
                                     var ehErro = h.TranscricaoAudio.StartsWith("[ERRO:");
-                                    <div style="margin-top:5px; padding:6px 10px;
-                                        background:@(ehErro ? "rgba(220,38,38,.07)" : "rgba(0,0,0,.05)");
-                                        border-radius:8px;
-                                        border-left:3px solid @(ehErro ? "#dc2626" : "#25d366");
-                                        font-size:10.5px;
-                                        color:@(ehErro ? "#7f1d1d" : "#374151");
-                                        line-height:1.45; font-style:italic;">
-                                        @(ehErro ? "⚠️" : "🗒️")
-                                        <strong style="font-style:normal; font-size:9.5px; text-transform:uppercase; letter-spacing:.04em;">
-                                            @(ehErro ? "Erro na transcrição" : "Transcrição")
-                                        </strong><br />
-                                        @(ehErro ? "" : h.TranscricaoAudio)
-                                    </div>
+                                    @if (ehErro)
+                                    {
+                                        <div class="tv2-transc erro">⚠️ Erro na transcrição</div>
+                                    }
+                                    else
+                                    {
+                                        <details class="tv2-transc">
+                                            <summary>
+                                                <span class="tv2-transc-rotulo">Transcrição</span>
+                                                <span class="tv2-transc-previa">@h.TranscricaoAudio</span>
+                                            </summary>
+                                            <div class="tv2-transc-texto">@h.TranscricaoAudio</div>
+                                        </details>
+                                    }
                                 }
                                 else if (h.AudioTranscrito != "S" && h.EnvioCliente == "S"
                                          && h.StatusEnvioWhatsApp != "transcricao_erro")
@@ -3431,32 +3681,43 @@ else
                                 }
                             }
 
+                            <div class="tv2-rodape">
+                                <span class="tv2-hora">@h.DataHora.ToString("dd/MM/yyyy HH:mm")</span>
+                                @if (!string.IsNullOrWhiteSpace(h.StatusEnvioWhatsApp) && h.EnvioCliente != "S")
+                                {
+                                    var statusWhats = (h.StatusEnvioWhatsApp ?? "").Trim().ToLower();
+                                    switch (statusWhats)
+                                    {
+                                        case "sent":
+                                            <span class="tv2-st" title="Enviado">✓</span>
+                                            break;
+                                        case "received":
+                                        case "delivered":
+                                        case "delivery_ack":
+                                        case "delivered2user":
+                                            <span class="tv2-st" title="Entregue">✓✓</span>
+                                            break;
+                                        case "read":
+                                        case "read_ack":
+                                            <span class="tv2-st tv2-st-lido" title="Lido">✓✓</span>
+                                            break;
+                                        case "error":
+                                        case "failed":
+                                            <span class="tv2-st tv2-st-erro" title="Erro no envio">⚠ Erro</span>
+                                            break;
+                                        default:
+                                            <span class="tv2-st tv2-st-enviando" title="Enviando...">🕓</span>
+                                            break;
+                                    }
+                                }
+                            </div>
+
                         </div>
                     }
                 </div>
 
                 <!-- COMPOSITOR — fixo na parte inferior -->
-                <div style="flex:0 0 auto; background:#f0f2f5; border-top:1px solid #d1d5db; padding:10px 12px; position:relative;">
-
-                    <!-- Assistente IA do atendente (chat com a IA sobre este ticket): botão redondo solto sobre a conversa, canto direito -->
-                    @if (id > 0 && PodeResponderTickets)
-                    {
-                        <button type="button"
-                                title="Assistente IA: converse com a IA sobre este ticket (só você vê)"
-                                aria-label="Assistente IA"
-                                aria-pressed="@(_aiaAberto ? "true" : "false")"
-                                style="position:absolute; right:16px; bottom:calc(100% + 10px); z-index:5;
-                                       width:40px; height:40px; border-radius:50%; padding:0;
-                                       display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
-                                       border:1px solid @(_aiaAberto ? "#1d4ed8" : "#d1d5db");
-                                       background:@(_aiaAberto ? "#1d4ed8" : "#fff"); color:@(_aiaAberto ? "#fff" : "#1e3a8a");
-                                       font-size:9px; font-weight:800; line-height:1; cursor:pointer;
-                                       box-shadow:0 2px 8px rgba(15,23,42,.18);"
-                                @onclick="AlternarAssistenteIA">
-                            <span style="font-size:13px; line-height:1;">✨</span>
-                            <span>IA</span>
-                        </button>
-                    }
+                <div class="tv2-compositor" style="flex:0 0 auto; background:#f0f2f5; border-top:1px solid #d1d5db; padding:10px 12px; position:relative;">
 
                     @if (!PodeResponderTickets)
                     {
@@ -3653,85 +3914,78 @@ else
                             </div>
                         }
 
+                        <!-- Destino da mensagem + atalhos -->
+                        <div class="tv2-composer-topo">
+                            <div class="tv2-destino" role="group" aria-label="Destino da mensagem">
+                                <button type="button" class="@(!MensagemInterna ? "ativo" : "")" aria-pressed="@(!MensagemInterna ? "true" : "false")"
+                                        @onclick="async () => { MensagemInterna = false; await FocarCampoMensagem(); }">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13.5 7.8L3 21l1.3-4.4A9 9 0 1 1 21 12z"/></svg>
+                                    <span>Para o cliente</span>
+                                </button>
+                                <button type="button" class="interna @(MensagemInterna ? "ativo" : "")" aria-pressed="@(MensagemInterna ? "true" : "false")"
+                                        title="Mensagem interna: só a equipe vê"
+                                        @onclick="async () => { MensagemInterna = true; await FocarCampoMensagem(); }">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                                    <span>Nota interna</span>
+                                </button>
+                            </div>
+                            @if (gravandoAudio || GravandoTela)
+                            {
+                                <span class="tv2-gravando">● @(gravandoAudio ? "Gravando áudio..." : "Gravando tela...")</span>
+                            }
+                            <div class="tv2-atalhos">
+                                @foreach (var atalho in new[] { ("F1", "Atualizar"), ("F2", "Finalizar Dev"), ("F3", "Finalizar Suporte") })
+                                {
+                                    <span><kbd>@atalho.Item1</kbd>@atalho.Item2</span>
+                                }
+                            </div>
+                        </div>
+
                         <!-- Campo de texto + ferramentas -->
-                        <div style="display:flex; align-items:center; gap:8px;
-                            background:#fff; border-radius:12px; border:1px solid #d1d5db;
-                            padding:8px 10px; box-shadow:0 1px 3px rgba(0,0,0,.06);">
+                        <div class="tv2-composer @(MensagemInterna ? "interna" : "")">
 
-                            <!-- FERRAMENTAS ESQUERDA -->
-                            <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
+                            <!-- "+": anexar, agenda e gravar tela -->
+                            <div class="tv2-mais-wrap" @onclick:stopPropagation="true">
+                                <button type="button" class="tv2-tool @(CriarAgenda ? "com-agenda" : "")"
+                                        title="Anexar arquivo, criar agenda ou gravar tela" aria-label="Mais opções"
+                                        aria-expanded="@(_menuMaisAberto ? "true" : "false")"
+                                        @onclick="() => _menuMaisAberto = !_menuMaisAberto">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                                </button>
+                                @if (_menuMaisAberto)
+                                {
+                                    <div class="tv2-mais-menu" @onclick="() => _menuMaisAberto = false">
+                                        <label for="inputAnexoAnotacao" class="tv2-mais-item" title="Anexar arquivo">
+                                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>
+                                            <span>Anexar arquivo</span>
+                                        </label>
+                                        <label class="tv2-mais-item" title="Criar agenda">
+                                            <input type="checkbox"
+                                                   @bind="CriarAgenda"
+                                                   style="display:none;" />
+                                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+                                            <span>@(CriarAgenda ? "Tirar agenda" : "Criar agenda")</span>
+                                        </label>
+                                        @if (id > 0 && TicketAtual?.CodCliente > 0)
+                                        {
+                                            <button type="button" class="tv2-mais-item"
+                                                    title="Treinamentos do cliente: ver o que já foi ensinado, registrar e enviar o resumo"
+                                                    @onclick="() => _mostrarTreinamentos = true">
+                                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5M22 9v6"/></svg>
+                                                <span>Treinamentos do cliente</span>
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
 
-                                <!-- Anexo -->
-                                <label for="inputAnexoAnotacao"
-                                       class="ticket-tool-btn"
-                                       title="Anexar arquivo"
-                                       style="cursor:pointer; display:grid; place-items:center;">
-                                    📎
-                                </label>
-
-                                <InputFile id="inputAnexoAnotacao"
+                            <InputFile id="inputAnexoAnotacao"
                                            OnChange="OnArquivoAnotacaoSelecionado"
                                            accept=".pdf,.txt,.csv,.xml,.json,.jpg,.jpeg,.png,.gif,.webp,.bmp,.doc,.docx,.xls,.xlsx,.zip,.rar,.apk,.pfx"
                                            style="display:none;" />
 
-                                <!-- Agenda -->
-                                <label title="Criar agenda"
-                                       style="cursor:pointer; display:grid; place-items:center;">
-                                    <input type="checkbox"
-                                           @bind="CriarAgenda"
-                                           style="display:none;" />
-
-                                    <span class="ticket-tool-btn"
-                                          style="background:@(CriarAgenda ? "#ecfdf5" : "#eff6ff");
-                                        border-color:@(CriarAgenda ? "#6ee7b7" : "#bfdbfe");
-                                        color:@(CriarAgenda ? "#065f46" : "#1e40af");">
-                                        📅
-                                    </span>
-                                </label>
-
-                                <!-- Mensagem interna -->
-                                <label title="@(MensagemInterna ? "Mensagem interna ativa" : "Mensagem interna")"
-                                       style="cursor:pointer; display:grid; place-items:center;">
-
-                                    <input type="checkbox"
-       checked="@MensagemInterna"
-       @onchange="async e => { MensagemInterna = (bool)e.Value!; await FocarCampoMensagem(); }"
-       style="display:none;" />
-
-                                    <span class="ticket-tool-btn"
-                                          style="background:@(MensagemInterna ? "#fee2e2" : "#eff6ff");
-                                        border-color:@(MensagemInterna ? "#fca5a5" : "#bfdbfe");
-                                        color:@(MensagemInterna ? "#991b1b" : "#1e40af");">
-                                        🔒
-                                    </span>
-                                </label>
-
-                                @if (gravandoAudio || GravandoTela || MensagemInterna)
-                                {
-                                    <div style="margin-top:4px; font-size:10px; font-weight:800; text-align:center;
-                                        color:@(gravandoAudio || GravandoTela ? "#dc2626" : "#991b1b")">
-                                        @if (gravandoAudio)
-                                        {
-                                            <text>🔴 Gravando áudio...</text>
-                                        }
-                                        else if (GravandoTela)
-                                        {
-                                            <text>🔴 Gravando tela...</text>
-                                        }
-                                        else
-                                        {
-                                            <text>🔒 Interno</text>
-                                        }
-                                    </div>
-                                }
-
-                                <!-- Separador -->
-                                <div style="width:1px; height:20px; background:#e2e8f0; margin:0 3px;"></div>
-
-                            </div>
-
-
                             <!-- CAMPO DE MENSAGEM -->
+                            <div class="tv2-campo">
                             <textarea id="obsAnotacao_@id"
                                       rows="2"
                                       value="@NovaAnotacao"
@@ -3741,7 +3995,7 @@ else
                                       lang="pt-BR"
                                       autocomplete="on"
                                       autocapitalize="sentences"
-                                      placeholder="Digite sua mensagem..."
+                                      placeholder="@(MensagemInterna ? "Nota interna: só a equipe vê..." : "Digite sua mensagem...")"
                                       style="flex:1;
                             min-width:0;
                             border:none !important;
@@ -3757,60 +4011,13 @@ else
                             padding:4px 0;
                             box-shadow:none !important;">
                         </textarea>
-
-
-                        <!-- FERRAMENTAS DIREITA -->
-                        <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
-
-                            <!-- Áudio -->
-                            @if (!gravandoAudio)
-                            {
-                                <button type="button"
-                                        class="ticket-tool-btn"
-                                        title="Gravar áudio"
-                                        @onclick="AlternarGravacao">
-                                    🎤
-                                </button>
-                            }
-                            else
-                            {
-                                <button type="button"
-                                        class="ticket-tool-btn gravando"
-                                        title="Parar"
-                                        @onclick="AlternarGravacao">
-                                    ⏹
-                                </button>
-                            }
-
-                            <!-- Tela -->
-                            @if (!GravandoTela)
-                            {
-                                <button type="button"
-                                        class="ticket-tool-btn"
-                                        title="Gravar tela"
-                                        @onclick="IniciarGravacaoTela">
-                                    🎥
-                                </button>
-                            }
-                            else
-                            {
-                                <button type="button"
-                                        class="ticket-tool-btn gravando"
-                                        title="Parar gravação"
-                                        @onclick="PararGravacaoTela">
-                                    ⏹
-                                </button>
-                            }
-
-                            <div style="width:1px; height:20px; background:#e2e8f0; margin:0 2px;"></div>
+                            </div>
 
                             <!-- IA -->
-                            <button class="ticket-tool-btn"
-                                    title="Gerar resposta IA"
-                                    style="width:auto; padding:0 8px; font-size:10px; font-weight:800;"
+                            <button type="button" class="tv2-tool ia"
+                                    title="Gerar resposta IA" aria-label="Gerar resposta IA"
                                     @onclick="GerarRespostaIA"
                                     disabled="@CarregandoIA">
-
                                 @if (CarregandoIA)
                                 {
                                     <span class="btn-ia-spinner"
@@ -3819,26 +4026,38 @@ else
                                 }
                                 else
                                 {
-                                    <text>🤖</text>
+                                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg>
                                 }
-
                             </button>
 
-                            <!-- Treinamentos do cliente (o que já foi ensinado / registrar / enviar resumo) -->
-                            @if (id > 0 && TicketAtual?.CodCliente > 0)
+                            <!-- Tela -->
+                            @if (!GravandoTela)
                             {
-                                <button type="button"
-                                        class="ticket-tool-btn"
-                                        title="Treinamentos do cliente: ver o que já foi ensinado, registrar e enviar o resumo"
-                                        aria-label="Treinamentos do cliente"
-                                        @onclick="() => _mostrarTreinamentos = true">
-                                    🎓
+                                <button type="button" class="tv2-tool" title="Gravar tela" aria-label="Gravar tela" @onclick="IniciarGravacaoTela">
+                                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button" class="tv2-tool gravando" title="Parar gravação" aria-label="Parar gravação da tela" @onclick="PararGravacaoTela">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
                                 </button>
                             }
 
+                            <!-- Áudio -->
+                            @if (!gravandoAudio)
+                            {
+                                <button type="button" class="tv2-mic" title="Gravar áudio" aria-label="Gravar áudio" @onclick="AlternarGravacao">
+                                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button" class="tv2-mic gravando" title="Parar" aria-label="Parar gravação do áudio" @onclick="AlternarGravacao">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+                                </button>
+                            }
                         </div>
-
-                    </div>
 
                         @if (!string.IsNullOrWhiteSpace(_aiErro))
                         {
@@ -3850,26 +4069,6 @@ else
                             <div class="msg @(Sucesso ? "sucesso" : "erro")" style="margin-top:6px;">@Mensagem</div>
                         }
 
-                        <div style="margin-top:4px; display:flex; align-items:center; gap:34px; flex-wrap:wrap;">
-    @foreach (var atalho in new[] {
-        ("F1", "#d97706", "Atualizar"),
-        ("F2", "#7c3aed", "Finalizar Dev"),
-        ("F3", "#16a34a", "Finalizar Suporte"),
-    })
-    {
-        <div style="display:flex; align-items:center; gap:4px;">
-            <span style="width:22px; height:16px; border-radius:3px;
-                background:@atalho.Item2; color:#fff; font-size:9px;
-                font-weight:900; display:inline-flex; align-items:center;
-                justify-content:center; flex-shrink:0;">
-                @atalho.Item1
-            </span>
-                                <span style="font-size:12px; font-weight:700; color:#475569;">
-                @atalho.Item3
-            </span>
-        </div>
-    }
-</div>
                     }
                 </div>
 
@@ -3954,6 +4153,7 @@ else
                     </div>
                 </div>
 
+                <div class="tv2-lado-a-lado">
                 <!-- RESPONSÁVEL — sempre visível -->
                 <div class="ticket-info-row">
                     <label>Responsável</label>
@@ -3980,9 +4180,10 @@ else
                         }
                     </select>
                 </div>
+                </div>
 
                 <div class="ticket-panel-title" style="margin-bottom:10px;">
-                    <span>📚 Documentação</span>
+                    <span>Documentação</span>
                 </div>
 
                 <div class="grupo">
@@ -4018,14 +4219,11 @@ else
 
                 <!-- CAMPOS SECUNDÁRIOS colapsáveis -->
                 <div style="margin-top:6px;">
-                    <button type="button"
-                            @onclick="() => _detalhesExpandidos = !_detalhesExpandidos"
-                            style="width:100%; border:1px solid #e2e8f0; border-radius:8px;
-                        background:#f8fbff; color:#64748b; font-size:10px; font-weight:800;
-                        padding:6px 10px; cursor:pointer; display:flex;
-                        align-items:center; justify-content:space-between; transition:.15s ease;">
-                        <span>⚙ Mais detalhes</span>
-                        <span>@(_detalhesExpandidos ? "▲" : "▼")</span>
+                    <button type="button" class="tv2-btn-detalhes @(_detalhesExpandidos ? "aberto" : "")"
+                            aria-expanded="@(_detalhesExpandidos ? "true" : "false")"
+                            @onclick="() => _detalhesExpandidos = !_detalhesExpandidos">
+                        <span>Mais detalhes</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
                     </button>
 
                     @if (_detalhesExpandidos)
@@ -4133,18 +4331,14 @@ else
                     <button type="button" class="btn-salvar-ticket-fixo"
                             @onclick="SalvarTicket"
                             disabled="@(!PodeResponderTickets)">
-                        💾 Salvar ticket
+                        Salvar ticket
                     </button>
 
                     @if (TicketAtual.Codigo > 0 && PodeResponderTickets)
                     {
-                        <button type="button"
-                                style="width:100%; margin-top:8px; border:none; border-radius:12px;
-                            padding:11px 14px; background:linear-gradient(135deg,#16a34a,#15803d);
-                            color:#fff; font-size:.78rem; font-weight:950; cursor:pointer;
-                            box-shadow:0 8px 18px rgba(22,163,74,.22); transition:.15s ease;"
+                        <button type="button" class="tv2-btn-card"
                                 @onclick="AbrirModalCriarCard">
-                            👤 Criar Card no CRM
+                            Criar card no CRM
                         </button>
                     }
                 </div>
@@ -5263,6 +5457,7 @@ private bool _finalizandoViaF2ComInsight = false;
     // Status mudado para Finalizado e salvo pelo botão/Enter: o salvar que abriu a pergunta do insight
     private Func<Task>? _salvarAoConfirmarFinalizacao;
     private bool _detalhesExpandidos = false;
+    private bool _menuMaisAberto = false;   // menu "+" do campo de mensagem (anexar/agenda/gravar tela)
     private DotNetObjectReference<Ticket>? _visibilityRef;
     private bool _paginaVisivel = true;
     private bool MensagemInterna = false;
@@ -5275,6 +5470,25 @@ private bool _finalizandoViaF2ComInsight = false;
     bool CarregandoTicketsCliente = false;
     string NomeWhatsApp = "";
     string TelefoneWhatsApp = "";
+
+    // ── Ligação de WhatsApp (o painel no MainLayout cuida do áudio) ──
+    private bool _ligandoWhats;
+
+    private async Task LigarParaClienteAsync()
+    {
+        if (TicketAtual is null || _ligandoWhats) return;
+        var motivo = Ligacao.MotivoSemLigacao(TicketAtual.CodInstanciaWhatsApp);
+        if (motivo.Length == 0 && Ligacao.ChamadaDoUsuario(UserState.CurrentUser ?? "") is not null)
+            motivo = "Você já está em uma ligação.";
+        if (motivo.Length > 0)
+        {
+            try { await JS.InvokeVoidAsync("crmToast", motivo, "warning"); } catch { }
+            return;
+        }
+        _ligandoWhats = true;
+        try { await LigacaoTela.LigarAsync(TicketAtual.Codigo); }
+        finally { _ligandoWhats = false; }
+    }
     List<WhatsAppContatoDto> TelefonesWhatsAppCliente = new();
     private List<WhatsAppContatoDto> ContatosWhatsAppGlobais = new();
     List<TicketVisualizacaoUsuarioModel> VisualizadoresTicket = new();
@@ -5761,6 +5975,7 @@ private bool _finalizandoViaF2ComInsight = false;
         return cores[indice];
     }
     private double VelocidadeAudioGlobal = 1;
+
 
     private string ChaveVelocidadeAudio =>
         $"ticket_audio_speed_{(UserState.CurrentUser ?? "usuario").Trim().ToUpper()}";
@@ -7769,6 +7984,13 @@ CodTipo == 5 ? NomeWhatsApp : null
 });
     }
 
+    // Compara tudo o que a tela mostra de cada mensagem (mesma ordem, mesmos valores)
+    private static bool MesmoHistorico(List<TicketChamadoDModel> atual, List<TicketChamadoDModel> novo)
+    {
+        if (atual.Count != novo.Count) return false;
+        return System.Text.Json.JsonSerializer.Serialize(atual) == System.Text.Json.JsonSerializer.Serialize(novo);
+    }
+
     private async Task VerificarAgendasVencidas()
     {
         try
@@ -7785,7 +8007,14 @@ CodTipo == 5 ? NomeWhatsApp : null
             {
                 if (TicketAtual == null) return;
 
-                Historico = await TicketService.BuscarHistoricoAsync(TicketAtual.Codigo);
+                var recarregado = await TicketService.BuscarHistoricoAsync(TicketAtual.Codigo);
+
+                // Nada mudou (o normal): não troca a lista nem redesenha a tela inteira à toa.
+                // Mensagem nova já chega pelo timer de 3s; aqui só pega edição, exclusão, ✓✓ e agenda resolvida.
+                if (MesmoHistorico(Historico, recarregado))
+                    return;
+
+                Historico = recarregado;
 
                 if (!_usuarioEstaDigitando)
                     StateHasChanged();
@@ -8074,7 +8303,9 @@ CodTipo == 5 ? NomeWhatsApp : null
 
     private async Task RegistrarVisualizacaoAtualAsync()
     {
-        if (EhNovo || TicketAtual == null)
+        // Aba escondida (outro ticket/tela na frente): a pessoa não está vendo este ticket.
+        // Antes cada ticket aberto marcava "vendo" e redesenhava a tela inteira a cada 15s, mesmo escondido.
+        if (EhNovo || TicketAtual == null || !AbaAtiva)
             return;
 
         var usuario = (UserState.CurrentUser ?? "").Trim();
@@ -8084,9 +8315,13 @@ CodTipo == 5 ? NomeWhatsApp : null
 
         await TicketService.RegistrarVisualizacaoTicketAsync(TicketAtual.Codigo, usuario);
 
-        VisualizadoresTicket = await TicketService.ObterVisualizadoresTicketAsync(TicketAtual.Codigo);
+        var novos = await TicketService.ObterVisualizadoresTicketAsync(TicketAtual.Codigo);
 
-        if (!_usuarioEstaDigitando)
+        // Só redesenha se mudou quem está vendo (a tela mostra só as iniciais de cada um)
+        var mudou = !novos.Select(v => v.Usuario).SequenceEqual(VisualizadoresTicket.Select(v => v.Usuario));
+        VisualizadoresTicket = novos;
+
+        if (mudou && !_usuarioEstaDigitando)
             await InvokeAsync(StateHasChanged);
         // se estiver digitando, não precisa renderizar — visualizadores não são críticos
     }

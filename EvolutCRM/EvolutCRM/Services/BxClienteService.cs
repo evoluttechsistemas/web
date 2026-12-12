@@ -1,4 +1,5 @@
-﻿using System.Data.SqlClient;
+﻿using System.Data;
+using System.Data.SqlClient;
 
 namespace EvolutCRM.Services
 {
@@ -486,8 +487,13 @@ SELECT @Novo;";
         }
 
         /// <summary>
-        /// Cancela (exclui) títulos em aberto. Não exclui nada se algum título estiver pago, tiver vindo de
-        /// venda/OS/faturamento do ERP ou tiver boleto/PIX gerado — devolve quais são e o motivo.
+        /// Cancela (exclui) títulos em aberto, do mesmo jeito que o cancelamento do ERP:
+        /// - título que veio de VENDA: exclui VendaD → lançamento VENDA do CaixaD → VendaC → ContaReceber,
+        ///   registrando antes em VendaCancelamentoC/D e ContaReceberCancelamento (quem cancelou e quando);
+        /// - título avulso: registra em ContaReceberCancelamento e exclui.
+        /// Não exclui nada se algum título estiver pago, tiver boleto/PIX gerado, vier de OS/faturamento/
+        /// devolução/troca do ERP, se a venda tiver nota fiscal/SAT, ou se a venda tiver outro título que
+        /// não foi selecionado — devolve quais são e o motivo.
         /// </summary>
         public async Task<(bool Ok, string Mensagem)> CancelarTitulosAsync(IReadOnlyList<int> codigos)
         {
@@ -495,6 +501,15 @@ SELECT @Novo;";
 
             var lista = codigos.Distinct().ToList();
             var nomes = string.Join(", ", lista.Select((_, i) => "@c" + i));
+            var usuario = (_userState?.CurrentUser ?? "").Trim();
+            if (usuario.Length == 0) usuario = "HELP";
+            if (usuario.Length > 50) usuario = usuario[..50];
+
+            void AddTitulos(SqlCommand c)
+            {
+                AddCodEmp(c);
+                for (var i = 0; i < lista.Count; i++) c.Parameters.AddWithValue("@c" + i, lista[i]);
+            }
 
             using var conn = new SqlConnection(ConnectionString);
             await conn.OpenAsync();
@@ -503,70 +518,158 @@ SELECT @Novo;";
             try
             {
                 var bloqueados = new List<string>();
+                var vendas = new SortedSet<int>();
                 var encontrados = 0;
 
                 using (var cmd = new SqlCommand($@"
-SELECT Codigo,
+SELECT R.Codigo,
+       ISNULL(R.CodVendaC, 0) AS CodVendaC,
+       CASE WHEN V.Codigo IS NULL THEN 0 ELSE 1 END AS VendaExiste,
        CASE
-         WHEN DataPagamento IS NOT NULL OR ValorPago IS NOT NULL THEN 'já está pago'
-         WHEN ISNULL(CAST(CodVendaC AS varchar(50)), '0') NOT IN ('', '0')
-           OR ISNULL(CAST(CodOrdemServicoC AS varchar(50)), '0') NOT IN ('', '0')
-           OR ISNULL(CAST(CodFaturamentoC AS varchar(50)), '0') NOT IN ('', '0')
-           OR ISNULL(CAST(CodDevolucaoC AS varchar(50)), '0') NOT IN ('', '0')
-           OR ISNULL(CAST(CodTrocaC AS varchar(50)), '0') NOT IN ('', '0')
-              THEN 'veio de venda/OS/faturamento do ERP'
-         WHEN ISNULL(CAST(CodBoletoBancario AS varchar(50)), '0') NOT IN ('', '0')
-           OR ISNULL(LTRIM(RTRIM(CAST(NossoNumero AS varchar(100)))), '') <> ''
-           OR ISNULL(LTRIM(RTRIM(CAST(IDTransacaoPIX AS varchar(200)))), '') <> ''
-           OR ISNULL(CAST(PixCopiaECola AS varchar(10)), '') <> ''
+         WHEN R.DataPagamento IS NOT NULL OR R.ValorPago IS NOT NULL THEN 'já está pago'
+         WHEN ISNULL(R.CodOrdemServicoC, 0) <> 0 OR ISNULL(R.CodFaturamentoC, 0) <> 0
+           OR ISNULL(R.CodDevolucaoC, 0) <> 0 OR ISNULL(R.CodTrocaC, 0) <> 0
+              THEN 'veio de OS/faturamento/devolução/troca do ERP'
+         WHEN ISNULL(CAST(R.CodBoletoBancario AS varchar(50)), '0') NOT IN ('', '0')
+           OR ISNULL(LTRIM(RTRIM(CAST(R.NossoNumero AS varchar(100)))), '') <> ''
+           OR ISNULL(LTRIM(RTRIM(CAST(R.IDTransacaoPIX AS varchar(200)))), '') <> ''
+           OR ISNULL(CAST(R.PixCopiaECola AS varchar(10)), '') <> ''
               THEN 'tem boleto ou PIX gerado'
+         WHEN V.Codigo IS NOT NULL AND (ISNULL(V.CodNotaFiscalC, 0) <> 0
+              OR EXISTS (SELECT 1 FROM NotaFiscalC N WITH (NOLOCK) WHERE N.CodVendaC = V.Codigo)
+              OR EXISTS (SELECT 1 FROM VendaSAT S WITH (NOLOCK) WHERE S.CodVendaC = V.Codigo))
+              THEN 'a venda #' + CAST(V.Codigo AS varchar(20)) + ' tem nota fiscal/SAT'
+         WHEN V.Codigo IS NOT NULL AND (ISNULL(V.CodOrdemServicoC, 0) <> 0 OR ISNULL(V.CodFaturamentoC, 0) <> 0
+              OR ISNULL(V.CodTrocaC, 0) <> 0)
+              THEN 'a venda #' + CAST(V.Codigo AS varchar(20)) + ' veio de OS/faturamento/troca'
          ELSE ''
        END AS Motivo
-FROM ContaReceber WITH (UPDLOCK)
-WHERE CodEmp = @CodEmp AND Codigo IN ({nomes});", conn, tran))
+FROM ContaReceber R WITH (UPDLOCK)
+LEFT JOIN VendaC V WITH (UPDLOCK) ON V.Codigo = R.CodVendaC AND V.CodEmp = R.CodEmp
+WHERE R.CodEmp = @CodEmp AND R.Codigo IN ({nomes});", conn, tran))
                 {
-                    AddCodEmp(cmd);
-                    for (var i = 0; i < lista.Count; i++) cmd.Parameters.AddWithValue("@c" + i, lista[i]);
-
+                    AddTitulos(cmd);
                     using var reader = await cmd.ExecuteReaderAsync();
                     while (await reader.ReadAsync())
                     {
                         encontrados++;
                         var motivo = reader["Motivo"]?.ToString() ?? "";
                         if (motivo.Length > 0) bloqueados.Add($"#{reader["Codigo"]} ({motivo})");
+                        else if (Convert.ToInt32(reader["VendaExiste"]) == 1) vendas.Add(Convert.ToInt32(reader["CodVendaC"]));
                     }
                 }
 
                 if (encontrados != lista.Count)
                 {
                     tran.Rollback();
-                    return (false, "Algum título não foi encontrado (pode ter sido alterado no ERP). Atualize a lista.");
+                    return (false, "Algum título não foi encontrado (pode ter sido cancelado ou alterado no ERP). Atualize a lista.");
+                }
+
+                // A venda inteira sai junto: todos os títulos dela precisam estar selecionados
+                var nomesVenda = string.Join(", ", vendas.Select((_, i) => "@v" + i));
+                if (vendas.Count > 0)
+                {
+                    using var cmd = new SqlCommand($@"
+SELECT R.CodVendaC, R.Codigo
+FROM ContaReceber R WITH (UPDLOCK)
+WHERE R.CodEmp = @CodEmp AND R.CodVendaC IN ({nomesVenda}) AND R.Codigo NOT IN ({nomes})
+ORDER BY R.CodVendaC, R.Codigo;", conn, tran);
+                    AddTitulos(cmd);
+                    var iv = 0;
+                    foreach (var v in vendas) cmd.Parameters.AddWithValue("@v" + iv++, v);
+                    using var reader = await cmd.ExecuteReaderAsync();
+                    var faltando = new Dictionary<int, List<int>>();
+                    while (await reader.ReadAsync())
+                    {
+                        var v = Convert.ToInt32(reader["CodVendaC"]);
+                        if (!faltando.TryGetValue(v, out var l)) faltando[v] = l = new List<int>();
+                        l.Add(Convert.ToInt32(reader["Codigo"]));
+                    }
+                    foreach (var (v, titulos) in faltando)
+                        bloqueados.Add($"venda #{v} (também tem o(s) título(s) {string.Join(", ", titulos.Select(t => "#" + t))}; selecione todos os títulos da venda)");
                 }
 
                 if (bloqueados.Count > 0)
                 {
                     tran.Rollback();
-                    return (false, "Nada foi cancelado. Não dá para cancelar: " + string.Join("; ", bloqueados) +
-                                   ". Esses precisam ser tratados no ERP.");
+                    return (false, "Nada foi cancelado. Não dá para cancelar: " + string.Join("; ", bloqueados) + ".");
                 }
 
-                using (var del = new SqlCommand($@"
+                async Task Executar(string sql, bool comVendas)
+                {
+                    using var c = new SqlCommand(sql, conn, tran);
+                    AddTitulos(c);
+                    c.Parameters.Add("@Usuario", SqlDbType.VarChar, 50).Value = usuario;
+                    if (comVendas)
+                    {
+                        var i = 0;
+                        foreach (var v in vendas) c.Parameters.AddWithValue("@v" + i++, v);
+                    }
+                    await c.ExecuteNonQueryAsync();
+                }
+
+                // 1) Registro dos títulos cancelados (igual ao ERP)
+                await Executar($@"
+INSERT INTO ContaReceberCancelamento
+    (CodContaReceber, CodCliente, NomeCliente, Valor, ValorPago, DataMovimento, DataVencimento, DataPagamento,
+     CodEmp, Observacao, TipoPagamento, CodVendaC, DataCancelamento, DataHoraCancelamento, UsuarioCancelamento, DebitoCredito)
+SELECT R.Codigo, R.CodCliente, R.NomeCliente, R.Valor, R.ValorPago, R.DataMovimento, R.DataVencimento, R.DataPagamento,
+       R.CodEmp, R.Observacao, R.TipoPagamento, R.CodVendaC, CAST(GETDATE() AS date), SYSDATETIME(), @Usuario, LEFT(R.DebitoCredito, 1)
+FROM ContaReceber R
+WHERE R.CodEmp = @CodEmp AND R.Codigo IN ({nomes});", false);
+
+                if (vendas.Count > 0)
+                {
+                    // 2) Registro das vendas e dos itens cancelados (igual ao ERP)
+                    await Executar($@"
+INSERT INTO VendaCancelamentoC
+    (CodVendaC, CodCliente, NomeCliente, SubTotal, Desconto, CodVendedor, Usuario, DataHora, CodNotaFiscalC,
+     CodOrdemServicoC, Status, Terminal, Acrescimo, TotalVenda, UsuarioCancelamento, DataHoraCancelamento, CodEmp,
+     DataCancelamento, CodCaixaC, EnviadoScanntech, LoteScanntech, DataMovimento, VendaEnviadaScanntechAnteriormente, EnviadoServidor)
+SELECT V.Codigo, V.CodCliente, V.NomeCliente, V.SubTotal, V.Desconto, V.CodVendedor, V.Usuario, V.DataHora, V.CodNotaFiscalC,
+       V.CodOrdemServicoC, V.Status, V.Terminal, V.Acrescimo, V.TotalVenda, @Usuario, SYSDATETIME(), V.CodEmp,
+       CAST(GETDATE() AS date),
+       (SELECT TOP 1 C.CodCaixaC FROM CaixaD C WHERE C.CodVenda = V.Codigo AND C.Tipo = 'VENDA'),
+       V.EnviadoScanntech, V.LoteScanntech, V.DataMovimento,
+       CASE WHEN V.EnviadoScanntech = 'S' THEN 'S' ELSE 'N' END, V.EnviadoServidor
+FROM VendaC V
+WHERE V.CodEmp = @CodEmp AND V.Codigo IN ({nomesVenda});
+
+INSERT INTO VendaCancelamentoD
+    (CodVendaC, CodProduto, NomeProduto, Quantidade, PrecoVenda, Unidade, Iten, CodEmp, PrecoTotal, PrecoCusto,
+     DescontoTotal, AcrescimoTotal, CodigoBarras)
+SELECT D.CodigoVendaC, D.CodProduto, D.NomeProduto, D.Quantidade, D.PrecoVenda, D.Unidade, D.Iten, D.CodEmp, D.PrecoTotal,
+       D.PrecoCusto, D.DescontoTotal, D.AcrescimoTotal, D.CodigoBarras
+FROM VendaD D
+WHERE D.CodEmp = @CodEmp AND D.CodigoVendaC IN ({nomesVenda});", true);
+
+                    // 3) Exclusão na ordem: VendaD → lançamento VENDA do caixa → VendaC
+                    await Executar($@"
+DELETE FROM VendaD WHERE CodEmp = @CodEmp AND CodigoVendaC IN ({nomesVenda});
+DELETE FROM CaixaD WHERE Tipo = 'VENDA' AND CodVenda IN ({nomesVenda}) AND ISNULL(CodReceber, '') = '';
+DELETE FROM VendaC WHERE CodEmp = @CodEmp AND Codigo IN ({nomesVenda});
+
+-- Desconto de indicação aplicado nessas vendas: encerra (a venda não existe mais)
+IF OBJECT_ID('dbo.IndicacaoDescontoVenda', 'U') IS NOT NULL
+    UPDATE dbo.IndicacaoDescontoVenda
+    SET Situacao = 'VENDA_EXCLUIDA', EncerradoEm = GETDATE(), EncerradoPor = @Usuario
+    WHERE CodVendaC IN ({nomesVenda}) AND Situacao = 'ATIVO';", true);
+                }
+
+                // 4) Por fim, os títulos
+                await Executar($@"
 DELETE FROM ContaReceber
 WHERE CodEmp = @CodEmp AND Codigo IN ({nomes})
-  AND DataPagamento IS NULL AND ValorPago IS NULL;", conn, tran))
-                {
-                    AddCodEmp(del);
-                    for (var i = 0; i < lista.Count; i++) del.Parameters.AddWithValue("@c" + i, lista[i]);
-                    await del.ExecuteNonQueryAsync();
-                }
+  AND DataPagamento IS NULL AND ValorPago IS NULL;", false);
 
                 tran.Commit();
-                return (true, $"{lista.Count} título(s) cancelado(s).");
+                return (true, $"{lista.Count} título(s) cancelado(s)" +
+                              (vendas.Count > 0 ? $" e {vendas.Count} venda(s) excluída(s) ({string.Join(", ", vendas.Select(v => "#" + v))})." : "."));
             }
             catch (Exception ex)
             {
                 try { tran.Rollback(); } catch { }
-                return (false, "Erro ao cancelar: " + ex.Message);
+                return (false, "Erro ao cancelar (nada foi alterado): " + ex.Message);
             }
         }
 

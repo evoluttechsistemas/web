@@ -273,16 +273,18 @@
     private bool EstouOffline => !UserState.IsOnline;
 
     private string TextoAtual =>
-        EstouOffline ? "Offline"
+        Eu?.EmLigacao == true ? "Em ligação"
+        : EstouOffline ? "Offline"
         : Eu?.CodStatus is not null ? (Eu.StatusDescricao ?? "Ocupado")
         : "Disponível";
 
     private string CorAtual =>
-        EstouOffline ? "#94a3b8"
+        Eu?.EmLigacao == true ? EquipeMembroModel.CorEmLigacao
+        : EstouOffline ? "#94a3b8"
         : Eu?.CodStatus is not null ? Eu.StatusCorFinal
         : "#22c55e";
 
-    private string TempoAtual => EstouOffline ? "" : (Eu?.TempoTexto ?? "");
+    private string TempoAtual => Eu?.EmLigacao == true ? (Eu.TempoTexto ?? "") : EstouOffline ? "" : (Eu?.TempoTexto ?? "");
 
     private bool Atual(int? cod) => !EstouOffline && Eu?.CodStatus == cod;
 

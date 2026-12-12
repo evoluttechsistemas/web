@@ -132,6 +132,12 @@ h1:focus {
         pointer-events: none !important;
     }
 
+    /* Conversa de ticket/card numa aba escondida: o navegador não calcula nada dela até voltar para a frente
+       (a rolagem e o conteúdo ficam guardados). Antes todas as abas abertas eram recalculadas o tempo todo. */
+    .aba-painel.oculta .historico-wrap {
+        content-visibility: hidden;
+    }
+
     /* Quando o painel contém a tela de novo ticket,
    deixa o painel rolar normalmente mas sem cortar */
     .aba-painel:has(.modo-novo) {

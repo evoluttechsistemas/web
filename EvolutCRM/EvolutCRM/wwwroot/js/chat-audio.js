@@ -1,46 +1,97 @@
 // Gravação de áudio do Chat Interno (página e janelinha).
 // iniciar() -> "" ou a mensagem de erro; finalizar() -> { base64, mime, ms } ou null; cancelar() descarta.
+// Grava em OGG/Opus (opus-recorder): o WebM do Chrome rodava mudo no iPhone.
+// Instância própria do chat: não usa nem altera o gravador dos tickets/cards (ticketAudio.js).
 window.chatAudio = (function () {
-    let rec = null, chunks = [], stream = null, inicio = 0;
+    let rec = null, dados = null, inicio = 0;           // gravador OGG (opus-recorder)
+    let mr = null, chunks = [], stream = null;          // reserva: MediaRecorder, se o opus-recorder não existir
+
+    const temOgg = () => !!(window.Recorder && Recorder.isRecordingSupported());
 
     function liberarMicrofone() {
         try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) { }
         stream = null;
     }
 
+    function erroMicrofone(e) {
+        return e && (e.name === "NotAllowedError" || e.name === "SecurityError")
+            ? "Permita o uso do microfone no navegador para gravar áudio."
+            : "Não foi possível acessar o microfone.";
+    }
+
+    function paraBase64(bytes) {
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000)
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        return btoa(bin);
+    }
+
     return {
         async iniciar() {
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder)
+            if (rec || mr) return "";
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
                 return "Este navegador não permite gravar áudio.";
-            if (rec) return "";
-            try {
-                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            } catch (e) {
-                return e && e.name === "NotAllowedError"
-                    ? "Permita o uso do microfone no navegador para gravar áudio."
-                    : "Não foi possível acessar o microfone.";
+
+            if (temOgg()) {
+                dados = null;
+                const r = new Recorder({
+                    encoderPath: "/js/vendor/opus/encoderWorker.min.js?v=8.0.5",
+                    numberOfChannels: 1,
+                    encoderApplication: 2048,
+                    encoderSampleRate: 48000,
+                    encoderBitRate: 32000,
+                    maxFramesPerPage: 40,
+                    mediaTrackConstraints: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+                });
+                r.ondataavailable = buf => { dados = buf; };
+                try { await r.start(); }
+                catch (e) { try { r.close(); } catch (x) { } return erroMicrofone(e); }
+                rec = r;
+                inicio = Date.now();
+                return "";
             }
-            const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"]
+
+            if (!window.MediaRecorder) return "Este navegador não permite gravar áudio.";
+            try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+            catch (e) { return erroMicrofone(e); }
+            const mime = ["audio/ogg;codecs=opus", "audio/mp4", "audio/webm;codecs=opus", "audio/webm"]
                 .find(m => MediaRecorder.isTypeSupported(m)) || "";
             chunks = [];
-            rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
-            rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-            rec.start(250);
+            mr = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
+            mr.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+            mr.start(250);
             inicio = Date.now();
             return "";
         },
 
         finalizar() {
             return new Promise(resolve => {
-                if (!rec) { resolve(null); return; }
-                const r = rec; rec = null;
-                r.onstop = () => {
-                    const mime = (r.mimeType || "audio/webm").split(";")[0];
+                const ms = Date.now() - inicio;
+
+                if (rec) {
+                    const r = rec; rec = null;
+                    r.onstop = () => {
+                        const bytes = dados instanceof Uint8Array ? dados : new Uint8Array(dados || []);
+                        dados = null;
+                        try { r.close(); } catch (e) { }
+                        // só envia se for OGG de verdade (cabeçalho "OggS")
+                        if (bytes.length < 4 || bytes[0] !== 0x4F || bytes[1] !== 0x67 || bytes[2] !== 0x67 || bytes[3] !== 0x53) {
+                            resolve(null); return;
+                        }
+                        resolve({ base64: paraBase64(bytes), mime: "audio/ogg", ms: ms });
+                    };
+                    try { r.stop(); } catch (e) { try { r.close(); } catch (x) { } dados = null; resolve(null); }
+                    return;
+                }
+
+                if (!mr) { resolve(null); return; }
+                const m = mr; mr = null;
+                m.onstop = () => {
+                    const mime = (m.mimeType || "audio/webm").split(";")[0];
                     const blob = new Blob(chunks, { type: mime });
                     chunks = [];
                     liberarMicrofone();
                     if (blob.size === 0) { resolve(null); return; }
-                    const ms = Date.now() - inicio;
                     const fr = new FileReader();
                     fr.onload = () => {
                         const s = String(fr.result);
@@ -49,12 +100,18 @@ window.chatAudio = (function () {
                     fr.onerror = () => resolve(null);
                     fr.readAsDataURL(blob);
                 };
-                try { r.stop(); } catch (e) { liberarMicrofone(); resolve(null); }
+                try { m.stop(); } catch (e) { liberarMicrofone(); resolve(null); }
             });
         },
 
         cancelar() {
-            if (rec) { try { rec.onstop = null; rec.stop(); } catch (e) { } rec = null; }
+            if (rec) {
+                const r = rec; rec = null;
+                try { r.onstop = null; r.ondataavailable = null; r.stop(); } catch (e) { }
+                try { r.close(); } catch (e) { }
+            }
+            dados = null;
+            if (mr) { try { mr.onstop = null; mr.stop(); } catch (e) { } mr = null; }
             chunks = [];
             liberarMicrofone();
         }

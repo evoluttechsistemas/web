@@ -142,6 +142,11 @@ builder.Services.AddSingleton<ReuniaoAcessoStore>();
 builder.Services.AddSingleton<ReuniaoPresencaStore>();     // quem está em cada sala agora
 builder.Services.AddSingleton<ReuniaoConviteNotifier>();   // convites chegam na hora em todas as telas
 
+// Ligações de voz do WhatsApp (serviço HelpLigacao em 127.0.0.1 — appsettings → Ligacao:Url / Ligacao:Token)
+builder.Services.AddSingleton<LigacaoService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LigacaoService>());
+builder.Services.AddScoped<LigacaoTelaState>();          // botão Ligar do ticket → painel de ligação desta tela
+
 // Indique e Ganhe (página pública do cliente + tela interna)
 builder.Services.AddScoped<IndicacaoService>();
 builder.Services.AddHostedService<EvolutCRM.Services.IndicacaoDescontoBackgroundService>();   // desconto das indicações nas mensalidades novas (de hora em hora)
@@ -610,6 +615,10 @@ app.MapGet("/api/backups-clientes/download", async (HttpContext http, string? p,
     }
 });
 app.MapHub<ReuniaoHub>("/hubs/reuniao");
+
+// Áudio das ligações de WhatsApp: navegador ↔ HELP ↔ serviço HelpLigacao (passe de uso único emitido pelo Blazor)
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
+app.MapLigacaoAudio();
 
 app.Run();
 
