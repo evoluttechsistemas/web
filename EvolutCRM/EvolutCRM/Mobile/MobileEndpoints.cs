@@ -290,9 +290,10 @@ namespace EvolutCRM.Mobile
             });
 
             // Equipe para a faixa do topo do app: mesma lista da barra da equipe do HELP
-            api.MapGet("/equipe", async (UsuarioStatusService status) =>
+            api.MapGet("/equipe", async (HttpContext http, UsuarioStatusService status, LigacaoService ligacao) =>
             {
                 var membros = await status.ObterEquipeAsync();
+                ligacao.MarcarEmLigacao(membros, Contexto(http).CodEmp);
                 return Results.Ok(membros.Select(m => new MobileEquipeMembroDto
                 {
                     Usuario = m.Usuario,

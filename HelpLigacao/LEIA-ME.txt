@@ -1,0 +1,41 @@
+HelpLigacao — ligações de voz do WhatsApp dentro do HELP
+=========================================================
+
+O que é
+- Serviço separado do BaileysHelp. Cada número de WhatsApp entra aqui como mais um
+  "aparelho conectado" (o WhatsApp aceita até 4). O BaileysHelp não muda nada.
+- Só aceita conexão do próprio computador (127.0.0.1, porta do config.json) e com o token.
+- O HELP conversa com ele por ws://127.0.0.1:3340 (configurado em appsettings → Ligacao).
+
+Precisa de
+- Node 22 (no Node 26 o componente de WebRTC caiu ao atender). Pode ficar só nesta
+  pasta, em node22\node-v22.x.x-win-x64\ (o iniciar.bat usa ele sozinho).
+
+Instalar (PowerShell normal, nesta pasta)
+  1) Node 22 portátil (uma vez):
+     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+     $lista = Invoke-RestMethod https://nodejs.org/dist/index.json
+     $v = ($lista | Where-Object { $_.version -like 'v22.*' } | Select-Object -First 1).version
+     Invoke-WebRequest "https://nodejs.org/dist/$v/node-$v-win-x64.zip" -OutFile node22.zip
+     Expand-Archive node22.zip -DestinationPath .\node22
+     Remove-Item node22.zip
+  2) Dependências (use o npm do Node 22):
+     $env:Path = (Resolve-Path ".\node22\node-$v-win-x64").Path + ";" + $env:Path
+     npm ci --ignore-scripts
+  3) Rodar uma vez para criar o config.json:
+     .\iniciar.bat
+     Pare com Ctrl+C. Abra o config.json e copie o "token".
+  4) No appsettings do HELP, acrescente:
+     "Ligacao": { "Url": "ws://127.0.0.1:3340", "Token": "<o token do config.json>" }
+  5) Rode .\iniciar.bat de novo e deixe aberto (ou instale como serviço com o NSSM,
+     apontando para o iniciar.bat).
+
+Ativar as ligações de um número
+- HELP → Conexões WhatsApp → no cartão da conexão, "Ativar ligações" → ler o QR com o
+  celular daquele número (Aparelhos conectados → Conectar um aparelho).
+
+Arquivos
+- config.json   porta e token (não compartilhe)
+- sessoes.json  quais conexões têm ligação ativada
+- auth\         sessões do WhatsApp (NUNCA compartilhe nem envie)
+- logs\         ligacao-AAAA-MM-DD.log (15 dias). LIGACAO_DEBUG=1 grava tudo.

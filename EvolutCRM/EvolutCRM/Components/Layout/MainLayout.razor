@@ -380,6 +380,7 @@
 </MainMenu>
 <ChangelogModal @ref="_changelogModal" />
 <EvolutCRM.Components.Reuniao.ReuniaoConviteAlerta OnConvitePerdido="AoConviteReuniaoPerdido" />
+<EvolutCRM.Components.Ligacao.LigacaoPainel />
 <div id="blazor-error-ui">
     An unhandled error has occurred.
     <a href="" class="reload">Reload</a>
@@ -1138,8 +1139,10 @@ else if (_perguntasFinalizacao.Count > 0)
 
             if (primeiroTicket.CodSituacao == 6)
                 await SafeJs("crmToast", $"⏳ {primeiroNomeCliente}: aguardando aprovação", "warning");
-            else
-                await SafeJs("crmToast", $"💬 {primeiroNomeCliente}: {primeiraUltimaAnotacao}", "danger");
+            // Aviso vermelho dentro do HELP desligado por enquanto: o aviso do Windows (crmNotifyPopup, logo abaixo)
+            // já mostra a mesma mensagem do cliente e aparecia em dobro. Para voltar, é só tirar o comentário.
+            // else
+            //     await SafeJs("crmToast", $"💬 {primeiroNomeCliente}: {primeiraUltimaAnotacao}", "danger");
 
             var algumAviso = false;
             foreach (var tk in novosParaNotificar.Take(3))

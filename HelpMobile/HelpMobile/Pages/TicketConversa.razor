@@ -1079,7 +1079,12 @@
         {
             var r = await JS.InvokeAsync<AudioGravado?>("helpMobile.audioParar");
             gravando = false;
-            if (r == null || string.IsNullOrEmpty(r.Base64)) return;
+            if (r == null || string.IsNullOrEmpty(r.Base64))
+            {
+                // Igual ao HELP: a gravação não saiu em OGG/Opus, avisa em vez de sumir sem enviar
+                erroEnvio = "A gravação não gerou um áudio válido. Tente gravar de novo.";
+                return;
+            }
 
             var bytes = Convert.FromBase64String(r.Base64);
             var tipo = string.IsNullOrWhiteSpace(r.MimeType) ? "audio/webm" : r.MimeType!;

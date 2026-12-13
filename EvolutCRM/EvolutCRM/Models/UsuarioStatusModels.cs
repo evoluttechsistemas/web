@@ -38,16 +38,25 @@ public class EquipeMembroModel
     public int? MinutosNoStatus { get; set; }
     public int Atendimentos { get; set; }
 
+    /// <summary>Em ligação de WhatsApp agora (vem do LigacaoService, não do banco). Só muda o que aparece:
+    /// o status escolhido pela pessoa continua gravado e volta sozinho quando a ligação termina.</summary>
+    public bool EmLigacao { get; set; }
+    public DateTime? LigacaoDesde { get; set; }
+
     /// <summary>Online e (sem status ou num status marcado como disponível).</summary>
     public bool Disponivel => Online && (!CodStatus.HasValue || StatusContaDisponivel);
 
     public string StatusTexto =>
-        !Online ? "Offline"
+        EmLigacao ? "Em ligação"
+        : !Online ? "Offline"
         : CodStatus.HasValue ? (StatusDescricao ?? "Ocupado")
         : "Disponível";
 
+    public const string CorEmLigacao = "#e11d48";
+
     public string StatusCorFinal =>
-        !Online ? "#94a3b8"
+        EmLigacao ? CorEmLigacao
+        : !Online ? "#94a3b8"
         : CodStatus.HasValue ? (string.IsNullOrWhiteSpace(StatusCor) ? "#f59e0b" : StatusCor!)
         : "#22c55e";
 
@@ -55,11 +64,18 @@ public class EquipeMembroModel
     {
         get
         {
+            if (EmLigacao && LigacaoDesde.HasValue)
+                return Tempo((int)Math.Max(0, (DateTime.Now - LigacaoDesde.Value).TotalMinutes));
             if (!Online || !CodStatus.HasValue || !MinutosNoStatus.HasValue) return "";
-            var m = Math.Max(0, MinutosNoStatus.Value);
-            if (m < 1) return "agora";
-            if (m < 60) return $"há {m} min";
-            return $"há {m / 60}h{(m % 60):00}";
+            return Tempo(MinutosNoStatus.Value);
         }
+    }
+
+    private static string Tempo(int minutos)
+    {
+        var m = Math.Max(0, minutos);
+        if (m < 1) return "agora";
+        if (m < 60) return $"há {m} min";
+        return $"há {m / 60}h{(m % 60):00}";
     }
 }

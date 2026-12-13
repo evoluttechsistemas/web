@@ -397,15 +397,125 @@
         public string? Credential { get; set; }
     }
 
-    private List<ServidorIce> ServidoresIce()
+    private async Task<List<ServidorIce>> ServidoresIceAsync()
     {
+        var lista = new List<ServidorIce>();
+
+        // TURN da Cloudflare (Reuniao:Cloudflare). Atende pela porta 443 (a mesma do HTTPS): passa em qualquer
+        // rede sem liberar porta e sem mexer no computador de ninguém. Configurado, é o único TURN usado.
+        var cloudflare = await TurnCloudflareAsync();
+        if (cloudflare.Count > 0)
+        {
+            lista.AddRange(cloudflare);
+            return lista;
+        }
+
         try
         {
-            return (Config.GetSection("Reuniao:IceServers").Get<List<ServidorIce>>() ?? new())
-                .Where(s => s.Urls is { Length: > 0 })
-                .ToList();
+            lista.AddRange((Config.GetSection("Reuniao:IceServers").Get<List<ServidorIce>>() ?? new())
+                .Where(s => s.Urls is { Length: > 0 }));
         }
-        catch { return new(); }
+        catch { }
+
+        // TURN próprio (coturn com use-auth-secret): appsettings "Reuniao:Turn" { Urls, Secret, ValidadeHoras }.
+        // O segredo fica só no servidor: o navegador recebe um usuário/senha temporários (padrão "REST API" do coturn):
+        // usuário = "<expira em unix>:help" e senha = Base64(HMAC-SHA1(segredo, usuário)).
+        try
+        {
+            var turn = Config.GetSection("Reuniao:Turn");
+            var urls = (turn.GetSection("Urls").Get<string[]>() ?? Array.Empty<string>())
+                .Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()).ToArray();
+            var segredo = turn["Secret"];
+            if (urls.Length > 0 && !string.IsNullOrWhiteSpace(segredo))
+            {
+                var horas = Math.Clamp(turn.GetValue<int?>("ValidadeHoras") ?? 12, 1, 48);
+                var usuario = $"{DateTimeOffset.UtcNow.AddHours(horas).ToUnixTimeSeconds()}:help";
+                using var hmac = new System.Security.Cryptography.HMACSHA1(System.Text.Encoding.UTF8.GetBytes(segredo));
+                var senha = Convert.ToBase64String(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(usuario)));
+                lista.Add(new ServidorIce { Urls = urls, Username = usuario, Credential = senha });
+            }
+        }
+        catch { }
+        return lista;
+    }
+
+    // ── TURN da Cloudflare ─────────────────────────────────────────────────────────────────────────────
+    // appsettings: "Reuniao": { "Cloudflare": { "TurnKeyId": "...", "TurnApiToken": "...", "ValidadeHoras": 24 } }
+    // O token fica só no servidor. A Cloudflare devolve usuário/senha temporários, que vão para o navegador.
+    // Guardados em memória e renovados na metade da validade (todos usam os mesmos; ninguém fica com um vencido).
+    private static readonly HttpClient _httpTurn = new() { Timeout = TimeSpan.FromSeconds(6) };
+    private static readonly SemaphoreSlim _travaTurn = new(1, 1);
+    private static List<ServidorIce>? _cacheCloudflare;
+    private static DateTime _cacheCloudflareAte;
+
+    private async Task<List<ServidorIce>> TurnCloudflareAsync()
+    {
+        var cf = Config.GetSection("Reuniao:Cloudflare");
+        var keyId = cf["TurnKeyId"]?.Trim();
+        var token = cf["TurnApiToken"]?.Trim();
+        if (string.IsNullOrWhiteSpace(keyId) || string.IsNullOrWhiteSpace(token)) return new();
+        if (_cacheCloudflare is { Count: > 0 } && DateTime.UtcNow < _cacheCloudflareAte) return _cacheCloudflare;
+
+        await _travaTurn.WaitAsync();
+        try
+        {
+            if (_cacheCloudflare is { Count: > 0 } && DateTime.UtcNow < _cacheCloudflareAte) return _cacheCloudflare;
+
+            var horas = Math.Clamp(cf.GetValue<int?>("ValidadeHoras") ?? 24, 2, 48);
+            using var req = new HttpRequestMessage(HttpMethod.Post,
+                $"https://rtc.live.cloudflare.com/v1/turn/keys/{Uri.EscapeDataString(keyId)}/credentials/generate-ice-servers");
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            req.Content = new StringContent(JsonSerializer.Serialize(new { ttl = horas * 3600 }), System.Text.Encoding.UTF8, "application/json");
+
+            using var resp = await _httpTurn.SendAsync(req);
+            if (!resp.IsSuccessStatusCode)
+            {
+                LogHelper.Log($"[REUNIAO] TURN Cloudflare respondeu HTTP {(int)resp.StatusCode}. Confira TurnKeyId e TurnApiToken.");
+                return _cacheCloudflare ?? new();
+            }
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            var lista = new List<ServidorIce>();
+            if (doc.RootElement.TryGetProperty("iceServers", out var ice))
+            {
+                var itens = ice.ValueKind == JsonValueKind.Array ? ice.EnumerateArray().ToList() : new List<JsonElement> { ice };
+                foreach (var s in itens)
+                {
+                    var urls = Array.Empty<string>();
+                    if (s.TryGetProperty("urls", out var u))
+                        urls = u.ValueKind == JsonValueKind.Array
+                            ? u.EnumerateArray().Select(x => x.GetString() ?? "").ToArray()
+                            : new[] { u.GetString() ?? "" };
+                    // Porta 53 (a do DNS) costuma ser barrada em rede de empresa e só atrasa a conexão: fica de fora
+                    urls = urls.Where(x => x.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(x, @":53(\?|$)")).ToArray();
+                    if (urls.Length == 0) continue;
+                    lista.Add(new ServidorIce
+                    {
+                        Urls = urls,
+                        Username = s.TryGetProperty("username", out var un) ? un.GetString() : null,
+                        Credential = s.TryGetProperty("credential", out var cr) ? cr.GetString() : null
+                    });
+                }
+            }
+
+            if (lista.Count == 0)
+            {
+                LogHelper.Log("[REUNIAO] TURN Cloudflare: resposta sem servidores.");
+                return _cacheCloudflare ?? new();
+            }
+            _cacheCloudflare = lista;
+            _cacheCloudflareAte = DateTime.UtcNow.AddHours(horas / 2.0);
+            return lista;
+        }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[REUNIAO] TURN Cloudflare: {ex.Message}");
+            return _cacheCloudflare ?? new();
+        }
+        finally
+        {
+            _travaTurn.Release();
+        }
     }
     private DotNetObjectReference<ReuniaoSala>? dotNetRef;
     private readonly string _idAba = Guid.NewGuid().ToString("N");
@@ -518,7 +628,7 @@
                 await GarantirJsAsync();
                 var token = AcessoStore.Emitir(CodReuniao, UserState.CurrentCompanyId, UsuarioAtual);
                 var modulo = js!;
-                await modulo.InvokeVoidAsync("entrar", token, dotNetRef, _idAba, UsuarioAtual, ServidoresIce());
+                await modulo.InvokeVoidAsync("entrar", token, dotNetRef, _idAba, UsuarioAtual, await ServidoresIceAsync());
                 try { await modulo.InvokeVoidAsync("configurarTelaInteira", _salaElement); }
                 catch (JSException) { /* O modo tela inteira é opcional para a chamada. */ }
                 EmChamada = true;

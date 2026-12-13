@@ -1,0 +1,84 @@
+/* Ligações de WhatsApp — cartões flutuantes (prefixo lg-) */
+.lg-area {
+    position: fixed; top: 72px; right: 20px; z-index: 3100;
+    display: grid; gap: 12px; width: min(360px, calc(100vw - 32px));
+    font-family: inherit;
+}
+.lg-area * { box-sizing: border-box; }
+
+.lg-card {
+    position: relative; overflow: hidden; padding: 16px 16px 14px; border-radius: 18px;
+    background: linear-gradient(160deg, #0F3B2E 0%, #0B1F1A 75%); color: #fff;
+    box-shadow: 0 24px 60px -18px rgba(3, 14, 10, .75), 0 0 0 1px rgba(255, 255, 255, .06) inset;
+    animation: lg-chegar .35s cubic-bezier(.2, .9, .3, 1.2);
+}
+.lg-card--ativa { background: linear-gradient(160deg, #13284A 0%, #0E1A2E 75%); }
+
+.lg-topo { display: flex; align-items: center; gap: 14px; }
+.lg-texto { min-width: 0; flex: 1 1 auto; }
+.lg-rotulo { margin: 0; color: #9FD8C2; font-size: .74rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.lg-card--ativa .lg-rotulo { color: #A9C1E4; }
+.lg-nome { margin: 3px 0 0; font-size: 1.05rem; font-weight: 800; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-detalhe { margin: 3px 0 0; font-size: .8rem; color: #CFE3DA; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-card--ativa .lg-detalhe { color: #C4D4EC; }
+.lg-para { margin: 6px 0 0; font-size: .74rem; color: #8FBFAE; }
+
+.lg-avatar {
+    position: relative; z-index: 1; width: 48px; height: 48px; flex: 0 0 auto; border-radius: 50%;
+    display: grid; place-items: center; font-size: 1.15rem; color: #fff;
+    background: #18A957; box-shadow: 0 6px 18px -6px rgba(24, 169, 87, .8);
+}
+.lg-card--ativa .lg-avatar { background: #24365A; box-shadow: none; }
+.lg-card--ativa .lg-avatar--ativa { background: #18A957; }
+.lg-sonar { position: relative; flex: 0 0 auto; }
+.lg-sonar::before, .lg-sonar::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(24, 169, 87, .75);
+    animation: lg-sonar 2s ease-out infinite;
+}
+.lg-sonar::after { animation-delay: 1s; }
+.lg-sonar .lg-avatar i { animation: lg-balanco 1.2s ease-in-out infinite; }
+
+.lg-acoes { display: grid; grid-template-columns: 1fr 1.3fr; gap: 10px; margin-top: 14px; }
+.lg-btn {
+    min-height: 44px; border-radius: 12px; border: 1px solid transparent; cursor: pointer;
+    font-weight: 800; font-size: .9rem; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: background .15s, transform .1s;
+}
+.lg-btn:active { transform: scale(.98); }
+.lg-btn:disabled { opacity: .55; cursor: wait; }
+.lg-btn--atender { background: #18A957; color: #fff; }
+.lg-btn--atender:hover:not(:disabled) { background: #128A46; }
+.lg-btn--recusar { background: rgba(229, 72, 77, .16); color: #FFB3B5; border-color: rgba(229, 72, 77, .35); }
+.lg-btn--recusar:hover:not(:disabled) { background: #E5484D; color: #fff; }
+
+.lg-tempo {
+    flex: 0 0 auto; align-self: flex-start; padding: 4px 9px; border-radius: 999px;
+    font-variant-numeric: tabular-nums; font-weight: 800; font-size: .82rem;
+    background: rgba(24, 169, 87, .18); color: #8BF0B9;
+}
+.lg-tempo--espera { background: rgba(255, 255, 255, .08); color: #C4D4EC; }
+
+.lg-controles { display: flex; gap: 8px; margin-top: 14px; }
+.lg-ctl {
+    flex: 1 1 0; min-height: 52px; border: 0; border-radius: 12px; cursor: pointer;
+    background: #24365A; color: #fff; display: grid; place-items: center; gap: 2px; padding: 6px 4px;
+    font-size: .72rem; font-weight: 700; transition: background .15s;
+}
+.lg-ctl i { font-size: 1rem; }
+.lg-ctl:hover:not(:disabled) { background: #2E4470; }
+.lg-ctl:disabled { opacity: .5; cursor: default; }
+.lg-ctl--ligado { background: #F5B000; color: #1B1300; }
+.lg-ctl--ligado:hover:not(:disabled) { background: #E0A100; }
+.lg-ctl--desligar { background: #E5484D; }
+.lg-ctl--desligar:hover:not(:disabled) { background: #C93338; }
+
+@keyframes lg-chegar { from { opacity: 0; transform: translateY(-12px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes lg-sonar { from { transform: scale(1); opacity: .9; } to { transform: scale(1.75); opacity: 0; } }
+@keyframes lg-balanco { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-14deg); } 40% { transform: rotate(12deg); } 60% { transform: rotate(-8deg); } 80% { transform: rotate(6deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .lg-card, .lg-sonar::before, .lg-sonar::after, .lg-sonar .lg-avatar i { animation: none !important; }
+}
+@media (max-width: 600px) {
+    .lg-area { top: auto; bottom: 16px; right: 16px; }
+}
