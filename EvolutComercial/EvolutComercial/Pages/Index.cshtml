@@ -1,0 +1,50 @@
+@page
+@model IndexModel
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="robots" content="noindex,nofollow">
+    <title>EvolutComercial · Entrar</title>
+    <link rel="icon" href="~/marca.svg">
+    <link rel="stylesheet" href="~/login.css" asp-append-version="true">
+    <script src="~/login.js" defer asp-append-version="true"></script>
+</head>
+<body>
+<main>
+    <section aria-labelledby="titulo">
+        <div class="marca"><img src="~/marca.svg" width="40" height="40" alt=""><span>Evolut<b>Comercial</b></span></div>
+            <h1 id="titulo">Bem-vindo!</h1>
+            <p>Entre com os dados da sua empresa.</p>
+            @if(Model.Erro is not null)
+            {
+                <div class="erro" role="alert">@Model.Erro</div>
+            }
+            <form method="post" id="login" asp-page="/Index">
+                <label for="Cnpj">CNPJ</label>
+                <div class="campo">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V4h10v17M15 10h4v11M9 8h2m-2 4h2m-2 9v-5h2v5"/></svg>
+                    <input asp-for="Cnpj" maxlength="18" inputmode="numeric" autocomplete="off" enterkeyhint="next" placeholder="00.000.000/0000-00" required>
+                </div>
+                <label for="Usuario">Usuário</label>
+                <div class="campo">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 5 0 0 1 16 0v2"/></svg>
+                    <input asp-for="Usuario" maxlength="150" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="Digite seu usuário" required>
+                </div>
+                <label for="senha">Senha</label>
+                <div class="campo">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>
+                    <input type="password" id="senha" name="senha" maxlength="256" autocomplete="current-password" enterkeyhint="go" placeholder="Digite sua senha" required>
+                    <button id="mostrar" type="button" aria-label="Mostrar senha" aria-pressed="false" hidden>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="risco" d="M3 3l18 18"/></svg>
+                    </button>
+                </div>
+                <button class="principal" type="submit"><span>Entrar</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+            </form>
+
+    </section>
+    <footer>EvolutTech</footer>
+</main>
+</body>
+</html>

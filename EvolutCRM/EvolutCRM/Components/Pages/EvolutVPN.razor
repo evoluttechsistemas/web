@@ -1,0 +1,411 @@
+@page "/admin/evolutvpn"
+@implements IDisposable
+@inject EvolutVpnService Vpn
+@inject UserState Estado
+@inject ILogger<EvolutVPN> Logger
+
+<PageTitle>EvolutVPN | Help</PageTitle>
+<main class="vpn">
+    <header>
+        <div class="marca">
+            <span class="escudo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v5c0 5 4 9 9 11 5-2 9-6 9-11V6Z"/><path d="m8 12 3 3 5-6"/></svg></span>
+            <div><small>MONITORAMENTO DE REDE</small><h1>EvolutVPN</h1></div>
+        </div>
+        <button disabled="@ocupado" @onclick="Atualizar">Atualizar</button>
+    </header>
+    @if (erro != "") { <p class="falha" role="alert">@erro</p> }
+    @if (painel is null)
+    {
+        @if (ocupado) { <p role="status">Carregando dispositivos…</p> }
+    }
+    else
+    {
+        @if (falhaLeitura) { <p class="falha" role="alert">Leitura indisponível. Aguardando nova atualização.</p> }
+        <div class="linha resumo">
+            <span>@painel.Itens.Select(i=>i.Codigo).Distinct().Count() @(painel.Itens.Select(i=>i.Codigo).Distinct().Count()==1?"cliente":"clientes") · @painel.Itens.Count(i=>i.Tipo=="Servidor") @(painel.Itens.Count(i=>i.Tipo=="Servidor")==1?"servidor":"servidores") · @painel.Itens.Count(i=>i.Tipo=="Estacao") @(painel.Itens.Count(i=>i.Tipo=="Estacao")==1?"estação":"estações")</span>
+            <span>@Hora(leitura) · Brasília · Atualização a cada 30 s</span>
+        </div>
+        <section class="indicadores" aria-label="Filtrar dispositivos por conexão">
+            @foreach(var item in categorias)
+            {
+                var total=item.Id=="todos"?painel.Itens.Count:painel.Itens.Count(d=>Grupo(EstadoAtual(d))==item.Id);
+                <button type="button" disabled="@(falhaLeitura && item.Id!="todos")" aria-pressed="@((falhaLeitura?"todos":grupo)==item.Id?"true":"false")" @onclick="()=>FiltrarGrupo(item.Id)">
+                    <span class="icone @item.Id">@Icone(item.Id)</span>
+                    <span class="legenda">@item.Nome<b>@(falhaLeitura && item.Id!="todos"?"—":total.ToString())</b></span>
+                </button>
+            }
+        </section>
+        @if (painel.Editar)
+        {
+            <fieldset disabled="@ocupado">
+                <legend>Reservar IP para um dispositivo</legend>
+                <div class="linha">
+                    <label>Nome ou código do cliente<input maxlength="80" @bind="busca" @bind:event="oninput" @bind:after="LimparBusca" /></label>
+                    <button @onclick="Buscar">Buscar cliente</button>
+                </div>
+                @if (clientes.Count>0)
+                {
+                    <div class="linha">
+                        <label>Cliente<select @bind="codigo"><option value="0">Selecione</option>
+                            @foreach (var c in clientes) { <option value="@c.Codigo">@c.Codigo · @c.Nome</option> }
+                        </select></label>
+                        <label>Tipo<select @bind="tipo"><option value="Servidor" disabled="@painel.Itens.Any(x=>x.Tipo=="Servidor" && x.Codigo==codigo)">Servidor</option><option value="Estacao">Estação</option></select></label>
+                        <label>Nome do dispositivo<input @bind="nome" @bind:event="oninput" maxlength="80" placeholder="Ex. Notebook da loja" /></label>
+                        <button disabled="@(codigo<=0 || string.IsNullOrWhiteSpace(nome))" @onclick="Salvar">Reservar IP</button>
+                    </div>
+                }
+            </fieldset>
+        }
+        <details class="orientacao">
+            <summary>Como interpretar o status e conectar ao SQL</summary>
+            <p>Conectado indica comunicação com a central nos últimos 3 minutos. Sem sinal recente indica que esse prazo passou. A VPN pode estar ativa mesmo quando o banco está indisponível.</p>
+            <p>O código da estação vincula o servidor do cliente. No sistema use <code>tcp:10.100.0.1,51433</code>.</p>
+        </details>
+        <p role="status">@mensagem</p>
+        @if (instalacao.Length > 0 && painel.Editar)
+        {
+            <section class="aviso">
+                <strong>Código de instalação · @alvo</strong>
+                <p>Uso único em até 10 minutos. Envie por canal seguro. Gerar outro código invalida o anterior.</p>
+                <input style="width:100%;font-family:monospace" aria-label="Código de instalação" readonly value="@instalacao" />
+                <button @onclick="Ocultar">Ocultar código</button>
+            </section>
+        }
+        <section class="lista">
+            <div class="linha topo">
+                <h2>Dispositivos <span class="quantidade">@Filtrados().Count()</span></h2>
+                <input type="search" aria-label="Filtrar dispositivos" placeholder="Buscar por cliente, dispositivo ou IP" @bind="filtro" @bind:event="oninput" />
+            </div>
+            <div class="grade titulos" aria-hidden="true">
+                <span>Cliente</span><span>Dispositivo e IP</span><span>Conexão VPN</span><span>Servidor SQL</span><span>Ações</span>
+            </div>
+            @foreach(var d in Filtrados())
+            {
+                var status=EstadoAtual(d);
+                var acesso=painel.Acessos.FirstOrDefault(a=>a.Origem==d.Id);
+                var servidores=painel.Itens.Where(s=>s.Tipo=="Servidor" && s.Codigo==d.Codigo).Take(2).ToList();
+                var servidor=servidores.Count==1?servidores[0]:null;
+                var aberto=detalheId==d.Id;
+                var classe=Grupo(status);
+                <article @key="d.Id" class="equipamento" aria-label="@($"{d.Empresa} · {d.Nome}")">
+                    <div class="grade dados">
+                        <div class="empresa"><b>@d.Empresa</b><small>Cód. @d.Codigo</small></div>
+                        <div class="maquina">
+                            <b>@d.Nome</b>
+                            <small>@(d.Tipo=="Servidor"?"Servidor":"Estação") · <code>@d.Ip</code></small>
+                        </div>
+                        <div class="conexao">
+                            <span class="rotulo">Conexão VPN</span>
+                            <span class="sinal @classe">@Icone(classe) @Texto(status)</span>
+                            <small>@(d.Handshake.HasValue?Hora(d.Handshake):"Sem registro")</small>
+                        </div>
+                        <div class="destino">
+                            <span class="rotulo">Servidor SQL</span>
+                            @if(d.Tipo=="Servidor"){<b>Servidor da loja</b><small>Banco local</small>}
+                            else if(acesso!=null && servidor?.Id==acesso.Destino)
+                            {
+                                <code>@servidor.Ip</code>
+                                var estadoServidor=EstadoAtual(servidor);
+                                <small class="secundario @Grupo(estadoServidor)">@Icone(Grupo(estadoServidor)) VPN · @Texto(estadoServidor)</small>
+                            }
+                            else {<span>@(d.Registrado?"Sem vínculo ativo":"Pendente")</span>}
+                        </div>
+                        <div class="acoes">
+                            @if(painel.Editar && !d.Bloqueio && !d.Registrado)
+                            {
+                                <button disabled="@ocupado" @onclick="()=>Emitir(d)">Gerar código</button>
+                            }
+                            <button class="leve abrir" aria-expanded="@(aberto?"true":"false")" disabled="@ocupado" @onclick="()=>Detalhar(d.Id)">@(aberto?"Fechar":"Detalhes")
+                                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+                            </button>
+                        </div>
+                    </div>
+                    @if(aberto)
+                    {
+                        <div class="detalhe">
+                            <dl>
+                                <div><dt>Último contato com a API</dt><dd>@(d.Contato.HasValue?Hora(d.Contato):"Sem registro")</dd></div>
+                                <div><dt>Vínculo SQL</dt><dd>@(acesso!=null && servidor?.Id==acesso.Destino?$"{servidor.Ip} · TCP {acesso.PortaTcp}":d.Tipo=="Servidor"?"Servidor da loja":"Sem vínculo ativo")</dd></div>
+                                <div><dt>Última alteração</dt><dd>@d.Acao<small>@d.Usuario · @Hora(d.Data)</small></dd></div>
+                            </dl>
+                            @if(painel.Editar && d.Tipo=="Servidor")
+                            {
+                                <BancoEvolutComercial @key="d.Id" Empresa="@empresa" Dispositivo="@d.Id" />
+                            }
+                            @if(painel.Editar)
+                            {
+                                @if(confirmarId==d.Id && removendo && d.Tipo=="Estacao")
+                                {
+                                    <div class="aviso" role="alert">
+                                        <strong>Remover @d.Nome (@d.Ip) de @d.Empresa?</strong>
+                                        <p>A estação sairá da lista. O código e o acesso SQL serão revogados. A central retirará a estação do túnel na próxima sincronização. Para voltar, cadastre uma nova estação.</p>
+                                        <div class="comandos">
+                                            <button class="excluir" disabled="@ocupado" @onclick="()=>Remover(d)">Confirmar remoção</button>
+                                            <button class="leve" disabled="@ocupado" @onclick="Ocultar">Cancelar</button>
+                                        </div>
+                                    </div>
+                                }
+                                else if(confirmarId==d.Id)
+                                {
+                                    <div class="aviso" role="alert">
+                                        <strong>Reinstalar @d.Nome (@d.Ip)?</strong>
+                                        <p>O IP será mantido. A instalação anterior perderá o acesso na próxima atualização da central. O servidor será vinculado automaticamente. Revogações anteriores serão mantidas.</p>
+                                        <div class="comandos">
+                                            <button disabled="@ocupado" @onclick="()=>Reinstalar(d)">Confirmar e gerar código</button>
+                                            <button class="leve" disabled="@ocupado" @onclick="Ocultar">Cancelar</button>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="comandos">
+                                        @if(d.Tipo=="Estacao" && d.Registrado && !d.Bloqueio)
+                                        {
+                                            <button disabled="@ocupado" @onclick="()=>PrepararReinstalacao(d)">Reinstalar estação</button>
+                                        }
+                                        @if(d.Tipo=="Estacao" && acesso!=null && servidor?.Id==acesso.Destino)
+                                        {
+                                            <button class="leve" disabled="@ocupado" @onclick="()=>Vincular(d.Id,acesso.Destino,false)">Revogar acesso SQL</button>
+                                        }
+                                        else if(d.Tipo=="Estacao" && d.Registrado && !d.Bloqueio && servidor is { Registrado:true, Bloqueio:false } && acesso==null)
+                                        {
+                                            <button class="leve" disabled="@ocupado" @onclick="()=>Vincular(d.Id,servidor.Id,true)">Restaurar vínculo</button>
+                                        }
+                                        <button class="leve" disabled="@ocupado" @onclick="()=>Alternar(d)">@(d.Bloqueio?"Cancelar pedido":"Solicitar bloqueio")</button>
+                                        @if(d.Tipo=="Estacao")
+                                        {
+                                            <button class="leve excluir" disabled="@ocupado" @onclick="()=>PrepararRemocao(d)">Remover estação</button>
+                                        }
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                </article>
+            }
+            @if (!Filtrados().Any()) { <p>Nenhum dispositivo encontrado.</p> }
+        </section>
+    }
+</main>
+
+@code {
+    EvolutVpnService.Painel? painel;
+    List<EvolutVpnService.Cliente> clientes = new();
+    int empresa, codigo;
+    string grupo="todos";
+    static readonly (string Id,string Nome)[] categorias={
+        ("todos","Dispositivos"),("online","Conectados"),("offline","Sem conexão"),
+        ("pendente","Pendentes"),("bloqueio","Bloqueios")
+    };
+    void FiltrarGrupo(string id) => grupo=grupo==id?"todos":id;
+    string EstadoAtual(EvolutVpnService.Equipamento d)=>falhaLeitura?"Sem atualização":d.EstadoVpn(leitura);
+    static string Texto(string estado)=>estado=="Sem sinal recente"?"Sem conexão":estado;
+    static string Grupo(string estado)=>estado switch
+    {
+        "Conectado"=>"online",
+        "Sem sinal recente"=>"offline",
+        "Bloqueio solicitado"=>"bloqueio",
+        "Sem atualização"=>"indefinido",
+        _=>"pendente"
+    };
+    static RenderFragment Icone(string id)=> @<svg class="simbolo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        @if(id=="todos")
+        {
+            <rect x="3" y="3" width="18" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>
+        }
+        else if(id=="bloqueio")
+        {
+            <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>
+        }
+        else
+        {
+            <circle cx="12" cy="12" r="9.5"/>
+            @if(id=="online"){<path d="m7.5 12 3 3 6-6"/>}
+            else if(id=="offline"){<path d="m8.5 8.5 7 7m0-7-7 7"/>}
+            else if(id=="indefinido"){<path d="M12 7v6m0 3v.2"/>}
+            else {<path d="M12 6.5V12l3.5 2"/>}
+        }
+    </svg>;
+    bool ocupado, encerrado;
+    string busca="", nome="", tipo="Estacao", mensagem="", erro="", filtro="";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Estado.OnChange += Mudou;
+        if (Estado.IsReady) await Atualizar();
+        else erro="Aguardando a sessão do Help.";
+    }
+
+    void Mudou() => _ = InvokeAsync(async () =>
+    {
+        if (encerrado) return;
+        painel=null;
+        Ocultar();
+        LimparBusca();
+        busca=nome=filtro=mensagem="";
+        grupo="todos"; detalheId=0; empresa=0;
+        if (!ocupado && Estado.IsReady) await Atualizar();
+        StateHasChanged();
+    });
+    readonly PeriodicTimer timer=new(TimeSpan.FromSeconds(30));
+    DateTime leitura;
+    bool falhaLeitura;
+    static string Hora(DateTime? utc)=>utc?.AddHours(-3).ToString("dd/MM HH:mm:ss") ?? "—";
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if(firstRender) _=Monitorar();
+    }
+    async Task Monitorar()
+    {
+        try
+        {
+            while(await timer.WaitForNextTickAsync())
+                await InvokeAsync(async ()=>
+                {
+                    if(encerrado || ocupado || painel is null || !Estado.IsReady) return;
+                    var anterior=painel;
+                    int emp=empresa;
+                    try
+                    {
+                        var novo=await Vpn.Listar(emp);
+                        if(encerrado || ocupado || painel!=anterior || Estado.CurrentCompanyId!=emp || empresa!=emp) return;
+                        if(!novo.Editar || (confirmarId!=0 && anterior.Itens.FirstOrDefault(x=>x.Id==confirmarId)?.Versao!=novo.Itens.FirstOrDefault(x=>x.Id==confirmarId)?.Versao)) Ocultar();
+                        painel=novo;
+                        leitura=DateTime.UtcNow;
+                        falhaLeitura=false;
+                    }
+                    catch(UnauthorizedAccessException) { painel=null; Ocultar(); erro="Sessão ou permissão insuficiente."; }
+                    catch(Exception ex)
+                    {
+                        falhaLeitura=true;
+                        Logger.LogWarning(ex,"Falha na atualização da EvolutVPN");
+                    }
+                    if(!encerrado) StateHasChanged();
+                });
+        }
+        catch(ObjectDisposedException) when(encerrado) {}
+    }
+    public void Dispose() { encerrado=true; timer.Dispose(); Estado.OnChange-=Mudou; }
+    void LimparBusca() { clientes.Clear(); codigo=0; }
+    IEnumerable<EvolutVpnService.Equipamento> Filtrados() => painel!.Itens.Where(d =>
+        (falhaLeitura || grupo=="todos" || Grupo(EstadoAtual(d))==grupo) &&
+        $"{d.Codigo} {d.Empresa} {d.Nome} {d.Ip}".Contains(filtro.Trim(),StringComparison.OrdinalIgnoreCase));
+    Task Atualizar() => Executar(async () =>
+    {
+        empresa=Estado.CurrentCompanyId;
+        LimparBusca();
+        painel=await Vpn.Listar(empresa);
+        leitura=DateTime.UtcNow;
+        falhaLeitura=false;
+    });
+    Task Buscar() => Executar(async () =>
+    {
+        LimparBusca();
+        clientes=await Vpn.Buscar(empresa,busca);
+        if(clientes.Count==0) mensagem="Nenhum cliente ativo encontrado.";
+        else if(clientes.Count==30) mensagem="Exibindo até 30 clientes. Refine a busca se necessário.";
+    });
+    Task Salvar() => Executar(async () =>
+    {
+        await Vpn.Cadastrar(empresa,codigo,nome,tipo);
+        mensagem="Dispositivo cadastrado e IP reservado.";
+        grupo="todos"; nome=busca=filtro="";
+        LimparBusca();
+        painel=await Vpn.Listar(empresa);
+        leitura=DateTime.UtcNow;
+        falhaLeitura=false;
+    });
+    string instalacao="", alvo="";
+    int confirmarId, detalheId;
+    void Detalhar(int id)
+    {
+        confirmarId=0;
+        detalheId=detalheId==id?0:id;
+    }
+    bool removendo;
+    void Ocultar() { instalacao=alvo=""; confirmarId=0; removendo=false; }
+    void PrepararRemocao(EvolutVpnService.Equipamento d)
+    {
+        Ocultar();
+        mensagem=erro="";
+        removendo=true;
+        confirmarId=d.Id;
+    }
+    Task Remover(EvolutVpnService.Equipamento d) => Executar(async () =>
+    {
+        await Vpn.RemoverEstacao(empresa,d.Id,d.Versao,d.Ip);
+        detalheId=0;
+        painel=await Vpn.Listar(empresa);
+        leitura=DateTime.UtcNow;
+        falhaLeitura=false;
+        mensagem=$"Estação {d.Nome} ({d.Ip}) removida. Aguarde a sincronização da central.";
+    });
+    void PrepararReinstalacao(EvolutVpnService.Equipamento d)
+    {
+        Ocultar();
+        mensagem=erro="";
+        confirmarId=d.Id;
+    }
+    Task Reinstalar(EvolutVpnService.Equipamento d) => Executar(async () =>
+    {
+        var codigoNovo=await Vpn.EmitirCodigo(empresa,d.Id,d.Versao);
+        painel=await Vpn.Listar(empresa);
+        leitura=DateTime.UtcNow;
+        falhaLeitura=false;
+        instalacao=codigoNovo;
+        alvo=$"{d.Empresa} / {d.Nome} / {d.Ip}";
+        mensagem="IP mantido. Use o código abaixo na estação. O vínculo SQL será automático, exceto se revogado.";
+    });
+    Task Emitir(EvolutVpnService.Equipamento d) => Executar(async () =>
+    {
+        instalacao=await Vpn.EmitirCodigo(empresa,d.Id);
+        painel=await Vpn.Listar(empresa);
+        leitura=DateTime.UtcNow;
+        falhaLeitura=false;
+        alvo=$"{d.Empresa} / {d.Nome}";
+    });
+
+    Task Vincular(int origem,int destino,bool permitir) => Executar(async () =>
+    {
+        await Vpn.AcessoSql(empresa,origem,destino,permitir);
+
+        painel=await Vpn.Listar(empresa);
+        leitura=DateTime.UtcNow;
+        falhaLeitura=false;
+        mensagem="Alteração salva. Aguarde a conferência da central e teste a conexão SQL.";
+    });
+    Task Alternar(EvolutVpnService.Equipamento d) => Executar(async () =>
+    {
+        await Vpn.SolicitarBloqueio(empresa,d.Id,!d.Bloqueio);
+        mensagem=d.Bloqueio?"Pedido cancelado.":"Pedido registrado. Os acessos SQL vinculados foram revogados.";
+        painel=await Vpn.Listar(empresa);
+        leitura=DateTime.UtcNow;
+        falhaLeitura=false;
+    });
+    async Task Executar(Func<Task> tarefa)
+    {
+        if (ocupado) return;
+        ocupado=true;
+        Ocultar();
+        erro=mensagem="";
+        try { await tarefa(); }
+        catch (UnauthorizedAccessException) { painel=null; erro="Sessão ou permissão insuficiente para a EvolutVPN."; }
+        catch (EvolutVpnService.Aviso ex) { erro=ex.Message; }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627)
+        { erro="Nome ou IP já reservado. Atualize a lista e confira os dados."; }
+        catch (Exception ex)
+        {
+            painel=null;
+            Logger.LogError(ex,"Falha no painel EvolutVPN da empresa {Empresa}",empresa);
+            erro="Não foi possível consultar o cadastro. Verifique a conexão e o script EvolutVPN.";
+        }
+        finally
+        {
+            if (empresa==0 || empresa!=Estado.CurrentCompanyId || !Estado.IsReady)
+            { painel=null; Ocultar(); LimparBusca(); erro="A sessão mudou. Atualize a página."; }
+            ocupado=false;
+        }
+    }
+}
+
+

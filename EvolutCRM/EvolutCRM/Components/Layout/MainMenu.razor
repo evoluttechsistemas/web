@@ -1260,7 +1260,7 @@
             <!-- scroll area -->
             <div class="sb-scroll">
 
-                @if ((PodeVisualizarTickets) || (PodeAcessarAdmin && PodeAcessoRemoto) || (PodeVisualizarAgendas) || (PodeAcessarReunioes))
+                @if ((PodeVisualizarTickets) || (PodeAcessarAdmin && (PodeAcessoRemoto || PodeVpn)) || (PodeVisualizarAgendas) || (PodeAcessarReunioes))
                 {
                     <!-- ATENDIMENTO -->
                     <div class="sb-section">
@@ -1278,6 +1278,15 @@
                                 {
                                     <span class="ni-badge">@TicketNotify.Novos</span>
                                 }
+                            </button>
+                        }
+
+                        @if (PodeAcessarAdmin && PodeVpn)
+                        {
+                            <button class="@(GetNavItemClass("/admin/evolutvpn"))"
+                                    @onclick="@(() => NavigateAndCloseMobile("/admin/evolutvpn"))">
+                                <span class="ni-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6"/></svg></span>
+                                <span class="ni-lbl">EvolutVPN</span>
                             </button>
                         }
 
@@ -1897,6 +1906,7 @@
     private bool PodeVisualizarTarefas;
     private bool PodeVisualizarComissoes;
     private bool PodeAcessoRemoto;
+    private bool PodeVpn;
     private PeriodicTimer? _timerBadgeChat;
     private CancellationTokenSource? _timerBadgeChatCts;
     private PeriodicTimer? _timerBadgeTicket;
@@ -2199,6 +2209,7 @@
         PodeVisualizarTarefas = perms.Contains("ADMIN_TAREFAS_VISUALIZAR");
         PodeVisualizarComissoes = perms.Contains("ADMIN_COMISSOES_VISUALIZAR");
         PodeAcessoRemoto = perms.Contains("ADMIN_ACESSO_REMOTO");
+        PodeVpn = perms.Contains("ADMIN_VPN_VER");
 
         await InvokeAsync(StateHasChanged);
     }

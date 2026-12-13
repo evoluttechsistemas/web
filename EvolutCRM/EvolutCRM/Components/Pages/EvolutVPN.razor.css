@@ -1,0 +1,100 @@
+.vpn{--azul:#156494;--turquesa:#0196AA;margin:auto;max-width:1440px;padding:clamp(14px,3vw,36px);color:#153850;background:#F0FEFD;min-height:100%;font-size:14px}
+header,.linha{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,legend{font-weight:700;color:var(--azul);margin:0}
+h1{font-size:30px}h2,legend{font-size:18px}
+small{display:block;color:#496574;font-size:12px}
+header small{font-weight:700;letter-spacing:1.6px}
+.aviso,.falha{padding:12px 16px;background:white;border-left:4px solid var(--turquesa);margin:18px 0}
+.falha{border-color:#b13b25;color:#932b18}
+.lista,fieldset{background:white;border:1px solid #cce5e6;border-radius:12px;padding:18px}
+
+fieldset,.lista{margin:20px 0;min-width:0}
+legend{float:none;width:auto;padding:0 6px}
+fieldset .linha{align-items:end;justify-content:start;margin-top:10px}
+label{display:grid;gap:6px;flex:1;min-width:min(180px,100%);font-weight:600}
+input,select,button{border-radius:7px;min-height:40px;padding:8px 12px;font:inherit;min-width:0;max-width:100%}
+input,select{border:1px solid #a7c7d1;background:white;color:inherit}
+button{background:var(--azul);border:1px solid var(--azul);color:white;font-weight:600;cursor:pointer}
+button.leve{background:white;color:var(--azul);white-space:nowrap}
+button:hover{background:#104e71;color:white}
+button:disabled{opacity:.55;cursor:default}
+.lista{container-type:inline-size}
+.topo{margin-bottom:16px}
+.topo input{width:min(100%,320px);font-size:13px}
+.quantidade{display:inline-block;font-size:12px;background:#e1f6f6;color:#075968;padding:3px 9px;border-radius:20px;vertical-align:middle}
+.grade{display:grid;grid-template-columns:1fr 1.35fr 1.35fr 1.15fr 120px;gap:16px;align-items:center;padding:16px 14px;font-size:13px;line-height:1.45}
+.titulos{color:var(--azul);font-size:12px;font-weight:700;background:#F0FEFD;border-radius:8px;padding-block:12px}
+.titulos span:last-child{text-align:center}
+.equipamento+.equipamento{border-top:1px solid #dcecef}
+.dados>div,.detalhe dl>div{min-width:0;overflow-wrap:break-word}
+.dados b{font-weight:600;color:#153850}
+.dados small:not(.secundario),.detalhe small{margin-top:4px;line-height:1.45;font-variant-numeric:tabular-nums}
+code{color:#055a66;white-space:nowrap;font-size:12px}
+.sinal{display:inline-flex;align-items:center;gap:6px;max-width:100%;border-radius:14px;padding:5px 9px;font-size:12px;font-weight:650;line-height:1.35;word-break:normal;overflow-wrap:normal}
+.vpn{container-type:inline-size}
+.marca,.secundario,.escudo,.icone{display:flex;align-items:center}
+.marca{gap:13px}
+.escudo,.icone{justify-content:center;flex:none}
+.escudo{width:50px;height:50px;border-radius:14px;background:#156494;color:#fff}
+.marca h1{font-size:26px;letter-spacing:-.6px;line-height:1.2}
+.marca small{font-size:10px;color:#156494}
+.resumo{margin:18px 0 12px;color:#496574;font-size:13px;gap:6px}
+.indicadores{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.indicadores button{display:flex;align-items:center;text-align:left;gap:12px;background:white;border:1px solid #cce5e6;padding:15px 12px;color:#426075;border-radius:12px;box-shadow:0 3px 8px #15385006}
+.indicadores button:hover,.indicadores button[aria-pressed=true]{border-color:var(--turquesa);box-shadow:inset 0 -3px var(--turquesa)}
+.vpn button:focus-visible,summary:focus-visible{outline:3px solid var(--turquesa);outline-offset:3px}
+.icone{width:38px;height:38px;border-radius:12px}
+.legenda{font-size:13px;line-height:1.3}
+.legenda b{display:block;color:#153850;font-size:25px;line-height:1.15;margin-top:3px;font-variant-numeric:tabular-nums}
+.simbolo,.escudo svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.escudo svg{width:29px;height:29px;stroke-width:1.7}
+.icone .simbolo{width:23px;height:23px}
+.todos{color:var(--azul);background:#eaf4fa}
+.bloqueio,.indefinido{background:#edf0f5;color:#445269}
+.dados .secundario{display:flex;margin-top:4px;gap:4px;background:transparent;line-height:1.35}
+.secundario .simbolo{width:14px;height:14px}
+.orientacao{margin:16px 0;font-size:13px}
+.orientacao summary{cursor:pointer;font-weight:600;color:var(--azul)}
+.orientacao p{margin:8px 0}
+@container (max-width:920px){
+.indicadores{gap:7px}
+.indicadores button{flex-direction:column;align-items:flex-start;gap:7px;padding:12px}
+.legenda{font-size:12px}
+}
+@container (max-width:640px){
+.indicadores{grid-template-columns:repeat(2,minmax(0,1fr))}
+.indicadores button:first-child{grid-column:1/-1}
+.indicadores button{flex-direction:row;align-items:center;padding:10px}
+.icone{width:29px;height:29px;border-radius:9px}
+.icone .simbolo{width:19px;height:19px}
+.legenda b{font-size:20px}
+}
+@container (max-width:300px){.indicadores{grid-template-columns:1fr}}
+.online{background:#dcf6f2;color:#00685d}
+.pendente{background:#fff4db;color:#824b00}
+.offline{background:#ffedeb;color:#9b3527}
+.acoes{display:grid;gap:7px}
+.lista button{min-height:34px;padding:6px 10px;font-size:13px;line-height:1.4;white-space:normal}
+.abrir{display:flex;gap:8px;align-items:center;justify-content:center}
+.abrir[aria-expanded=true] svg{transform:rotate(180deg)}
+.detalhe{padding:16px;background:#f5fbfc;border-left:3px solid var(--turquesa);margin-bottom:12px;border-radius:6px;font-size:13px}
+.detalhe dl{margin:0;display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:16px}
+.detalhe dt{font-size:12px;color:var(--azul);font-weight:650;margin-bottom:4px}
+.detalhe dd{margin:0}
+.comandos{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.rotulo{display:none}
+@container (max-width:810px){
+.titulos{display:none}
+.equipamento{border:1px solid #dcecef;border-radius:10px;margin-top:10px}
+.dados{grid-template-columns:1fr 1fr;gap:14px;padding:14px}
+.rotulo{display:block;font-weight:600;color:var(--azul);font-size:12px;margin-bottom:5px}
+.acoes{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end}
+.detalhe{margin:0}
+.detalhe dl{grid-template-columns:1fr}
+}
+@container (max-width:370px){
+.dados{grid-template-columns:1fr}
+.acoes,.comandos{display:grid;justify-content:stretch}
+}
+@media(max-width:600px){.linha>*{width:100%}.lista{padding:12px}}
+.comandos button.excluir{background:#a43126;color:white;border-color:#a43126}.comandos button.excluir.leve{background:white;color:#a43126}.comandos button.excluir:hover{background:#862419;color:white}

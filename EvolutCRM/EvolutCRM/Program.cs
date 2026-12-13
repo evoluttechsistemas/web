@@ -125,6 +125,7 @@ builder.Services.AddHostedService<BoletoInterLoteBackgroundService>();   // emis
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<CadastroUsuarioService>();
 builder.Services.AddScoped<ClienteCadastroService>();
+builder.Services.AddScoped<EvolutVpnService>();
 builder.Services.AddScoped<ParametroDinamicoService>();
 builder.Services.AddScoped<TicketClassificacaoService>();
 builder.Services.AddSingleton<UsuarioStatusNotifier>();   // avisa todas as telas quando alguém troca de status
@@ -190,6 +191,7 @@ builder.Services.AddCors(options =>
 
 
 
+AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.EvolutVPN), "EvolutVPN", "fas fa-shield-halved", "admin/evolutvpn");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.AcessoRemoto), "Acesso Remoto", "fas fa-desktop", "admin/acesso-remoto");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.AdminLogs), "Admin Logs", "fas fa-file-shield", "admin/logs");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Agendas), "Agendas", "fas fa-calendar-days", "agendas");

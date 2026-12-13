@@ -1,0 +1,73 @@
+﻿@inject EvolutVpnService Vpn
+@inject UserState Estado
+<section class="banco" aria-label="Configuração do EvolutComercial">
+    <div class="cabeca"><strong>EvolutComercial</strong>
+        @if(dados!=null){<span>@(dados.Ativo?"Habilitado":dados.Versao==0?"Sem configuração":"Desativado")</span>}
+    </div>
+    @if(dados!=null)
+    {
+        <p>Servidor VPN <b>@dados.Ip</b> · CNPJ @dados.Cnpj · Instância @(instancia=="MSSQLSERVER"?"Padrão":instancia==""?"A verificar":instancia)</p>
+        <div class="campos">
+            <label>Banco de dados<input maxlength="128" @bind="banco" @bind:event="oninput" @bind:after="Limpar" disabled="@ocupado" placeholder="Ex. crm" /></label>
+            <label>Instância SQL (opcional)<input maxlength="16" placeholder="Padrão ou SQL2019" @bind="nomeInstancia" @bind:event="oninput" @bind:after="Limpar" disabled="@ocupado" /></label>
+            <label class="ativo"><input type="checkbox" @bind="ativo" disabled="@ocupado" @bind:after="Limpar" /> Permitir login</label>
+        </div>
+        <div class="credencial">
+            <label>Senha SQL · sa
+                <span class="entrada">
+                    <input type="@(mostrar?"text":"password")" maxlength="128" autocomplete="new-password"
+                           @bind="senha" @bind:event="oninput" @bind:after="Limpar" disabled="@(ocupado || padrao)"
+                           placeholder="@(dados.TemSenha && !padrao?"Manter senha salva":"Senha da loja ou padrão da central")" />
+                    <button type="button" aria-pressed="@(mostrar?"true":"false")" disabled="@(padrao || ocupado || senha.Length==0)" @onclick="()=>mostrar=!mostrar">@(mostrar?"Ocultar":"Mostrar")</button>
+                </span>
+            </label>
+            @if(dados.TemSenha)
+            {
+                <label class="ativo"><input type="checkbox" @bind="padrao" @bind:after="UsarPadrao" disabled="@ocupado" /> Voltar à senha padrão da central</label>
+            }
+        </div>
+        <p>Deixe em branco para manter a senha desta loja ou usar a padrão da central. A senha salva não é exibida.</p>
+        <div class="botoes">
+            <button disabled="@ocupado" @onclick="()=>Executar(false)">Testar conexão</button>
+            <button class="salvar" disabled="@(ocupado || (!ativo && dados.Versao==0))" @onclick="()=>Executar(true)">@(ativo?"Validar e salvar":"Desativar acesso")</button>
+        </div>
+    }
+    @if(ocupado){<p role="status">Consultando…</p>}
+    else if(aviso!=""){<p class="@(falha?"falha":"ok")" role="status">@aviso</p>}
+</section>
+@code {
+    [Parameter] public int Empresa {get;set;}
+    [Parameter] public int Dispositivo {get;set;}
+    EvolutVpnService.ConfigLoja? dados;
+    string banco="",instancia="",aviso="";
+    string nomeInstancia="",senha="";
+    bool mostrar,padrao;
+    void UsarPadrao(){senha="";mostrar=false;Limpar();}
+    bool ativo,ocupado,falha;
+    protected override Task OnInitializedAsync()=>Executar(null);
+    void Limpar(){ aviso=""; instancia=""; }
+    async Task Executar(bool? salvar)
+    {
+        if(ocupado) return;
+        ocupado=true; aviso=""; falha=false;
+        try
+        {
+            if(salvar.HasValue && dados!=null)
+            {
+                instancia=await Vpn.ConfigurarLoja(Empresa,Dispositivo,dados.Versao,banco,nomeInstancia,ativo,salvar.Value,senha,padrao);
+                aviso=salvar.Value?(ativo?"Banco acessível. Configuração salva.":"Login desativado."):
+                    "Banco acessível. O teste não salva alterações.";
+                if(!salvar.Value) return;
+                senha=""; padrao=false;
+            }
+            var lido=await Vpn.LerLoja(Empresa,Dispositivo);
+            if(Estado.CurrentCompanyId!=Empresa) throw new UnauthorizedAccessException();
+            dados=lido; banco=lido.Banco; instancia=lido.Instancia;
+            nomeInstancia=instancia=="MSSQLSERVER"?"":instancia; ativo=lido.Versao==0 || lido.Ativo;
+        }
+        catch(EvolutVpnService.Aviso e){falha=true; aviso=e.Message;}
+        catch(UnauthorizedAccessException){falha=true; dados=null; aviso="Sessão ou permissão insuficiente.";}
+        catch(Exception){falha=true;aviso="Não foi possível conferir a configuração. Verifique a instalação na central.";}
+        finally{ocupado=false;mostrar=false;}
+    }
+}

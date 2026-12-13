@@ -239,3 +239,58 @@ h1:focus {
 .lead-morno { --lead-fundo: #fff6df; --lead-borda: #e4c27b; --lead-destaque: #9a610a; }
 .lead-frio { --lead-fundo: #c4e2fa; --lead-borda: #3b75ab; --lead-destaque: #174e85; --lead-faixa: 5px; }
 .lead-muito-frio { --lead-fundo: #ddd3fa; --lead-borda: #7652b3; --lead-destaque: #493091; --lead-faixa: 5px; }
+
+/* EvolutVPN: campos do cadastro, pesquisa e banco da loja */
+main.vpn :is(fieldset, .banco) label {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    line-height: 1.4 !important;
+    text-transform: none !important;
+    letter-spacing: normal !important;
+    color: #153e56 !important;
+    margin: 0 !important;
+}
+main.vpn :is(input:not([type="checkbox"]), select) {
+    box-sizing: border-box !important;
+    background-color: #F0FEFD !important;
+    color: #123950 !important;
+    -webkit-text-fill-color: #123950;
+    border: 1px solid #53879b !important;
+    border-radius: 8px !important;
+    padding: 9px 12px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    font-size: 15px !important;
+    line-height: 1.4 !important;
+    text-transform: none !important;
+    font-weight: 400 !important;
+    box-shadow: inset 0 1px 2px #1564940b !important;
+}
+main.vpn fieldset .linha label :is(input, select),
+main.vpn .banco label input:not([type="checkbox"]) { width: 100% !important; }
+main.vpn .lista .topo input[type="search"] { width: min(100%, 340px) !important; }
+main.vpn input:not([type="checkbox"])::placeholder {
+    color: #496574 !important;
+    -webkit-text-fill-color: #496574;
+    opacity: 1 !important;
+}
+main.vpn :is(input:not([type="checkbox"]), select):focus {
+    background-color: #fff !important;
+    border-color: #156494 !important;
+    outline: 2px solid #0196AA !important;
+    outline-offset: 1px !important;
+}
+main.vpn .banco input[type="checkbox"] {
+    width: 19px !important;
+    height: 19px !important;
+    min-height: 19px !important;
+    padding: 0 !important;
+    accent-color: #156494;
+}
+@media (max-width: 640px) {
+    main.vpn :is(input:not([type="checkbox"]),select) { font-size: 16px !important; }
+    main.vpn .banco .campos label:not(.ativo) { flex: 1 1 100%; }
+    main.vpn .banco .credencial .entrada { min-width: 0; }
+}
