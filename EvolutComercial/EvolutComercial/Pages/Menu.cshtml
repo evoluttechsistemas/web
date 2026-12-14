@@ -1,98 +1,135 @@
 @page
 @model MenuModel
+@using EvolutComercial.Services
+@{
+    var br=MenuModel.Br;
+    var pode=Model.Direitos?.Abc==true;
+    var abc=Url.Page("/Menu",new {item="RelatorioVendas"});
+    string Moeda(decimal valor)=>valor.ToString("C2",br);
+}
 <!doctype html>
 <html lang="pt-BR">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="robots" content="noindex,nofollow">
-    <meta name="theme-color" content="#156494">
-    <title>@(Model.Atual?.Nome ?? "Menu") · EvolutComercial</title>
-    <link rel="icon" href="~/marca.svg">
-    <link rel="stylesheet" href="~/menu.css" asp-append-version="true">
-    <script src="~/menu.js" asp-append-version="true" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#156494">
+<meta name="robots" content="noindex,nofollow">
+<title>@(Model.Relatorio?"ABC de Vendas":"Dashboard") · EvolutComercial</title>
+<link rel="icon" href="~/marca.svg">
+<link rel="stylesheet" href="~/menu.css" asp-append-version="true">
+<script src="~/menu.js" asp-append-version="true" defer></script>
 </head>
 <body>
-<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-<defs>
-    <path id="CADASTROS" d="M3 6h7l2 2h9v12H3z M3 6V4h8l2 2h6v2 M8 14h8m-4-4v8"/>
-    <path id="FINANCEIRO" d="M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12a2 2 0 0 0 2 2h15V8m1 4h-5a2 2 0 0 0 0 4h5z"/>
-    <path id="FISCAL" d="M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6m-6 4h6m-6 4h3"/>
-    <path id="VENDER" d="M2 4h3l3 12h11l3-9H6m4 13a1 1 0 1 1-2 0 1 1 0 1 1 2 0m10 0a1 1 0 1 1-2 0 1 1 0 1 1 2 0"/>
-    <path id="ESTOQUE" d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/>
-    <path id="BANCOS" d="m2 8 10-5 10 5H2zm3 3v6m5-6v6m4-6v6m5-6v6M2 21h20M4 18h16"/>
-    <path id="CONFIGURACAO" d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 6a2 2 0 1 1 4 0 2 2 0 1 1-4 0m6 6a2 2 0 1 1 4 0 2 2 0 1 1-4 0m-6 6a2 2 0 1 1 4 0 2 2 0 1 1-4 0"/>
-    <path id="PRECIFICACAO" d="M3 4v8l9 9 9-9-9-9H4zM8 7a1 1 0 1 1 0 2 1 1 0 1 1 0-2"/>
-    <path id="cliente" d="M15 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 21v-2c0-7 16-7 16 0v2M18 5q5 3 0 6"/>
-    <path id="PDV" d="M4 3h16v12H4zM12 15v5m-5 0h10M8 7h8m-8 4h4"/>
-    <path id="seta" d="m9 6 6 6-6 6"/>
-</defs>
-</svg>
-<header><div class="wrap barra">
-    <a class="marca" asp-page="/Menu"><img src="~/marca.svg" width="32" height="32" alt=""><span>Evolut<b>Comercial</b></span></a>
-    <form method="post" asp-page="/Index" asp-page-handler="Sair">
-        <button type="submit"><svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>Sair</button>
-    </form>
+<header><div class="wrap bar">
+<button id="menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>Menu</button>
+<a class="brand" asp-page="/Menu"><img src="~/marca.svg" alt="" width="32" height="32"><span>Evolut<b>Comercial</b></span></a>
+<span class="user">@User.Identity?.Name</span>
+<form method="post" asp-page="/Index" asp-page-handler="Sair"><button class="exit" aria-label="Sair"><svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>Sair</button></form>
 </div></header>
-<main class="wrap">
-@if(Model.Aviso!=null || Model.Grupos.Length==0 || Model.Atual!=null)
-{
-    <section class="estado">
-        @if(Model.Atual is {} atual)
-        {
-            <svg viewBox="0 0 24 24"><use href="#@atual.Grupo"/></svg>
-            <p>@Model.Grupos.Single(g=>g.Id==atual.Grupo).Nome</p>
-            <h1>@atual.Nome</h1>
-            <p>Esta tela ainda não está disponível na versão web.</p>
-        }
-        else
-        {
-            <h1>Menu</h1>
-            <p role="status">@(Model.Aviso ?? "Nenhum módulo liberado para seu usuário. Solicite acesso ao responsável pela empresa.")</p>
-        }
-        <a asp-page="/Menu">@(Model.Atual!=null || Response.StatusCode==403 ? "Voltar ao menu" : "Tentar novamente")</a>
-    </section>
+<dialog id="drawer" aria-label="Menu principal">
+<div class="between"><h2>Menu</h2><button data-close aria-label="Fechar menu">×</button></div>
+<p>@User.Identity?.Name · @Model.Documento</p>
+<nav>
+<a asp-page="/Menu">Dashboard</a>
+@if(pode){
+<details open><summary>Vender</summary><details open><summary>Relatório de Vendas</summary>
+<a href="@abc">ABC de Vendas</a></details></details>
 }
-else
-{
-    <section class="intro">
-        <h1>Olá, @User.Identity?.Name</h1>
-        <p>CNPJ @Model.Documento</p>
-        <label hidden class="busca">
-            <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-            <input type="search" placeholder="Buscar no menu" aria-label="Buscar no menu" autocomplete="off" enterkeyhint="search">
-        </label>
-    </section>
-    @if(Model.Atalhos.Length>0)
-    {
-        <section class="rapidos">
-            <h2>Acesso rápido</h2>
-            <div class="atalhos">
-            @foreach(var a in Model.Atalhos)
-            {
-                var icone=a.Chave switch {"cliente" or "PDV"=>a.Chave,"Produtos"=>"ESTOQUE","Orcamento"=>"FISCAL",_=>a.Grupo};
-                <a asp-page="/Menu" asp-route-item="@a.Chave"><svg viewBox="0 0 24 24"><use href="#@icone"/></svg>@a.Nome</a>
-            }
-            </div>
-        </section>
+</nav>
+</dialog>
+<main class="wrap">
+@if(Model.Aviso!=null){
+<section class="panel"><h1>Acesso ao Comercial</h1><p role="alert">@Model.Aviso</p><a asp-page="/Menu">Voltar ao dashboard</a></section>
+}else if(!Model.Relatorio){
+<div class="between title"><div><small>@Model.Documento</small><h1>Dashboard de vendas</h1></div>
+@if(pode){<a class="primary" href="@abc">ABC de Vendas <span>→</span></a>}</div>
+@if(Model.Semana is {} dados){
+    var dias=Enumerable.Range(-6,7).Select(i=>Model.Hoje.AddDays(i)).Select(d=>new{
+        Data=d,Valores=AbcVendas.Total(dados.Linhas.Where(l=>l.Nome==d.ToString("dd/MM/yyyy",br)))
+    }).ToArray();
+    var hoje=dias.Last().Valores;
+    var maior=Math.Max(1,dias.Max(d=>Math.Abs(d.Valores[5])));
+    var negativo=dias.Any(d=>d.Valores[5]<0);
+    var zero=negativo?60:108;
+    <div class="between subtitle"><h2>Hoje <span>· @Model.Hoje.ToString("dd 'de' MMMM",br)</span></h2><a asp-page="/Menu">↻ Atualizar</a></div>
+    <section class="cards">
+    @foreach(var k in new[]{("Venda total",5),("Custo total",3),("Lucro total",7),("Margem",8)}){
+        <article><span>@k.Item1</span><strong>@(k.Item2==8?hoje[8].ToString("N0",br)+"%":Moeda(hoje[k.Item2]))</strong></article>
     }
-    <section>
-        <h2>Menu principal</h2>
-        <p id="resultado" role="status" hidden></p>
-        @foreach(var grupo in Model.Grupos)
-        {
-            <details>
-                <summary><span><svg viewBox="0 0 24 24"><use href="#@grupo.Id"/></svg></span>
-                    <strong>@grupo.Nome</strong><small>@grupo.Itens.Length</small>
-                    <svg class="seta" viewBox="0 0 24 24"><use href="#seta"/></svg>
-                </summary>
-                @foreach(var op in grupo.Itens)
-                {
-                    <a asp-page="/Menu" asp-route-item="@op.Chave">@op.Nome<svg viewBox="0 0 24 24"><use href="#seta"/></svg></a>
-                }
-            </details>
+    </section>
+    <div class="dashboard">
+    <section class="panel chart">
+    <div class="between"><h2>Últimos 7 dias</h2>@if(pode){<a href="@(abc+"&periodo=semana")">Ver no ABC →</a>}</div>
+    <p>Vendas no período</p><strong>@Moeda(dados.Totais[5])</strong>
+    <svg viewBox="0 0 350 143" role="img" aria-label="Vendas diárias em reais. Valores na lista por dia.">
+        <path d="M0 12H350 M0 44H350 M0 76H350 M0 108H350" stroke="#dbeaf0" stroke-dasharray="3 3"/>
+        <path d="M0 @zero H350" stroke="#9cbacb"/>
+        @for(int i=0;i<7;i++){
+            var d=dias[i];var altura=(int)Math.Round(d.Valores[5]/maior*(negativo?48:96));
+            <g><title>@d.Data.ToString("dd/MM",br) · @Moeda(d.Valores[5])</title>
+            <rect x="@(i*50+10)" y="@(zero-Math.Max(0,altura))" width="30" height="@Math.Abs(altura)" rx="4" fill="@(altura<0?"#b53539":i==6?"#156494":"#0196AA")"/>
+            <text x="@(i*50+25)" y="130" text-anchor="middle" font-size="12" fill="#34566d">@d.Data.ToString("dd/MM",br)</text></g>
+        }
+    </svg>
+    </section>
+    <section class="panel daily"><h2>Vendas por dia</h2>
+        @foreach(var d in dias.Reverse()){
+            <a href="@(pode?abc+"&dia="+MenuModel.Data(d.Data):null)"><span>@d.Data.ToString("ddd, dd/MM",br)</span><strong>@Moeda(d.Valores[5])</strong>@if(pode){<b>›</b>}</a>
         }
     </section>
+    </div>
+    <p class="note">@(Model.Empresas.Length==1?Model.Empresas[0].Nome:"Todas as empresas liberadas") · Todas as seções · Valores com descontos</p>
+}else{
+<section class="panel"><h2>Olá, @User.Identity?.Name</h2><p>Seu usuário não tem permissão para visualizar o painel de vendas.</p></section>
+}
+}else{
+<div class="title"><small>Vender / Relatório de Vendas</small><h1>ABC de Vendas</h1></div>
+<button id="mostrarFiltros" type="button" aria-expanded="true" aria-controls="filtros">Ocultar filtros</button>
+<form id="filtros" class="panel" method="post" data-hoje="@MenuModel.Data(Model.Hoje)">
+<div class="fields">
+<label>De<input required type="date" name="de" value="@Model.Inicio"></label>
+<label>Até<input required type="date" name="ate" value="@Model.Fim"></label>
+<label>Detalhe<select name="detalhe">
+@foreach(var op in Catalogo.Detalhes){
+<option selected="@(Model.Detalhe==op.Chave)" value="@op.Chave">@op.Titulo</option>
+}
+</select></label>
+<label>Ordenar por<select name="ordem">
+<option value="0">Padrão</option>
+@for(int i=0;i<9;i++){<option value="@(i+1)">@AbcVendas.Colunas[i]</option>}
+</select></label>
+<label class="check"><input type="checkbox" name="desc"> Decrescente</label>
+</div>
+<div class="actions">
+@foreach(var op in new[]{("empresas","Empresas",Model.Empresas),("secoes","Seções",Model.Secoes)}){
+<details class="multi"><summary>@op.Item2 <b></b></summary>
+<div><label><input type="checkbox" class="todas" checked>Todas</label>
+@foreach(var x in op.Item3){<label><input checked type="checkbox" name="@op.Item1" value="@x.Id">@x.Nome</label>}
+</div></details>
+}
+<button id="extras" type="button">Mais filtros</button>
+<button type="reset" class="clear">Limpar</button>
+<button type="submit" class="primary">Buscar</button>
+</div><div id="chips"></div>
+<p id="fornNota" hidden>Como no Comercial, este detalhe considera todos os fornecedores vinculados aos produtos filtrados. O filtro de cliente não se aplica.</p>
+</form>
+<dialog id="modal" aria-labelledby="tituloModal"><div class="between"><h2 id="tituloModal">Filtros adicionais</h2><button data-close aria-label="Fechar">×</button></div>
+<div id="opcionais">
+<label>Filtrar por<select id="tipo"><option value="clientes">Clientes</option><option value="produtos">Produtos</option><option value="familias">Famílias</option><option value="fornecedores">Fornecedores</option></select></label>
+<label>Pesquisar<input type="search" maxlength="80" id="termo" placeholder="Código ou nome"></label>
+<div id="escolhas"></div><div id="sugestoes"></div>
+<button type="button" id="aplicar" class="primary">Aplicar e buscar</button>
+</div><div id="info"></div></dialog>
+<p role="status" id="status"></p>
+<section id="relatorio" class="panel" hidden>
+<div class="between"><div><h2 id="titulo"></h2><p id="periodo"></p></div><div class="tools"><button id="print">Imprimir / PDF</button><button id="xls">Excel</button></div></div>
+<div class="cards" id="resumo"></div>
+<div class="grid"><table><thead><tr><th>Ind</th><th id="agrupamento"></th>
+@foreach(var c in AbcVendas.Colunas){<th>@c</th>}
+</tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+<div class="mobile" id="linhas"></div>
+<div class="between" id="paginas"><button id="anterior">‹ Anterior</button><span></span><button id="proxima">Próxima ›</button></div>
+</section>
 }
 </main>
 </body>
