@@ -300,3 +300,64 @@ main.vpn .banco input[type="checkbox"] {
     main.vpn .banco .campos label:not(.ativo) { flex: 1 1 100%; }
     main.vpn .banco .credencial .entrada { min-width: 0; }
 }
+
+/* Help • navegação lateral e seus submenus */
+nav.sidebar {
+    --sb-bg: linear-gradient(180deg, #156494 0%, #10577e 65%, #0c4868 100%);
+    --sb-hover: #ffffff1a;
+    --sb-active: #F0FEFD;
+    --sb-border: #bceff239;
+    --sb-text: #fff;
+    --sb-muted: #a6f4f2;
+    --sb-accent: #0196AA;
+    --sb-blue: #156494;
+}
+nav.sidebar .sb-head {
+    background: radial-gradient(circle at 100% 0, transparent 0 43px, #ffffff12 44px 63px, transparent 64px 87px, #ffffff12 88px 107px, transparent 108px),
+        linear-gradient(110deg, #156494, #007e90);
+    border-bottom-color: #0196AA;
+}
+nav.sidebar .sb-head-row {
+    background: #0839574d;
+    border-color: #96e5ea66;
+    box-shadow: 0 3px 10px #07324d26;
+}
+nav.sidebar .sb-head-row::before { background: none; }
+nav.sidebar .sb-brand span { color: #c6f6f5; }
+nav.sidebar .ms-btn:not(.off) { background: #073a5866; border-color: #95e3e88c; }
+nav.sidebar .ms-btn:hover { background: #073a5899; }
+nav.sidebar .ms-op:is(:hover,.on) { color: var(--sb-blue); background: #def7f7; }
+nav.sidebar .sb-scroll { scrollbar-color: #74c9d3a6 transparent; }
+nav.sidebar .sb-scroll::-webkit-scrollbar-thumb { background: #74c9d3a6; }
+nav.sidebar .sb-foot { background: #0a405e; }
+nav.sidebar .nav-item:not(.status-on,.status-off) .ni-icon {
+    background: #e3ffff12;
+    border-color: #a6f4f23d;
+    color: #dcffff;
+}
+nav.sidebar .nav-item:not(.danger-item):hover .ni-icon {
+    background: #007686;
+    color: white;
+}
+nav.sidebar .nav-item.active {
+    background: var(--sb-active);
+    color: #10557d;
+    border-color: #b8edee;
+    box-shadow: 0 2px 6px #06314c33;
+}
+nav.sidebar .nav-item.active .ni-arrow { color: var(--sb-blue); }
+nav.sidebar .nav-item.active:not(.status-on,.status-off) .ni-icon {
+    color: white;
+    background: #007e90;
+    border-color: var(--sb-accent);
+}
+nav.sidebar button:focus-visible { outline: 2px solid #83f4f0; outline-offset: 1px; }
+nav.sidebar .flyout-menu { background: linear-gradient(#F0FEFD, white); border-color: #b6dde7; }
+nav.sidebar .flyout-title, nav.sidebar .flyout-section-title { color: var(--sb-blue); }
+nav.sidebar .flyout-title::before { background: var(--sb-accent); }
+nav.sidebar .flyout-item:not(.active) .ni-icon { background: #def7f7; color: var(--sb-blue); border-color: #b0e4e6; }
+nav.sidebar .flyout-item:hover { background: var(--sb-active); border-color: var(--sb-accent); }
+nav.sidebar .flyout-item.active { background: linear-gradient(110deg,#156494,#007887); border-color: var(--sb-blue); }
+nav.sidebar .flyout-item.active::after { background: var(--sb-muted); }
+nav.sidebar :is(.ms-op,.flyout-item):focus-visible { outline-color: var(--sb-blue); }
+
