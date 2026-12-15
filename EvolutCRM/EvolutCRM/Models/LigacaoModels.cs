@@ -15,6 +15,8 @@ public sealed class LigacaoChamada
     public int CodTicket { get; set; }
     public int CodCliente { get; set; }
     public string NomeCliente { get; set; } = "";
+    /// <summary>Nome da conexão de WhatsApp que recebeu/fez a ligação (ex.: Comercial, Suporte).</summary>
+    public string Setor { get; set; } = "";
     /// <summary>Responsável do ticket quando a ligação chegou (vazio = sem responsável).</summary>
     public string Responsavel { get; set; } = "";
     /// <summary>true = ninguém responsável disponível: toca para todos da empresa.</summary>

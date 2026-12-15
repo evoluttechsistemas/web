@@ -6,6 +6,18 @@
 }
 .lg-area * { box-sizing: border-box; }
 
+/* Arrastar o cartão (ligacao-arrastar.js): a posição escolhida fica em --lg-x / --lg-y.
+   O clamp segura o cartão dentro da tela mesmo se a janela do HELP diminuir depois. */
+.lg-movida .lg-area {
+    left: clamp(8px, var(--lg-x), calc(100vw - min(360px, 100vw - 32px) - 8px));
+    top: clamp(8px, var(--lg-y), calc(100vh - 230px));
+    right: auto; bottom: auto;
+}
+.lg-card { cursor: grab; touch-action: none; }
+.lg-card button { cursor: pointer; }
+.lg-arrastando .lg-card { cursor: grabbing; user-select: none; }
+.lg-arrastando .lg-area { transition: none; }
+
 .lg-card {
     position: relative; overflow: hidden; padding: 16px 16px 14px; border-radius: 18px;
     background: linear-gradient(160deg, #0F3B2E 0%, #0B1F1A 75%); color: #fff;
@@ -18,6 +30,29 @@
 .lg-texto { min-width: 0; flex: 1 1 auto; }
 .lg-rotulo { margin: 0; color: #9FD8C2; font-size: .74rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
 .lg-card--ativa .lg-rotulo { color: #A9C1E4; }
+/* Setor = nome da conexão de WhatsApp que recebeu a ligação. É a informação principal do cartão:
+   faixa grande no topo, de ponta a ponta (cores EvolutTech). */
+.lg-setor {
+    margin: -16px -16px 14px; padding: 10px 16px 12px;
+    background: linear-gradient(135deg, #0196AA 0%, #156494 100%); color: #F0FEFD;
+    border-bottom: 1px solid rgba(240, 254, 253, .25);
+}
+.lg-setor { position: relative; padding-right: 44px; }
+.lg-mover {
+    position: absolute; top: 10px; right: 12px; width: 26px; height: 26px; border-radius: 8px;
+    display: grid; place-items: center; color: #F0FEFD; background: rgba(240, 254, 253, .16); font-size: .8rem; opacity: .85;
+}
+.lg-card:hover .lg-mover { opacity: 1; background: rgba(240, 254, 253, .26); }
+.lg-card--ativa .lg-setor { background: linear-gradient(135deg, #156494 0%, #0E4A6E 100%); }
+.lg-setor-rotulo {
+    display: block; font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .9;
+}
+.lg-setor-nome {
+    display: flex; align-items: center; gap: 10px; margin-top: 2px;
+    font-size: 1.6rem; font-weight: 900; line-height: 1.1; letter-spacing: .02em; text-transform: uppercase;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lg-setor-nome i { font-size: 1.15rem; opacity: .9; flex: 0 0 auto; }
 .lg-nome { margin: 3px 0 0; font-size: 1.05rem; font-weight: 800; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lg-detalhe { margin: 3px 0 0; font-size: .8rem; color: #CFE3DA; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lg-card--ativa .lg-detalhe { color: #C4D4EC; }

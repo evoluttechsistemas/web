@@ -15,6 +15,14 @@
         @foreach (var c in Tocando)
         {
             <div class="lg-card lg-card--tocando" @key="c.CallId">
+                @if (c.Setor.Length > 0)
+                {
+                    <div class="lg-setor" title="Ligaram no número de WhatsApp do setor @c.Setor">
+                        <span class="lg-setor-rotulo">Ligação para o setor</span>
+                        <span class="lg-setor-nome"><i class="fa-solid fa-building"></i> @c.Setor</span>
+                        <span class="lg-mover" title="Arraste para mover o cartão · duplo clique volta para o canto"><i class="fa-solid fa-grip"></i></span>
+                    </div>
+                }
                 <div class="lg-topo">
                     <span class="lg-sonar"><span class="lg-avatar"><i class="fa-solid fa-phone"></i></span></span>
                     <div class="lg-texto">
@@ -47,6 +55,14 @@
         {
             var emCurso = Atual.Estado == "ativa";
             <div class="lg-card lg-card--ativa" @key="@("ativa-" + Atual.CallId)">
+                @if (Atual.Setor.Length > 0)
+                {
+                    <div class="lg-setor">
+                        <span class="lg-setor-rotulo">@(Atual.Recebida ? "Ligação do setor" : "Ligando pelo setor")</span>
+                        <span class="lg-setor-nome"><i class="fa-solid fa-building"></i> @Atual.Setor</span>
+                        <span class="lg-mover" title="Arraste para mover o cartão · duplo clique volta para o canto"><i class="fa-solid fa-grip"></i></span>
+                    </div>
+                }
                 <div class="lg-topo">
                     <span class="lg-avatar @(emCurso ? "lg-avatar--ativa" : "")"><i class="fa-solid fa-phone-volume"></i></span>
                     <div class="lg-texto">
@@ -162,7 +178,8 @@
                 if (Tocando.Count > 0 && (novas.Count > 0 || !_tocando))
                 {
                     var c = novas.FirstOrDefault() ?? Tocando[0];
-                    await js.InvokeVoidAsync("tocar", $"📞 Ligação de {c.NomeExibicao}",
+                    var titulo = c.Setor.Length > 0 ? $"📞 {c.Setor.ToUpperInvariant()} · Ligação de {c.NomeExibicao}" : $"📞 Ligação de {c.NomeExibicao}";
+                    await js.InvokeVoidAsync("tocar", titulo,
                         c.CodTicket > 0 ? $"Ticket #{c.CodTicket} · {LigacaoFormato.Telefone(c.Telefone)}" : LigacaoFormato.Telefone(c.Telefone));
                     _tocando = true;
                 }
