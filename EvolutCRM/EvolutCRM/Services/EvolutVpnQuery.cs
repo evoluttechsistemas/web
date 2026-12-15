@@ -167,14 +167,16 @@ public sealed partial class EvolutVpnService
         if(consulta&&linhas.Count==q.Limite)limitada=true;
         return new(q.Campos,linhas,Convert.ToHexString(hash.GetHashAndReset()),limitada,abreviado,volume);
     }
-    private static async Task<long> IniciarLog(SqlConnection db,DestinoQuery a,QueryComando q,string texto,string motivo,bool gravar,CancellationToken ct,bool exportar=false){
+    private static Task<long> IniciarLog(SqlConnection db,DestinoQuery a,QueryComando q,string texto,string motivo,bool gravar,CancellationToken ct,bool exportar=false) =>
+        IniciarLog(db,a,q.Tabela,q.Operacao,texto,motivo,gravar,ct,exportar);
+    private static async Task<long> IniciarLog(SqlConnection db,DestinoQuery a,string Tabela,QueryComando.Acao acao,string texto,string motivo,bool gravar,CancellationToken ct,bool exportar=false){
         try{
             return await db.ExecuteScalarAsync<long>(new CommandDefinition("""
                 INSERT dbo.EvolutVPN_QueryLog(CodEmp,CodCliente,DispositivoId,Usuario,Banco,Instancia,Ip,Operacao,Tabela,ComandoHash,Motivo,Situacao)
                 VALUES(@Empresa,@Cliente,@Id,@Usuario,@Banco,@Instancia,@Ip,@op,@Tabela,@hash,@motivo,N'Iniciada');
                 SELECT CONVERT(bigint,SCOPE_IDENTITY());
-                """,new{a.Empresa,a.Cliente,a.Id,a.Usuario,a.Banco,a.Instancia,a.Ip,q.Tabela,hash=ResumoQuery(texto),motivo,
-                    op=exportar?"Excel":gravar?q.Operacao.ToString():q.Operacao==QueryComando.Acao.Consultar?"Consultar":"Prévia "+q.Operacao},commandTimeout:5,cancellationToken:ct));
+                """,new{a.Empresa,a.Cliente,a.Id,a.Usuario,a.Banco,a.Instancia,a.Ip,Tabela,hash=ResumoQuery(texto),motivo,
+                    op=exportar?"Excel":gravar?acao.ToString():acao==QueryComando.Acao.Consultar?"Consultar":"Prévia "+acao},commandTimeout:5,cancellationToken:ct));
         }catch(SqlException ex) when(ex.Number==208){throw new Aviso("Execute o script da auditoria Query no banco do Help antes de consultar.");}
     }
     private static Task<int> FecharLog(SqlConnection db,long id,string status,int? total)=>

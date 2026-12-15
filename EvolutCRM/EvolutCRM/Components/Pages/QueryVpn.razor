@@ -21,7 +21,7 @@
             @if(catalogo.Permissoes.Alterar){<span>Alteração</span>}
             @if(catalogo.Permissoes.Excluir){<span>Exclusão</span>}</div>
         </div>
-        <div class="qtrabalho">
+        <div class="qtrabalho"><div>
                 <section>
                     <div class="qbarra">
                         <h2>Editor SQL</h2>
@@ -113,6 +113,79 @@
                         }
                     </section>
                 }
+            </div>
+            <section class="qparam" aria-label="Parâmetros do cliente">
+                <div class="qbarra">
+                    <h2>Parâmetros</h2>
+                    <small>@(catalogo.Permissoes.Alterar?"Consulta e alteração":"Somente consulta")</small>
+                </div>
+                <fieldset disabled="@ocupado">
+                @if(paramSelecionado is not {} item){
+                    <form @onsubmit="()=>BuscarParam(0)" @onsubmit:preventDefault>
+                        <label>Nome do parâmetro
+                            <input type="search" maxlength="120" placeholder="Buscar por nome" @bind="filtroParam" @bind:event="oninput" />
+                        </label>
+                        <div class="qbarra">
+                            <select aria-label="Grupo de parâmetros" @bind="grupoParam">
+                                <option value="">Todos os grupos</option>
+                                @foreach(var g in gruposParam){<option value="@g">@g</option>}
+                            </select>
+                            <button class="qprincipal" type="submit">Buscar</button>
+                        </div>
+                    </form>
+                    @if(paginaParam is {} dadosParam){
+                        <div class="qlista">
+                            @foreach(var linha in dadosParam.Itens){
+                                <button @onclick="()=>SelecionarParam(linha)">
+                                    <b>@linha.Parametro</b>
+                                    <small>Emp. @linha.CodEmp · @linha.Grupo · Cód. @linha.Codigo</small>
+                                    <span>@(linha.Valor??"NULL")</span>
+                                </button>
+                            }
+                        </div>
+                        @if(dadosParam.Itens.Count==0){<p>Nenhum parâmetro disponível nesta página.</p>}
+                        <div class="qbarra qpag">
+                            <button disabled="@(indiceParam==0)" @onclick="()=>BuscarParam(indiceParam-1)">Anterior</button>
+                            <small>Página @(indiceParam+1)</small>
+                            <button disabled="@(!dadosParam.Mais)" @onclick="()=>BuscarParam(indiceParam+1)">Próxima</button>
+                        </div>
+                    }else{
+                        <p class="qnota">Busque pelo nome ou deixe em branco para listar. Até 50 registros por página. Parâmetros protegidos são omitidos.</p>
+                    }
+                }else{
+                    <button @onclick="VoltarParam">← Voltar à lista</button>
+                    <h3>@item.Parametro</h3>
+                    <small>Empresa @item.CodEmp · @item.Grupo · Cód. @item.Codigo</small>
+                    <p>@item.Descricao</p>
+                    @if(!catalogo.Permissoes.Alterar || item.Valor?.Length>2000){
+                        <strong>Valor atual</strong><pre>@(item.Valor??"NULL")</pre>
+                        @if(item.Valor?.Length>2000){<p>Valor abreviado. Edição indisponível.</p>}
+                    }else if(revisaoParam is {} rev){
+                        <div class="qaviso">
+                            <b>@(rev.Replicar?"Replicar":"Alterar") · @rev.Linhas.Length empresa(s) · @catalogo.Destino.Banco</b>
+                            <div class="qatuais">
+                                @foreach(var reg in rev.Linhas){<div>Emp. @reg.CodEmp · @(reg.Valor??"NULL")</div>}
+                            </div>
+                            <strong>Novo valor</strong><pre>@(rev.Valor.Length==0?"(vazio)":rev.Valor)</pre>
+                        </div>
+                        <label>Motivo da alteração<input maxlength="200" @bind="motivoParam" @bind:event="oninput" /></label>
+                        <label>Digite ALTERAR para confirmar<input autocomplete="off" @bind="confirmacaoParam" @bind:event="oninput" /></label>
+                        <div class="qbarra">
+                            <button @onclick="CancelarParam">Cancelar</button>
+                            <button class="qprincipal" disabled="@(motivoParam.Trim().Length<5||confirmacaoParam!="ALTERAR")" @onclick="SalvarParam">Confirmar alteração</button>
+                        </div>
+                    }else{
+                        <label>Valor<textarea rows="2" maxlength="2000" @bind="valorParam" spellcheck="false"></textarea></label>
+                        <div class="qbarra">
+                            <button class="qprincipal" @onclick="()=>RevisarParam(false)">Alterar empresa @item.CodEmp</button>
+                            <button @onclick="()=>RevisarParam(true)">Replicar para todas</button>
+                        </div>
+                        <p class="qnota">Revise antes de confirmar. A replicação afeta as empresas deste banco que já têm esse parâmetro.</p>
+                    }
+                }
+                @if(avisoParam.Length>0){<p role="status">@avisoParam</p>}
+                </fieldset>
+            </section>
         </div>
     }
 </main>
@@ -168,7 +241,7 @@
         using var tempo=new CancellationTokenSource(TimeSpan.FromSeconds(40));
         prazo=tempo;
         try{await executar(tempo.Token);}
-        catch(UnauthorizedAccessException){catalogo=null;erro="Sessão ou permissão insuficiente para esta operação.";}
+        catch(UnauthorizedAccessException){catalogo=null;VoltarParam();paginaParam=null;gruposParam=[];LimparResultado();erro="Sessão ou permissão insuficiente para esta operação.";}
         catch(EvolutVpnService.Aviso e){erro=e.Message;}
         catch(OperationCanceledException e){erro=cancelado?"Consulta cancelada.":$"Tempo esgotado durante a {e.Data["EtapaQuery"]??"operação"}.";}
         catch(Exception e){
@@ -188,4 +261,41 @@
         }
         finally{prazo=null;ocupado=gravando=false;}
     }
+    EvolutVpnService.PaginaParam? paginaParam;
+    EvolutVpnService.ParamLoja? paramSelecionado;
+    EvolutVpnService.RevisaoParam? revisaoParam;
+    string[] gruposParam=[];
+    string filtroParam="",grupoParam="",valorParam="",motivoParam="",confirmacaoParam="",avisoParam="";
+    string ultimoFiltro="",ultimoGrupo="";
+    int indiceParam;
+    void CancelarParam(){revisaoParam=null;motivoParam=confirmacaoParam="";}
+    void VoltarParam(){CancelarParam();paramSelecionado=null;valorParam="";}
+    void SelecionarParam(EvolutVpnService.ParamLoja item){
+        if(ocupado)return;
+        CancelarParam();avisoParam="";paramSelecionado=item;valorParam=item.Valor??"";
+    }
+    Task BuscarParam(int pagina)=>Rodar(async ct=>{
+        avisoParam="";
+        var filtro=filtroParam;
+        var grupo=grupoParam;
+        if(filtro!=ultimoFiltro||grupo!=ultimoGrupo)pagina=0;
+        paginaParam=await Vpn.ListarParametros(catalogo!,filtro,grupo,pagina,ct);
+        indiceParam=pagina;ultimoFiltro=filtro;ultimoGrupo=grupo;gruposParam=paginaParam.Grupos;
+    });
+    Task RevisarParam(bool todas)=>Rodar(async ct=>{
+        if(catalogo?.Permissoes.Alterar!=true||paramSelecionado==null)throw new UnauthorizedAccessException();
+        CancelarParam();
+        revisaoParam=await Vpn.RevisarParametro(catalogo,paramSelecionado,valorParam,todas,ct);
+    });
+    Task SalvarParam()=>Rodar(async ct=>{
+        if(catalogo?.Permissoes.Alterar!=true)throw new UnauthorizedAccessException();
+        if(revisaoParam is not {} rev||confirmacaoParam!="ALTERAR"||motivoParam.Trim().Length<5)return;
+        var motivoSalvo=motivoParam;
+        CancelarParam();
+        avisoParam=await Vpn.GravarParametro(catalogo,rev,motivoSalvo,ct);
+        VoltarParam();
+        paginaParam=null;
+        paginaParam=await Vpn.ListarParametros(catalogo,ultimoFiltro,ultimoGrupo,indiceParam,ct);
+    },true);
+
 }
