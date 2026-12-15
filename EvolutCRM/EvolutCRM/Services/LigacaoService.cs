@@ -212,6 +212,7 @@ public class LigacaoService : BackgroundService
             CodCliente = t.Value.CodCliente,
             NomeCliente = t.Value.NomeCliente,
             Responsavel = t.Value.Responsavel,
+            Setor = await NomeDaInstanciaAsync(inst),
             Atendente = u,
             Destinatarios = new() { u },
             Estado = "chamando",
@@ -564,6 +565,7 @@ public class LigacaoService : BackgroundService
         try
         {
             c.CodEmp = await EmpresaDaInstanciaAsync(inst);
+            c.Setor = await NomeDaInstanciaAsync(inst);
             if (c.Telefone.Length >= 10)
             {
                 var t = await BuscarTicketAbertoAsync(c.Telefone, c.CodEmp);
@@ -879,6 +881,26 @@ VALUES
         var emp = v is null or DBNull ? 2 : Convert.ToInt32(v);
         _empresaDaInstancia[inst] = emp;
         return emp;
+    }
+
+    /// <summary>Nome da conexão de WhatsApp (WhatsAppInstancia.Nome), mostrado no cartão da ligação como o setor.</summary>
+    protected virtual async Task<string> NomeDaInstanciaAsync(int inst)
+    {
+        try
+        {
+            await using var conn = new SqlConnection(_conn);
+            await conn.OpenAsync();
+            await using var cmd = new SqlCommand("SELECT Nome FROM WhatsAppInstancia WITH (NOLOCK) WHERE Codigo = @c", conn);
+            cmd.Parameters.AddWithValue("@c", inst);
+            var v = await cmd.ExecuteScalarAsync();
+            var nome = v is null or DBNull ? "" : Convert.ToString(v)!.Trim();
+            if (nome.Length > 0) return nome;
+        }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[LIGACAO] Não deu para ler o nome da conexão {inst}: {ex.Message}");
+        }
+        return Sessao(inst)?.Nome?.Trim() ?? "";
     }
 
     private const string LimpaTel =
