@@ -68,7 +68,7 @@ public sealed partial class UsuarioService(ILogger<UsuarioService> log, IConfigu
     internal const string LojaSql = """
         SELECT TOP (2) CONVERT(int,u.Codigo), CONVERT(int,ISNULL(u.CodVendedor,0)), u.Usuario, CONVERT(int,e.Codigo)
 
-        """ + UsuarioAtivo + " AND CONVERT(varbinary(max),CONVERT(nvarchar(max),u.Senha))=CONVERT(varbinary(max),@senha)";
+        """ + UsuarioAtivo + " AND CONVERT(varbinary(max),CONVERT(nvarchar(max),u.Senha)) IN (CONVERT(varbinary(max),@senha),CONVERT(varbinary(max),@senhaOriginal))";
     internal static string? Documento(string? valor)
     {
         if(string.IsNullOrWhiteSpace(valor) || valor.Length>24) return null;
@@ -106,8 +106,10 @@ public sealed partial class UsuarioService(ILogger<UsuarioService> log, IConfigu
             await using var cmd=new SqlCommand(LojaSql,db){CommandTimeout=6};
             cmd.Parameters.Add("@cnpj",SqlDbType.VarChar,14).Value=cnpj;
             cmd.Parameters.Add("@instancia",SqlDbType.NVarChar,128).Value=destino.Instancia;
-            cmd.Parameters.Add("@nome",SqlDbType.NVarChar,150).Value=usuario.Trim();
-            cmd.Parameters.Add("@senha",SqlDbType.NVarChar,256).Value=senha;
+            cmd.Parameters.Add("@nome",SqlDbType.NVarChar,150).Value=usuario.Trim().ToUpperInvariant();
+            cmd.Parameters.Add("@senha",SqlDbType.NVarChar,256).Value=senha.ToUpperInvariant();
+            // Senhas antigas com letras minúsculas só são aceitas com a grafia original.
+            cmd.Parameters.Add("@senhaOriginal",SqlDbType.NVarChar,256).Value=senha;
             await db.OpenAsync(ct);
             await using var r=await cmd.ExecuteReaderAsync(ct);
             if(!await r.ReadAsync(ct)) return null;

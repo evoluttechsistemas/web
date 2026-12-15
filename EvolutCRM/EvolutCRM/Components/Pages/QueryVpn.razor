@@ -1,0 +1,191 @@
+@implements IDisposable
+@inject IJSRuntime JS
+@inject EvolutVpnService Vpn
+@inject ILogger<QueryVpn> Log
+@using Microsoft.Data.SqlClient
+
+<main class="queryvpn">
+    <div class="qbarra">
+        <button @onclick="Voltar" disabled="@ocupado">← @(Ticket>0?"Computadores":"EvolutVPN")</button>
+        <h1>Query <span>SQL Server</span></h1>
+        <strong>@Servidor.Empresa · Cód. @Servidor.Codigo</strong>
+    </div>
+    @if (erro.Length>0){<p class="qerro" role="alert">@erro</p>}
+    @if (catalogo is null){
+        @if(ocupado){<p role="status">Abrindo editor para @Servidor.Empresa…</p>}
+        else{<button @onclick="Carregar">Tentar novamente</button>}
+    }else{
+        <div class="qdestino">
+            <div><b>@catalogo.Destino.Banco</b> · @catalogo.Destino.Instancia · @catalogo.Destino.Ip</div>
+            <div class="qpills"><span>Consulta</span>
+            @if(catalogo.Permissoes.Alterar){<span>Alteração</span>}
+            @if(catalogo.Permissoes.Excluir){<span>Exclusão</span>}</div>
+        </div>
+        <div class="qtrabalho">
+                <section>
+                    <div class="qbarra">
+                        <h2>Editor SQL</h2>
+                        <button @onclick="()=>Editar(string.Empty)" disabled="@ocupado">Limpar editor</button>
+                        @if(ocupado){<button @onclick="Cancelar" disabled="@gravando">Cancelar</button>}
+                        else{<button class="qprincipal" @onclick="()=>Executar(false)" disabled="@(string.IsNullOrWhiteSpace(texto))">▶ Executar / revisar</button>}
+                    </div>
+                    <textarea placeholder="SELECT * FROM Empresa" aria-label="Editor SQL" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="6000" rows="6"
+                        value="@texto" @oninput="e=>Editar(e.Value?.ToString()??string.Empty)" disabled="@ocupado"></textarea>
+                    <details class="qguia">
+                        <summary>Ajuda · 1 comando por vez · até 200 linhas · conexão 15 s · leitura 8 s</summary>
+                        <p>Use TOP, WHERE, AND, LIKE, IS NULL e ORDER BY. Não são aceitos comentários, junções, funções ou comandos em lote.</p>
+                        <code>SELECT TOP 50 Codigo, Nome FROM Cliente WHERE Nome LIKE 'MAR%' ORDER BY Nome</code>
+                        @if(catalogo.Permissoes.Alterar){<code>UPDATE Cliente SET Bairro = 'Centro' WHERE Codigo = 123</code>}
+                        @if(catalogo.Permissoes.Excluir){<code>DELETE FROM Cliente WHERE Codigo = 123</code>}
+                        <p>Alteração e exclusão exigem igualdade em todas as colunas da chave primária. As permissões são verificadas em cada execução. O registro de auditoria fica no Help.</p>
+                    </details>
+                </section>
+                @if(ocupado){<p role="status">@(gravando?"Confirmando operação…":"Consultando a loja…")</p>}
+                @if(resultado!=null){
+                    <section>
+                        <div class="qbarra"><h2>@(resultado.Revisao==null?"Resultado":"Revise antes de confirmar") · @resultado.Comando.Tabela</h2>
+                        @if(resultado.Revisao==null && resultado.Dados?.Linhas.Count>0){
+                            <button class="qprincipal" disabled="@ocupado" @onclick="Exportar">↓ Exportar Excel</button>
+                        }
+                        </div>
+                        <p role="status">@resultado.Mensagem</p>
+                        @if(resultado.Dados is {} dados){
+                            @if(resultado.Revisao==null){
+                                @if(dados.VolumeAtingido){<p class="qnota">Limite de volume atingido. Use um filtro ou selecione menos colunas.</p>}
+                                else if(dados.Linhas.Count==resultado.Comando.Limite){<p class="qnota">A consulta atingiu o limite de @resultado.Comando.Limite linhas. Pode haver mais registros.</p>}
+                                @if(dados.TextoAbreviado){<p class="qnota">Alguns textos foram abreviados em 256 caracteres na consulta e no Excel.</p>}
+                                @if(celula is {} detalhe){
+                                    <div class="qvalor" role="region" aria-label="Conteúdo da célula">
+                                        <div class="qbarra"><b>@detalhe.Nome · linha @detalhe.Linha</b>
+                                            <button @onclick="()=>celula=null">Fechar</button>
+                                        </div>
+                                        <pre>@detalhe.Valor</pre>
+                                    </div>
+                                }
+                                <div class="qdados qresultado" tabindex="0" role="region" aria-label="Resultados da consulta"><table>
+                                    <thead><tr>@foreach(var c in dados.Colunas){<th>@c</th>}</tr></thead>
+                                    <tbody>
+                                    @for(int i=0;i<dados.Linhas.Count;i++){
+                                        int linha=i+1;
+                                        var valores=dados.Linhas[i];
+                                        <tr>
+                                        @for(int j=0;j<valores.Length;j++){
+                                            string nome=dados.Colunas[j],valor=valores[j];
+                                            <td>
+                                            @if(valor.Length>28 || valor.Contains('\n') || valor.Contains('\r') || valor.Contains('\t')){
+                                                <button class="qexpandir" title="Ver conteúdo de @nome" @onclick="()=>celula=(nome,linha,valor)">@valor</button>
+                                            }
+                                            else{<span>@valor</span>}
+                                            </td>
+                                        }
+                                        </tr>
+                                    }
+                                    </tbody>
+                                </table></div>
+                            }else{
+                                var cmd=resultado.Comando;
+                                bool excluir=cmd.Operacao==QueryComando.Acao.Excluir;
+                                <div class="qaviso">
+                                    <b>@(excluir?"Excluir definitivamente":"Alterar") · @Servidor.Empresa · @catalogo.Destino.Banco</b>
+                                    @foreach(var chave in cmd.Chaves){
+                                        <div>@chave = @dados.Linhas[0][Array.IndexOf(dados.Colunas,chave)]</div>
+                                    }
+                                    @foreach(var m in cmd.Mudancas){
+                                        <div>@m.Key · @dados.Linhas[0][Array.IndexOf(dados.Colunas,m.Key)] → <b>@m.Value</b></div>
+                                    }
+                                </div>
+                                <details open="@excluir">
+                                    <summary>Registro atual</summary>
+                                    <div class="qdados"><table><tbody>
+                                    @for(int i=0;i<dados.Colunas.Length;i++){<tr><th>@dados.Colunas[i]</th><td>@dados.Linhas[0][i]</td></tr>}
+                                    </tbody></table></div>
+                                </details>
+                                @if(revisaoAlterada){
+                                    <p class="qaviso">O comando foi editado. Execute novamente para revisar antes de confirmar.</p>
+                                }
+                                <label>Motivo ou chamado<input maxlength="200" disabled="@revisaoAlterada" placeholder="Informe o motivo sem incluir senhas" @bind="motivo" @bind:event="oninput" /></label>
+                                <label>Digite @Palavra para confirmar em até 2 minutos<input autocomplete="off" disabled="@revisaoAlterada" @bind="palavra" @bind:event="oninput" /></label>
+                                <div class="qbarra">
+                                    <button disabled="@ocupado" @onclick="LimparResultado">Cancelar</button>
+                                    <button class="qperigo" disabled="@(ocupado||revisaoAlterada||motivo.Trim().Length<5||palavra!=Palavra)" @onclick="()=>Executar(true)">@(excluir?"Confirmar exclusão":"Confirmar alteração")</button>
+                                </div>
+                            }
+                        }
+                    </section>
+                }
+        </div>
+    }
+</main>
+
+@code {
+    [Parameter] public int Empresa {get;set;}
+    [Parameter] public int Ticket {get;set;}
+    [Parameter,EditorRequired] public EvolutVpnService.Equipamento Servidor {get;set;}=default!;
+    [Parameter] public EventCallback Fechar {get;set;}
+    EvolutVpnService.Catalogo? catalogo;
+    EvolutVpnService.ResultadoQuery? resultado;
+    (string Nome,int Linha,string Valor)? celula;
+    string texto="",textoExecutado="",erro="",motivo="",palavra="";
+    string Palavra=>resultado?.Comando.Operacao==QueryComando.Acao.Excluir?"EXCLUIR":"ALTERAR";
+    bool ocupado,gravando,encerrado,cancelado;
+    CancellationTokenSource? prazo;
+    protected override Task OnInitializedAsync()=>Carregar();
+    Task Voltar()=>Fechar.InvokeAsync();
+    bool revisaoAlterada;
+    void Editar(string valor){
+        if(ocupado || valor==texto)return;
+        texto=valor;
+        if(resultado?.Revisao!=null){
+            revisaoAlterada=true;
+            motivo=palavra="";
+        }
+    }
+    void LimparResultado(){celula=null;resultado=null;revisaoAlterada=false;textoExecutado="";erro=motivo=palavra="";}
+    void Cancelar(){cancelado=true;prazo?.Cancel();}
+    public void Dispose(){encerrado=true;Cancelar();}
+    Task Exportar()=>Rodar(async ct=>{
+        var atual=resultado!;
+        var bytes=await Vpn.ExcelQuery(catalogo!,atual,textoExecutado,ct);
+        using var arquivo=new DotNetStreamReference(new MemoryStream(bytes));
+        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=1");
+        await js.InvokeVoidAsync("baixar",ct,arquivo,$"Query-{Servidor.Codigo}-{atual.Comando.Tabela}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx");
+    });
+    Task Carregar()=>Rodar(async ct=>{
+        catalogo=await Vpn.AbrirEditor(Empresa,Servidor.Codigo,Servidor.Id,ct,Ticket);
+    });
+    Task Executar(bool confirmar){
+        if(ocupado||catalogo==null)return Task.CompletedTask;
+        var previa=resultado?.Revisao;
+        if(confirmar&&(revisaoAlterada||previa==null||previa.Texto!=texto||palavra!=Palavra||motivo.Trim().Length<5))return Task.CompletedTask;
+        string justificativa=motivo,comando=texto;
+        LimparResultado();
+        textoExecutado=comando;
+        return Rodar(async ct=>resultado=await Vpn.RodarQuery(catalogo,comando,confirmar?previa:null,justificativa,ct),confirmar);
+    }
+    async Task Rodar(Func<CancellationToken,Task> executar,bool gravar=false){
+        if(ocupado||encerrado)return;
+        cancelado=false;ocupado=true;gravando=gravar;erro="";
+        using var tempo=new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        prazo=tempo;
+        try{await executar(tempo.Token);}
+        catch(UnauthorizedAccessException){catalogo=null;erro="Sessão ou permissão insuficiente para esta operação.";}
+        catch(EvolutVpnService.Aviso e){erro=e.Message;}
+        catch(OperationCanceledException e){erro=cancelado?"Consulta cancelada.":$"Tempo esgotado durante a {e.Data["EtapaQuery"]??"operação"}.";}
+        catch(Exception e){
+            var etapa=e.Data["EtapaQuery"] as string??"operação no Help";
+            Log.LogWarning("Falha na Query. Dispositivo {Dispositivo}, etapa {Etapa}, tipo {Tipo}, SQL {Numero}",Servidor.Id,etapa,e.GetType().Name,(e as SqlException)?.Number);
+            erro=(e as SqlException)?.Number switch{
+                8649=>"Consulta muito pesada. Filtre por código ou reduza os dados solicitados.",
+                547=>"Há registros vinculados ou uma restrição do banco impede a operação.",
+                2627 or 2601=>"Já existe um registro com essa chave.",
+                8152 or 2628=>"Um dos valores excede o tamanho da coluna.",
+                245 or 8114 or 241 or 242=>"Confira os tipos de dados, as datas e os números.",
+                1205=>$"Conflito entre transações durante a {etapa} (SQL 1205). Tente novamente.",
+                1222=>$"Outra transação manteve um bloqueio durante a {etapa} (SQL 1222). Tente novamente.",
+                -2=>$"Tempo esgotado durante a {etapa} (SQL -2).",
+                _=>"Não foi possível concluir. Confira a VPN, a configuração da loja e a auditoria do Help."
+            };
+        }
+        finally{prazo=null;ocupado=gravando=false;}
+    }
+}

@@ -1,0 +1,69 @@
+@page
+@model VendaAfvModel
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Venda AFV · EvolutComercial</title>
+<partial name="_AppIcons" />
+<link rel="stylesheet" href="~/menu.css" asp-append-version="true">
+<link rel="stylesheet" href="~/afv.css" asp-append-version="true">
+<script src="~/afv.js" asp-append-version="true" defer></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a asp-page="/Menu" class="back">← Menu</a>
+<a class="brand" asp-page="/Menu"><img src="~/marca.svg" alt="" width="32" height="32"><span>Evolut<b>Comercial</b></span></a>
+<span class="user">@User.Identity?.Name</span>
+<form method="post" asp-page="/Index" asp-page-handler="Sair"><button class="exit">Sair</button></form>
+</div></header>
+<main class="wrap">
+@if(Model.Erro!=null){<p role="alert">@Model.Erro</p>}
+else{
+<div class="intro"><h1>Nova venda AFV</h1><small>Empresa @Model.Empresa · @User.Identity?.Name · @(Model.Vendedor>0?"Vendedor "+Model.Vendedor:"Sem vendedor vinculado")</small></div>
+<form method="post" id="pedido" data-chave="@Model.Chave" autocomplete="off">
+<div>
+<section>
+<div class="between"><h2>Cliente</h2><button type="button" id="clientes">Buscar cliente</button></div>
+<div id="cliente">Selecione quem está comprando.</div>
+</section>
+<section>
+<div class="between"><h2>Produtos <small id="contagem"></small></h2><button class="primary" type="button" id="produtos">＋ Adicionar</button></div>
+<div id="itens"></div>
+</section>
+</div>
+<section>
+<h2>Fechamento</h2>
+<label for="forma">Pagamento</label>
+<div class="pag"><select required id="forma" disabled></select><button type="button" id="atualizar" aria-label="Atualizar formas de pagamento">↻</button></div>
+<label for="modalidade">Recebimento</label>
+<select id="modalidade"><option value="R">Retirada na loja</option><option value="E">Entrega no endereço do cliente</option></select>
+<label for="nota">Observações <small>Opcional</small></label>
+<textarea id="nota" rows="2" maxlength="150" placeholder="Ex. Entregar à tarde"></textarea>
+<div class="total between"><b>Total</b><strong id="total"></strong></div>
+<p id="alerta" role="alert"></p>
+<button class="primary largo" id="revisar">Revisar pedido →</button>
+</section>
+</form>
+<section id="sucesso" hidden role="status"><h2></h2><p></p><a asp-page="/VendaAfv" class="primary">Nova venda</a></section>
+<section>
+<div class="between"><h2>Meus pedidos <small>Últimos 7 dias</small></h2><button type="button" id="reler">Atualizar</button></div>
+<div id="recentes"></div>
+</section>
+<dialog id="busca" aria-labelledby="titulo">
+<div class="between"><h2 id="titulo"></h2><button data-fechar aria-label="Fechar busca">×</button></div>
+<input type="search" id="termo" aria-label="Pesquisar" maxlength="80" autocomplete="off" autofocus>
+<small id="aviso" role="status"></small>
+<div id="resultados"></div>
+</dialog>
+<dialog id="revisao" aria-labelledby="rever">
+<h2 id="rever">Confira a venda</h2>
+<div id="resumo"></div>
+<p id="erro" role="alert"></p>
+<div class="between"><button data-fechar id="editar">Editar</button><button id="confirmar" class="primary">Enviar ao PDV</button></div>
+</dialog>
+}
+</main>
+</body>
+</html>

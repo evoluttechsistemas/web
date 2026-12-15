@@ -13,6 +13,8 @@ public sealed class IndexModel(UsuarioService usuarios, LimiteLogin limite) : Pa
 {
     [BindProperty] public string Cnpj { get; set; } = "";
     [BindProperty] public string Usuario { get; set; } = "";
+    [BindProperty] public bool Lembrar { get; set; }
+    public const int DiasLembrar = 30;
     public string? Erro { get; private set; }
     public bool Autenticado => User.Identity?.IsAuthenticated == true;
 
@@ -47,7 +49,10 @@ public sealed class IndexModel(UsuarioService usuarios, LimiteLogin limite) : Pa
                 new Claim("CNPJ",pessoa.CNPJ), new Claim("Vinculo",pessoa.Vinculo),
                 new Claim("Vendedor",pessoa.CodVendedor.ToString())
             },CookieAuthenticationDefaults.AuthenticationScheme);
-            await HttpContext.SignInAsync(new ClaimsPrincipal(identidade));
+            var sessao = new AuthenticationProperties { IsPersistent = Lembrar };
+            if (Lembrar)
+                sessao.ExpiresUtc = DateTimeOffset.UtcNow.AddDays(DiasLembrar);
+            await HttpContext.SignInAsync(new ClaimsPrincipal(identidade), sessao);
             return RedirectToPage("/Menu");
         }
         catch(LoginIndisponivel)

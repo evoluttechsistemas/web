@@ -98,3 +98,11 @@ code{color:#055a66;white-space:nowrap;font-size:12px}
 }
 @media(max-width:600px){.linha>*{width:100%}.lista{padding:12px}}
 .comandos button.excluir{background:#a43126;color:white;border-color:#a43126}.comandos button.excluir.leve{background:white;color:#a43126}.comandos button.excluir:hover{background:#862419;color:white}
+
+.equipamento.qservidor>.dados{background:#f3f9fe;box-shadow:inset 4px 0 #156494}
+.equipamento.qestacao>.dados{box-shadow:inset 4px 0 #0196aa}
+.maquina .qpapel{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;line-height:18px;letter-spacing:.03em;text-transform:uppercase;border-radius:6px;padding:4px 9px;margin-bottom:4px}
+.qservidor .qpapel{color:white;background:#156494;border:1px solid #156494}
+.qestacao .qpapel{color:#075f6a;background:#f0fefd;border:1px solid #8ad3dc}
+.maquina .qpapel svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.maquina b,.maquina small{display:block}

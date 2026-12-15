@@ -1,0 +1,49 @@
+.queryvpn{--azul:#156494;--turq:#0196AA;--linha:#cce4ed;color:#163b55;background:#F0FEFD;border-radius:15px;padding:18px;font:14px/1.5 'Segoe UI',sans-serif;min-width:0}
+.queryvpn *{box-sizing:border-box}
+.qbarra,.qdestino,.qpills{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qbarra strong,.qbarra h2{margin-right:auto}
+.qbarra strong{margin-left:auto;margin-right:0}
+.queryvpn h1,.queryvpn h2{color:var(--azul);margin:0;font-weight:700;font-size:21px}
+.queryvpn h2{font-size:16px;margin-right:auto}
+.queryvpn h1 span,.queryvpn small{font-size:12px;color:#517087}
+.qdestino{margin:16px 0;padding:12px 16px;justify-content:space-between;color:white;background:linear-gradient(115deg,#156494,#007c91);border-radius:12px}
+.qpills span{padding:3px 10px;font-size:12px;border-radius:18px;background:#f0fefd;color:#145772}
+
+.qtrabalho{min-width:0}
+.queryvpn section{background:white;border:1px solid var(--linha);border-radius:12px;padding:15px;margin-bottom:12px;min-width:0}
+.queryvpn button{display:inline-flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid #a9ccde;padding:8px 13px;font:600 14px 'Segoe UI',sans-serif;color:var(--azul);background:white;min-height:40px;cursor:pointer}
+.queryvpn button:disabled{opacity:.55;cursor:default}
+.queryvpn .qprincipal{color:white;background:var(--azul);border-color:var(--azul)}
+.queryvpn .qperigo{background:#a13225;color:white;border-color:#a13225}
+.queryvpn input,.queryvpn textarea{border:1px solid #99c3d6;color:#12344c;border-radius:8px;font-size:15px;padding:10px;width:100%;background:#f8fcff;margin:10px 0;min-height:42px}
+.queryvpn textarea{font:15px/1.6 Consolas,monospace;resize:vertical;min-height:130px}
+.queryvpn :focus-visible{outline:2px solid var(--turq);outline-offset:1px}
+.queryvpn label{display:block;margin-top:12px}
+.qdados{overflow:auto;max-height:52vh}
+
+.queryvpn summary{cursor:pointer;padding:9px 0;color:var(--azul);font-weight:600;overflow-wrap:anywhere}
+
+
+.qguia code{display:block;overflow-wrap:anywhere;padding:6px;color:#15537e}
+.qdados table{font:13px/1.5 Consolas,monospace;width:100%;border-collapse:separate;border-spacing:0}
+.qdados td,.qdados th{padding:7px 10px;background:white;min-width:72px;max-width:440px;overflow-wrap:anywhere;border-bottom:1px solid #e0edf2;white-space:pre-wrap}
+.qdados th{position:sticky;top:0;background:#e2f7f8;color:var(--azul);text-align:left}
+.qdados tr:nth-child(even) td{background:#f7fbfe}
+.qaviso,.qerro{margin:12px 0;padding:12px;background:#fff2e8;color:#923a1a;border-left:3px solid #ce5b26;overflow-wrap:anywhere}
+.queryvpn p{margin:10px 0}
+@media(max-width:780px){.qtrabalho{width:100%}.queryvpn{padding:10px}.queryvpn section{padding:11px}.queryvpn input,.queryvpn textarea{font-size:16px}.qbarra strong{margin-left:0}}
+.qresultado{border:1px solid var(--linha);border-radius:9px;max-height:55vh}
+.qresultado table{width:max-content;min-width:100%;font-variant-numeric:tabular-nums}
+.qresultado th,.qresultado td{white-space:nowrap;overflow-wrap:normal;min-width:0;max-width:none;vertical-align:middle;padding:6px 11px;height:34px;border-right:1px solid #e7eff4}
+.qresultado th{z-index:2;color:#135475}
+.qresultado td span{white-space:pre}
+.qresultado tr:hover td,.qresultado tr:focus-within td{background:#e6f9fb}
+.qresultado td:first-child,.qresultado th:first-child{position:sticky;left:0;box-shadow:1px 0 #cce4ed}
+.qresultado td:first-child{z-index:1}
+.qresultado th:first-child{z-index:3}
+.qresultado button.qexpandir{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:28ch;padding:0;min-height:0;border:0;border-radius:0;font:inherit;background:none;text-align:left;text-decoration:underline dotted #0196aa;text-underline-offset:3px}
+.qvalor{padding:8px 14px;border:1px solid var(--linha);border-radius:9px;margin:10px 0;background:#f0fefd}
+.qvalor .qbarra{justify-content:space-between}
+.qvalor pre{max-height:18vh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;margin:5px 0;color:#163b55}
+.queryvpn p.qnota{font-size:13px;color:#526c7d}
+@media(max-width:650px){.qresultado td:first-child,.qresultado th:first-child{position:static}.qresultado th:first-child{position:sticky;left:auto;z-index:2}.qresultado button.qexpandir{max-width:21ch}}

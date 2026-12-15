@@ -1,0 +1,136 @@
+@implements IAsyncDisposable
+@inject EvolutVpnService Vpn
+@inject UserState Estado
+@inject IJSRuntime JS
+@inject ILogger<TicketDispositivos> Logger
+
+<dialog @ref="janela" class="td-modal @(selecionado==null?"":"td-grande")" aria-label="Computadores do ticket" @onclick:stopPropagation="true">
+    @if(selecionado is {} servidor){
+        <QueryVpn @key="servidor.Id" Empresa="Empresa" Ticket="Ticket" Servidor="servidor" Fechar="Retornar" />
+    }else{
+        <div class="td-topo">
+            <div><small>TICKET #@Ticket · CLIENTE @Cliente</small><h2>@Nome</h2></div>
+            <button type="button" class="td-sair" aria-label="Fechar e voltar ao ticket" @onclick="Sair">×</button>
+        </div>
+        <div class="td-conteudo">
+            <section>
+                <h3>Computadores do cliente <span>@Versoes.Count</span></h3>
+                @if(Versoes.Count==0){<p>Nenhuma versão informada.</p>}
+                @foreach(var pc in Versoes){
+                    <div class="td-linha td-versao">
+                        <div class="td-nome">@Icone(false)<b>@pc.NomeComputador</b></div>
+                        <span class="td-num @StatusVersao(pc)">@(string.IsNullOrWhiteSpace(pc.Versao)?"Sem versão":pc.Versao)</span>
+                    </div>
+                }
+            </section>
+            <section>
+                <div class="td-linha td-titulo">
+                    <h3>EvolutVPN @if(dados!=null){<span>@dados.Dispositivos.Count</span>}</h3>
+                    <button type="button" class="td-atualizar" disabled="@carregando" @onclick="Atualizar">@(carregando?"Consultando…":"↻ Atualizar")</button>
+                </div>
+                @if(erro!=""){<p role="alert">@erro</p>}
+                else if(dados is not null){
+                    @if(dados.Dispositivos.Count==0){<p>Nenhum dispositivo VPN cadastrado para este cliente.</p>}
+                    @foreach(var d in dados.Dispositivos){
+                        var servidorVpn=d.Tipo=="Servidor";
+                        var status=d.EstadoVpn(leitura);
+                        var online=status=="Conectado";
+                        var cor=online?"ativo":status=="Sem sinal recente"||d.Bloqueio?"inativo":"pendente";
+                        <div class="td-vpn @(servidorVpn?"td-servidor":"")" @key="d.Id">
+                            <div class="td-linha">
+                                <div class="td-nome">@Icone(servidorVpn)<div>
+                                    <b>@d.Nome</b>
+                                    <small>@(servidorVpn?"Servidor":"Estação") @if(d.Ip.Length>0){<span>· @d.Ip</span>}</small>
+                                </div></div>
+                                <span class="td-sinal @cor"><i></i>@(status=="Sem sinal recente"?"Sem conexão":status)</span>
+                            </div>
+                            <div class="td-linha">
+                                <small>@(d.Handshake.HasValue?"Último sinal · "+d.Handshake.Value.AddHours(-3).ToString("dd/MM HH:mm:ss"):"Sem comunicação registrada")</small>
+                                @if(servidorVpn && dados.PodeConsultar){
+                                    <button class="td-query" type="button" disabled="@(!online || carregando)" @onclick="()=>Abrir(d)">Abrir Query ↗</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                    <p class="td-nota">Horário de Brasília. Sem conexão indica falta de sinal da VPN. O computador pode estar ligado.</p>
+                }
+            </section>
+        </div>
+    }
+</dialog>
+
+@code {
+    [Parameter] public int Empresa {get;set;}
+    [Parameter] public int Ticket {get;set;}
+    [Parameter] public int Cliente {get;set;}
+    [Parameter] public string Nome {get;set;}="";
+    [Parameter] public List<AdminComputadorVersaoDto> Versoes {get;set;}=new();
+    [Parameter,EditorRequired] public Func<AdminComputadorVersaoDto,string> StatusVersao {get;set;}=default!;
+    [Parameter] public EventCallback Fechar {get;set;}
+    ElementReference janela;
+    IJSObjectReference? modulo;
+    readonly CancellationTokenSource fim=new();
+    EvolutVpnService.ResumoTicket? dados;
+    EvolutVpnService.Equipamento? selecionado;
+    string usuario="",erro="";
+    DateTime leitura;
+    bool carregando,encerrado;
+    static RenderFragment Icone(bool servidor)=> @<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        @if(servidor){
+            <rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M6 7h3m-3 10h3"/>
+        }else{
+            <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>
+        }
+    </svg>;
+
+    protected override void OnInitialized(){
+        usuario=Estado.CurrentUser;
+        Estado.OnChange+=Contexto;
+    }
+    void Contexto(){
+        if(!Estado.IsReady||Estado.CurrentCompanyId!=Empresa||Estado.CurrentUser!=usuario)_=InvokeAsync(Sair);
+    }
+    protected override async Task OnAfterRenderAsync(bool primeira){
+        if(!primeira)return;
+        try{
+            modulo=await JS.InvokeAsync<IJSObjectReference>("import","./js/ticket-dispositivos.js?v=1");
+            if(encerrado){await modulo.DisposeAsync();return;}
+            await modulo.InvokeVoidAsync("mostrar",janela);
+            await Atualizar();
+            if(!encerrado)_=Monitorar(fim.Token);
+        }catch(JSException){if(!encerrado)await Sair();}
+    }
+    async Task Monitorar(CancellationToken ct){
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try{
+            while(await timer.WaitForNextTickAsync(ct)){
+                await InvokeAsync(async ()=>{if(!encerrado&&selecionado==null)await Atualizar();});
+            }
+        }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+    }
+    async Task Atualizar(){
+        if(encerrado||carregando)return;
+        carregando=true;erro="";StateHasChanged();
+        try{
+            dados=await Vpn.DispositivosTicket(Empresa,Ticket,Cliente,fim.Token);
+            leitura=DateTime.UtcNow;
+        }catch(UnauthorizedAccessException){dados=null;erro="O vínculo ou o acesso ao ticket mudou. Reabra o atendimento.";}
+        catch(OperationCanceledException) when(encerrado){}
+        catch(Exception e){
+            dados=null;erro="Não foi possível consultar a VPN. Tente atualizar.";
+            Logger.LogWarning("Falha no status VPN do ticket {Ticket}, tipo {Tipo}",Ticket,e.GetType().Name);
+        }finally{carregando=false;if(!encerrado)StateHasChanged();}
+    }
+    void Abrir(EvolutVpnService.Equipamento d){
+        if(!carregando&&dados?.PodeConsultar==true&&dados.Dispositivos.Contains(d)&&d.Tipo=="Servidor"&&d.EstadoVpn(DateTime.UtcNow)=="Conectado")
+            selecionado=d;
+    }
+    async Task Retornar(){selecionado=null;await Atualizar();}
+    Task Sair()=>Fechar.InvokeAsync();
+    public async ValueTask DisposeAsync(){
+        encerrado=true;
+        Estado.OnChange-=Contexto;
+        fim.Cancel();fim.Dispose();
+        if(modulo!=null)try{await modulo.DisposeAsync();}catch(JSDisconnectedException){}
+    }
+}

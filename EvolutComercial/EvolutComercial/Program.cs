@@ -5,9 +5,8 @@ using EvolutComercial.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorPages(options => options.Conventions.AddPageRoute("/Index", "login"));
-// Login piloto em um único processo IIS. Reciclar o pool encerra as sessões.
-builder.Services.AddDataProtection().SetApplicationName("EvolutComercial")
-    .UseEphemeralDataProtectionProvider();
+// O provedor padrão usa o repositório de chaves do ambiente de hospedagem.
+builder.Services.AddDataProtection().SetApplicationName("EvolutComercial");
 builder.Services.AddScoped<UsuarioService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<LimiteLogin>();

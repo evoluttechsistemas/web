@@ -30,3 +30,12 @@ svg{flex:none;display:block;width:19px;height:19px;fill:none;stroke:currentColor
 .ok{background:var(--claro);width:60px;height:60px;border-radius:50%;padding:10px;stroke:var(--turquesa);margin:0 auto 20px}
 footer{color:var(--claro);font-size:13px;font-weight:600;text-align:center;letter-spacing:1px;margin-top:18px}
 @media(max-height:660px){body{padding-block:14px}section{padding-block:22px}.marca{margin-bottom:15px}label{margin-top:10px}}
+
+.lembrar{display:flex;align-items:center;gap:11px;min-height:46px;margin:14px 0 0;cursor:pointer;line-height:1.4}
+.lembrar input{appearance:auto;flex:0 0 20px;width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:#156494;cursor:pointer}
+.lembrar input:focus-visible{outline:3px solid #0196aa;outline-offset:3px}
+.lembrar small{display:block;font-size:13px;font-weight:400;color:#506d81}
+.lembrar + .principal{margin-top:14px}
+
+/* Exibe o padrão do Comercial sem perder a grafia de senhas antigas. */
+#Usuario:not(:placeholder-shown),#senha[type="text"]:not(:placeholder-shown){text-transform:uppercase}

@@ -1,0 +1,31 @@
+{
+  "id": "./",
+  "name": "EvolutComercial",
+  "short_name": "EvolutComercial",
+  "lang": "pt-BR",
+  "start_url": "./login",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F0FEFD",
+  "theme_color": "#156494",
+  "icons": [
+    {
+      "src": "icons/comercial-192.png?v=evoluttech1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/comercial-512.png?v=evoluttech1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/comercial-maskable-512.png?v=evoluttech1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

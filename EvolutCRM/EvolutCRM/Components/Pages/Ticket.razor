@@ -2552,14 +2552,28 @@ textarea[id^="obsAnotacao_"] {
    VISUAL NOVO DO TICKET (só aparência)
    Tudo aqui vale só dentro de .ticket-v2 (ticket já aberto); a abertura de ticket novo não muda.
    ========================================================= */
-.ticket-v2.container-ticket.ticket-modern-container { background: #eef2f7 !important; }
+.ticket-v2.container-ticket.ticket-modern-container {
+    --tk-b50:#F0FEFD; --tk-b100:#def6f7; --tk-b200:#b7e6eb; --tk-b300:#7bcbd6;
+    --tk-b500:#0196AA; --tk-b600:#156494; --tk-b700:#105981; --tk-b800:#104f72;
+    --tk-b900:#104361; --tk-b950:#12364e; --tk-bg:#F0FEFD;
+    background:#F0FEFD !important;
+}
+.ticket-v2 .tv2-meta .ticket-versao-badge.tk-pcs{cursor:pointer;padding:3px 9px;font:600 11.5px/1.4 "IBM Plex Sans",sans-serif;max-width:100%;gap:6px}
+.ticket-v2 .tk-pcs.status-ok,.ticket-v2 .tk-pcs.status-empty{color:#105981;background:#F0FEFD;border-color:#a1e4ea}
+.ticket-v2 .tk-pcs:focus-visible{outline:2px solid white;outline-offset:3px}
+.ticket-v2 .tk-pc-nome{max-width:min(180px,32vw);overflow:hidden;text-overflow:ellipsis}
+.ticket-v2 .tk-vpn-label{border-left:1px solid #80bfc8;padding-left:7px}
+.ticket-v2 .ticket-history-main .historico-box.hist-me:not(.hist-interno){background:#d5f6f4!important}
+.ticket-v2 .ticket-history-main .hist-me:not(.hist-interno)::after{border-color:#d5f6f4 transparent transparent transparent}
+.ticket-v2 .ticket-history-main .historico-wrap{background:#F0FEFD!important}
+.ticket-v2 .ticket-info-profile strong{color:#156494}
 
 /* ── Topo ── */
 .ticket-v2 .ticket-modern-topbar {
-    background: #102a5c !important;
+    background: linear-gradient(110deg,#156494,#007c90 78%,#0196AA) !important;
     border: none !important;
     border-radius: 12px !important;
-    box-shadow: 0 4px 14px rgba(16,42,92,.22) !important;
+    box-shadow: 0 4px 14px rgba(21,100,148,.22) !important;
     padding: 8px 12px !important;
     min-height: 56px !important;
     gap: 12px !important;
@@ -2588,8 +2602,8 @@ textarea[id^="obsAnotacao_"] {
 .ticket-v2 .ticket-history-header-actions { gap: 8px !important; }
 .ticket-v2 .btn-acesso-remoto { height: 36px; padding: 0 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600; gap: 7px; }
 .ticket-v2 .btn-acesso-remoto:hover { transform: none; }
-.ticket-v2 .btn-ligar-whats { background: #15803d !important; border-color: #15803d !important; }
-.ticket-v2 .btn-ligar-whats:hover { background: #166534 !important; }
+.ticket-v2 .btn-ligar-whats { background: #007b89 !important; border-color: #007b89 !important; }
+.ticket-v2 .btn-ligar-whats:hover { background: #105981 !important; }
 .ticket-v2 .btn-ligar-whats--off { background: rgba(255,255,255,.16) !important; border-color: transparent !important; }
 .ticket-v2 .tv2-grupo { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.1); }
 .ticket-v2 .tv2-grupo .btn-acesso-remoto { height: 32px; padding: 0 11px; border: none; border-radius: 8px; background: transparent; }
@@ -2611,13 +2625,13 @@ textarea[id^="obsAnotacao_"] {
     padding: 0 0 12px !important; margin-bottom: 6px !important; border-bottom: 1px solid #eef2f7 !important; gap: 10px;
 }
 .ticket-v2 .ticket-info-avatar-img, .ticket-v2 .ticket-info-avatar-fallback { width: 40px !important; height: 40px !important; border-radius: 10px !important; }
-.ticket-v2 .ticket-info-avatar-fallback { background: #102a5c !important; }
+.ticket-v2 .ticket-info-avatar-fallback { background: linear-gradient(110deg,#156494,#007c90 78%,#0196AA) !important; }
 .ticket-v2 .ticket-info-row {
     grid-template-columns: minmax(0, 1fr) !important; gap: 4px !important;
     padding: 6px 0 !important; border-bottom: none !important; font-size: 12.5px !important;
 }
 .ticket-v2 .ticket-info-row label { font-size: 11px !important; font-weight: 600 !important; color: #5b6472 !important; letter-spacing: 0 !important; }
-.ticket-v2 .ticket-info-row:focus-within label { color: #1d4ed8 !important; }
+.ticket-v2 .ticket-info-row:focus-within label { color: #156494 !important; }
 .ticket-v2 .ticket-info-row input, .ticket-v2 .ticket-info-row select {
     height: 34px !important; border: 1px solid #d5dbe5 !important; border-radius: 8px !important;
     font-size: 12.5px !important; padding: 4px 10px !important;
@@ -2649,25 +2663,25 @@ textarea[id^="obsAnotacao_"] {
     background: #fff !important; border-top: 1px solid #eef2f7 !important; box-shadow: none !important; backdrop-filter: none !important;
 }
 .ticket-v2 .ticket-save-sticky > button { height: 38px !important; min-height: 38px !important; font-size: 13px !important; font-weight: 600 !important; border-radius: 10px !important; }
-.ticket-v2 .btn-salvar-ticket-fixo { background: #15803d !important; }
+.ticket-v2 .btn-salvar-ticket-fixo { background: #007b89 !important; }
 .ticket-v2 .btn-salvar-ticket-fixo:hover { box-shadow: none !important; transform: none !important; filter: brightness(1.08) !important; }
-.ticket-v2 .ticket-save-sticky > .tv2-btn-card { background: #fff !important; color: #102a5c !important; border: 1px solid #cbd5e1 !important; cursor: pointer; }
+.ticket-v2 .ticket-save-sticky > .tv2-btn-card { background: #fff !important; color: #156494 !important; border: 1px solid #cbd5e1 !important; cursor: pointer; }
 .ticket-v2 .ticket-save-sticky > .tv2-btn-card:hover { background: #f8fafc !important; }
 
 /* ── Conversa ── */
 .ticket-v2 .ticket-history-main::before { content: none !important; display: none !important; }
-.ticket-v2 .ticket-modern-center.ticket-history-main { background: #efeae2 !important; background-image: none !important; }
+.ticket-v2 .ticket-modern-center.ticket-history-main { background: #F0FEFD !important; background-image: none !important; }
 .ticket-v2 .tv2-conversa-topo {
     flex: 0 0 auto; height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 0 10px 0 16px; background: #fff; border-bottom: 1px solid #e2e8f0;
 }
-.ticket-v2 .tv2-conversa-titulo { font-size: 13.5px; font-weight: 700; color: #102a5c; }
+.ticket-v2 .tv2-conversa-titulo { font-size: 13.5px; font-weight: 700; color: #156494; }
 .ticket-v2 .tv2-btn-assistente {
-    height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid #e2e8f0; background: #fff; color: #4338ca;
+    height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid #e2e8f0; background: #fff; color: #156494;
     font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
 }
-.ticket-v2 .tv2-btn-assistente:hover { background: #eef2ff; }
-.ticket-v2 .tv2-btn-assistente.ativo { background: #4338ca; border-color: #4338ca; color: #fff; }
+.ticket-v2 .tv2-btn-assistente:hover { background: #F0FEFD; }
+.ticket-v2 .tv2-btn-assistente.ativo { background: #156494; border-color: #156494; color: #fff; }
 .ticket-v2 .historico-wrap { padding: 18px 22px 10px !important; gap: 12px !important; }
 .ticket-v2 .historico-box { padding: 7px 10px 5px !important; border-radius: 10px !important; max-width: min(72%, 620px) !important; }
 .ticket-v2 .hist-me { border-top-right-radius: 3px !important; }
@@ -2699,7 +2713,7 @@ textarea[id^="obsAnotacao_"] {
 .ticket-v2 .tv2-rodape { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 3px; font-size: 10.5px; color: #667781; white-space: nowrap; }
 .ticket-v2 .tv2-hora { font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; }
 .ticket-v2 .tv2-st { font-size: 12px; font-weight: 700; color: #667781; letter-spacing: -3px; padding-right: 3px; }
-.ticket-v2 .tv2-st-lido { color: #2563eb; }
+.ticket-v2 .tv2-st-lido { color: #156494; }
 .ticket-v2 .tv2-st-erro { color: #b91c1c; letter-spacing: 0; padding-right: 0; }
 .ticket-v2 .tv2-st-enviando { letter-spacing: 0; padding-right: 0; font-size: 11px; }
 
@@ -2710,24 +2724,24 @@ textarea[id^="obsAnotacao_"] {
 .tv2-js .ticket-v2 .tv2-player .tv2-onda { display: block; }
 .tv2-js .ticket-v2 .tv2-player .tv2-tempo { display: inline; }
 .ticket-v2 .tv2-player { background: transparent !important; border: none !important; padding: 2px 0 !important; gap: 10px !important; margin-top: 4px; }
-.ticket-v2 .tv2-play { width: 34px; height: 34px; border-radius: 50%; border: none; background: #15803d; color: #fff; place-items: center; cursor: pointer; flex: 0 0 auto; }
-.ticket-v2 .tv2-play:hover { background: #166534; }
+.ticket-v2 .tv2-play { width: 34px; height: 34px; border-radius: 50%; border: none; background: #007b89; color: #fff; place-items: center; cursor: pointer; flex: 0 0 auto; }
+.ticket-v2 .tv2-play:hover { background: #105981; }
 .ticket-v2 .tv2-play .tv2-ico-pause { display: none; }
 .ticket-v2 .tv2-player.tocando .tv2-ico-play { display: none; }
 .ticket-v2 .tv2-player.tocando .tv2-ico-pause { display: block; }
 .ticket-v2 .tv2-onda { position: relative; width: 218px; height: 26px; flex: 0 1 218px; min-width: 120px; overflow: hidden; cursor: pointer; }
 .ticket-v2 .tv2-barras { position: absolute; left: 0; top: 0; height: 100%; width: 218px; background: rgba(21,128,61,.32);
     -webkit-mask: var(--tv2-onda) left center / 218px 26px no-repeat; mask: var(--tv2-onda) left center / 218px 26px no-repeat; }
-.ticket-v2 .tv2-barras-tocado { width: var(--tv2-p, 0%); background: #15803d; }
+.ticket-v2 .tv2-barras-tocado { width: var(--tv2-p, 0%); background: #007b89; }
 .ticket-v2 .tv2-tempo { font-size: 11.5px; color: #475569; font-variant-numeric: tabular-nums; min-width: 32px; }
-.ticket-v2 .tv2-player .audio-mini-speed { background: rgba(21,128,61,.12) !important; color: #166534 !important; font-size: 10.5px !important; }
+.ticket-v2 .tv2-player .audio-mini-speed { background: rgba(21,128,61,.12) !important; color: #105981 !important; font-size: 10.5px !important; }
 
 /* transcrição: abre e fecha; fechada mostra a primeira linha */
 .ticket-v2 .tv2-transc { margin-top: 6px; background: rgba(255,255,255,.55); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #374151; }
 .ticket-v2 .hist-other .tv2-transc { background: rgba(15,23,42,.045); }
 .ticket-v2 .tv2-transc summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .ticket-v2 .tv2-transc summary::-webkit-details-marker { display: none; }
-.ticket-v2 .tv2-transc-rotulo { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: #166534; }
+.ticket-v2 .tv2-transc-rotulo { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: #105981; }
 .ticket-v2 .tv2-transc-rotulo::after { content: " ▾"; font-size: 10px; }
 .ticket-v2 .tv2-transc[open] .tv2-transc-rotulo::after { content: " ▴"; }
 .ticket-v2 .tv2-transc-previa { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; color: #4b5563; }
@@ -2743,7 +2757,7 @@ textarea[id^="obsAnotacao_"] {
     height: 28px; padding: 0 11px; border: none; border-radius: 7px; background: transparent; color: #475569;
     font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
 }
-.ticket-v2 .tv2-destino button.ativo { background: #fff; color: #15803d; box-shadow: 0 1px 2px rgba(15,23,42,.12); }
+.ticket-v2 .tv2-destino button.ativo { background: #fff; color: #007b89; box-shadow: 0 1px 2px rgba(15,23,42,.12); }
 .ticket-v2 .tv2-destino button.interna.ativo { color: #92400e; }
 .ticket-v2 .tv2-gravando { font-size: 12px; font-weight: 700; color: #dc2626; }
 .ticket-v2 .tv2-atalhos { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: #5b6472; }
@@ -2756,7 +2770,7 @@ textarea[id^="obsAnotacao_"] {
     flex: 1 1 auto; min-width: 0; display: flex; align-items: center; min-height: 42px; box-sizing: border-box;
     padding: 5px 12px; background: #fff; border: 1px solid #d5dbe5; border-radius: 12px;
 }
-.ticket-v2 .tv2-campo:focus-within { border-color: #93c5fd; box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+.ticket-v2 .tv2-campo:focus-within { border-color: #0196AA; box-shadow: 0 0 0 3px rgba(1,150,170,.12); }
 .ticket-v2 .tv2-composer.interna .tv2-campo { background: #fffbeb; border-color: #f59e0b; }
 .ticket-v2 .tv2-tool {
     position: relative; width: 42px; height: 42px; flex: 0 0 auto; display: grid; place-items: center; cursor: pointer;
@@ -2764,11 +2778,11 @@ textarea[id^="obsAnotacao_"] {
 }
 .ticket-v2 .tv2-tool:hover { background: #eef2f7; }
 .ticket-v2 .tv2-tool:disabled { opacity: .6; cursor: default; }
-.ticket-v2 .tv2-tool.ia { color: #4338ca; }
+.ticket-v2 .tv2-tool.ia { color: #156494; }
 .ticket-v2 .tv2-tool.gravando { background: #fee2e2; border-color: #fecaca; color: #991b1b; animation: pulseRec 1s infinite; }
-.ticket-v2 .tv2-tool.com-agenda::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #15803d; }
-.ticket-v2 .tv2-mic { width: 42px; height: 42px; flex: 0 0 auto; border-radius: 50%; border: none; background: #15803d; color: #fff; display: grid; place-items: center; cursor: pointer; }
-.ticket-v2 .tv2-mic:hover { background: #166534; }
+.ticket-v2 .tv2-tool.com-agenda::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #007b89; }
+.ticket-v2 .tv2-mic { width: 42px; height: 42px; flex: 0 0 auto; border-radius: 50%; border: none; background: #007b89; color: #fff; display: grid; place-items: center; cursor: pointer; }
+.ticket-v2 .tv2-mic:hover { background: #105981; }
 .ticket-v2 .tv2-mic.gravando { background: #dc2626; animation: pulseRec 1s infinite; }
 .ticket-v2 .tv2-mais-wrap { position: relative; flex: 0 0 auto; }
 .ticket-v2 .tv2-mais-menu {
@@ -3193,63 +3207,20 @@ else
                         {
                             <span class="tv2-meta-item"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg> @telefoneOrigemWhats</span>
                         }
-                        @if (versoesCliente != null && versoesCliente.Any())
+                        @if(TicketAtual.CodCliente>0 && PodeVisualizarTickets && !_bloqueadoPorResponsavel)
                         {
-                            var melhorPc = versoesCliente
-                                .Where(p => !string.IsNullOrWhiteSpace(p.Versao))
-                                .OrderByDescending(p => CriarChaveVersao(p.Versao!))
-                                .FirstOrDefault() ?? versoesCliente.First();
-
-                            var totalPcs = versoesCliente.Count;
-
-                            <div style="position:relative;">
-                                <span class="ticket-versao-badge @GetStatusClass(melhorPc)"
-                                      title="Clique para ver todos os computadores"
-                                      style="cursor:pointer;"
-                                      @onclick="() => _mostrarPopoverVersoes = !_mostrarPopoverVersoes"
-                                      @onclick:stopPropagation="true">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg> @melhorPc.NomeComputador
-                                    <b>@(string.IsNullOrWhiteSpace(melhorPc.Versao) ? "sem versão" : melhorPc.Versao)</b>
-                                    @if (totalPcs > 1)
-                                    {
-                                        <span style="margin-left:4px; background:rgba(0,0,0,.18);
-                                            border-radius:999px; padding:1px 7px; font-size:10px;">
-                                            +@(totalPcs - 1)
-                                        </span>
-                                    }
-                                </span>
-
-                                @if (_mostrarPopoverVersoes)
-                                {
-                                    <div style="position:absolute; top:calc(100% + 8px); left:0; z-index:9999;
-                                        min-width:320px; background:#fff; border:1.5px solid #bfdbfe;
-                                        border-radius:14px; box-shadow:0 12px 32px rgba(13,71,161,.18);
-                                        padding:10px; display:flex; flex-direction:column; gap:6px;"
-                                         @onclick:stopPropagation="true">
-
-                                        <div style="font-size:10px; font-weight:900; color:#64748b;
-                                            text-transform:uppercase; letter-spacing:.06em; margin-bottom:2px;">
-                                            Computadores do cliente
-                                        </div>
-
-                                        @foreach (var pc in versoesCliente.OrderByDescending(p => CriarChaveVersao(p.Versao ?? "")))
-                                        {
-                                            <div style="display:flex; align-items:center; justify-content:space-between;
-                                                gap:10px; padding:7px 10px; border-radius:9px;
-                                                background:@(EstaNaUltimaVersao(pc.Versao) ? "#dcfce7" : string.IsNullOrWhiteSpace(pc.Versao) ? "#f1f5f9" : "#ffe4e6");
-                                                border:1px solid @(EstaNaUltimaVersao(pc.Versao) ? "#bbf7d0" : string.IsNullOrWhiteSpace(pc.Versao) ? "#cbd5e1" : "#fecdd3");">
-                                                <span style="font-size:11px; font-weight:700; color:#0f172a;">
-                                                    🖥️ @pc.NomeComputador
-                                                </span>
-                                                <span style="font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:900;
-                                                    color:@(EstaNaUltimaVersao(pc.Versao) ? "#166534" : string.IsNullOrWhiteSpace(pc.Versao) ? "#64748b" : "#b91c1c");">
-                                                    @(string.IsNullOrWhiteSpace(pc.Versao) ? "sem versão" : pc.Versao)
-                                                </span>
-                                            </div>
-                                        }
-                                    </div>
-                                }
-                            </div>
+                            var melhorPc=versoesCliente?.OrderByDescending(p=>CriarChaveVersao(p.Versao??"")).FirstOrDefault();
+                            <button type="button" class="ticket-versao-badge tk-pcs @(melhorPc==null?"status-empty":GetStatusClass(melhorPc))"
+                                    title="Computadores, versões e status da VPN" aria-haspopup="dialog"
+                                    @onclick="()=>{_menuMaisAberto=false;_mostrarPopoverVersoes=true;}" @onclick:stopPropagation="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                                @if(melhorPc!=null){
+                                    <span class="tk-pc-nome">@melhorPc.NomeComputador</span>
+                                    <b>@(string.IsNullOrWhiteSpace(melhorPc.Versao)?"sem versão":melhorPc.Versao)</b>
+                                    @if(versoesCliente!.Count>1){<span>+@(versoesCliente.Count-1)</span>}
+                                }else{<span>Computadores</span>}
+                                <span class="tk-vpn-label">VPN ▾</span>
+                            </button>
                         }
                         <span class="tv2-meta-item"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Tempo aberto <b>@TempoEmAtendimentoTexto</b></span>
                         <span class="tv2-meta-item">Resp. média <b>@TempoMedioRespostaTexto</b></span>
@@ -3310,6 +3281,12 @@ else
             </div>
         </header>
 
+        @if(_mostrarPopoverVersoes && TicketAtual is { CodCliente: > 0 } && PodeVisualizarTickets && !_bloqueadoPorResponsavel){
+            <TicketDispositivos @key="(UserState.CurrentCompanyId,TicketAtual.Codigo,TicketAtual.CodCliente)"
+                Empresa="UserState.CurrentCompanyId" Ticket="TicketAtual.Codigo" Cliente="TicketAtual.CodCliente" Nome="@NomeCliente"
+                Versoes="@(versoesCliente?.OrderByDescending(p=>CriarChaveVersao(p.Versao??string.Empty)).ToList() ?? new List<AdminComputadorVersaoDto>())"
+                StatusVersao="GetStatusClass" Fechar="()=>_mostrarPopoverVersoes=false" />
+        }
         <div class="ticket-modern-grid" style="flex:1 1 0; min-height:0; height:0;">
 
 
@@ -4088,7 +4065,7 @@ else
                     }
                     <div style="min-width:0;">
                         <div style="font-size:.72rem; color:#64748b; font-weight:800;">Cliente</div>
-                        <div style="font-weight:950; color:#0d47a1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                        <div style="font-weight:950; color:#156494; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             @TicketAtual.CodCliente - @NomeCliente
                         </div>
                     </div>
@@ -6763,14 +6740,7 @@ private bool _finalizandoViaF2ComInsight = false;
             _codSituacaoOriginal = TicketAtual.CodSituacao;
             _usuarioOriginal = (TicketAtual.Usuario ?? "").Trim();
 
-            // ← ADICIONADO AQUI — depois que TicketAtual está carregado
-            versoesCliente = await AdminService.ListarComputadoresPorClienteAsync(TicketAtual.CodCliente);
-
-            VersaoAtualEsperada = versoesCliente
-                .Select(p => p.Versao)
-                .Where(v => !string.IsNullOrWhiteSpace(v))
-                .OrderByDescending(v => CriarChaveVersao(v!))
-                .FirstOrDefault() ?? "";
+            await AtualizarVersoesTicket(TicketAtual.CodCliente);
         }
 
         Carregando = false;
@@ -7574,6 +7544,9 @@ private bool _finalizandoViaF2ComInsight = false;
 
         if (TicketAtual != null)
         {
+            _mostrarPopoverVersoes=false;
+            versoesCliente=null;
+            VersaoAtualEsperada="";
             TicketAtual.CodCliente = cli.Codigo;
             NomeCliente = cli.Nome;
 
@@ -7585,6 +7558,7 @@ private bool _finalizandoViaF2ComInsight = false;
             await TicketService.PropagarClientePorTelefoneAsync(TicketAtual.Codigo, cli.Codigo);
 
             NumeroTelefone = await TicketService.BuscarTelefoneCliente(cli.Codigo);
+            await AtualizarVersoesTicket(cli.Codigo);
         }
 
         AlterandoCliente = false;
@@ -9559,6 +9533,18 @@ private async Task OnTermoClienteChange(ChangeEventArgs e)
     private Task<bool> UsuarioDigitandoAsync()
         => Task.FromResult((DateTime.Now - _ultimaDigitacao).TotalSeconds < 2);
 
+
+    private async Task AtualizarVersoesTicket(int cliente)
+    {
+        var chamado=TicketAtual?.Codigo;
+        var empresa=UserState.CurrentCompanyId;
+        if(cliente<=0){versoesCliente=null;VersaoAtualEsperada="";return;}
+        var pcs=await AdminService.ListarComputadoresPorClienteAsync(cliente);
+        if(TicketAtual?.Codigo!=chamado||TicketAtual?.CodCliente!=cliente||empresa!=UserState.CurrentCompanyId)return;
+        versoesCliente=pcs;
+        VersaoAtualEsperada=pcs.Select(p=>p.Versao).Where(v=>!string.IsNullOrWhiteSpace(v))
+            .OrderByDescending(v=>CriarChaveVersao(v!)).FirstOrDefault()??"";
+    }
 
     private Version CriarChaveVersao(string versao)
     {

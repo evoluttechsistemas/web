@@ -1,0 +1,155 @@
+@model MenuModel
+@using EvolutComercial.Services
+@{
+    var p=Model.Geral!;
+    var br=MenuModel.Br;
+    string Num(decimal v,int casas=2)=>v.ToString("N"+casas,br);
+    string R(decimal v)=>v.ToString("C2",br);
+    string Din(string bloco,int coluna)=>p.Tem(bloco)?R(p.Soma(bloco,coluna)):"—";
+    string Cor(decimal v)=>v<0?"ruim":v>0?"bom":"";
+    string pct(decimal v)=>Num(v,0)+"%";
+    var qtd=p.Soma("quantidade",0);
+    var previsto=p.Soma("previsao",0)-p.Soma("previsao",1);
+    var meta=p.Soma("meta",0);
+    var realizado=p.Soma("meta",1);
+    var alcance=meta>0?realizado*100/meta:0;
+    var meses=new[]{"Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"};
+    var graf=p.Grafico;
+    var max=Math.Max(1,graf.Skip(1).Select(v=>Math.Abs(v)).Max());
+    var negativo=graf.Skip(1).Any(v=>v<0);
+    var zero=negativo?92:155;
+    var avisos=p.Avisos().ToList();
+    string escopo=p.Todas?"Todas as empresas":"Empresa atual";
+    const string falha="Dados indisponíveis para este indicador.";
+}
+<div id="geral">
+<div class="between title"><div><small>@Model.Documento · @p.Hoje.ToString("dd/MM/yyyy")</small><h1>Painel geral</h1></div>
+<div class="tools"><a class="refresh" asp-page="/Menu" asp-route-ano="@p.Ano">↻ Atualizar</a>
+@if(Model.Direitos?.Abc==true){<a class="primary" asp-page="/Menu" asp-route-item="RelatorioVendas">ABC de Vendas <span>→</span></a>}
+</div></div>
+<div class="jump" aria-label="Seções do painel"><a href="#vendas">Vendas</a><a href="#financeiro">Financeiro</a><a href="#resultados">Resultado mensal</a><a href="#margens">Margens</a>@if(Model.Semana!=null){<a href="#semana">Últimos 7 dias</a>}</div>
+<div class="between subtitle" id="vendas"><h2>Vendas <span>· @p.Hoje.ToString("MMMM 'de' yyyy",br)</span></h2><small>@escopo</small></div>
+<div class="cards">
+    <article>Vendas do mês<strong>@Din("formas",2)</strong></article>
+    <article>Vendas de hoje<strong>@Din("formas",1)</strong></article>
+    <article>Quantidade no mês<strong>@(p.Tem("quantidade")?Num(qtd,0):"—")</strong></article>
+    <article>Ticket médio<strong>@(p.Tem("quantidade")&&p.Tem("formas")?R(p.Soma("formas",2)/(qtd>0?qtd:1)):"—")</strong></article>
+</div>
+<div class="par destaque">
+<section class="panel"><div class="between"><h2>Meta do mês</h2><small>Empresa atual</small></div>
+@if(p.Tem("meta")){
+    <div class="between medidor"><strong>@R(realizado)</strong><b>@(meta>0?pct(alcance):"Sem histórico")</b></div>
+    <progress aria-label="Progresso da meta" class="@(alcance<50?"baixo":alcance<80?"medio":"alto")" value="@Math.Clamp(alcance,0,100).ToString(System.Globalization.CultureInfo.InvariantCulture)" max="100"></progress>
+    <p>Média dos últimos 6 meses com vendas <b>@R(meta)</b></p>
+    @if(meta>0){<p class="saldo">@(realizado>=meta?"Meta atingida":"Faltam "+R(meta-realizado)+" para a meta")</p>}
+}else{<p>@falha</p>}
+</section>
+<section class="panel"><div class="between"><h2>Previsão do mês</h2><small>@escopo</small></div>
+<div class="indicador">Recebimento <b>@Din("previsao",0)</b></div>
+<div class="indicador">Pagamento <b>@Din("previsao",1)</b></div>
+<div class="indicador saldo">Resultado <b class="@Cor(previsto)">@(p.Tem("previsao")?R(previsto):"—")</b></div>
+</section></div>
+<div class="par">
+<section class="panel">
+<h2>Formas de pagamento</h2><p>Valores recebidos, descontado o troco.</p>
+@if(p.Tem("formas")){
+<div class="rolagem"><table><thead><tr><th>Forma</th><th>Hoje</th><th>Mês</th></tr></thead><tbody>
+@foreach(var r in p["formas"]){<tr><td>@r.Texto(0)</td><td>@Num(r.Numero(1))</td><td>@Num(r.Numero(2))</td></tr>}
+</tbody><tfoot><tr><td>Total</td><td>@Num(p.Soma("formas",1))</td><td>@Num(p.Soma("formas",2))</td></tr></tfoot></table></div>
+}else{<p>@falha</p>}
+</section>
+<section class="panel"><div class="between"><h2>Avisos</h2><small>Empresa atual</small></div>
+@if(avisos.Count==0){<p>Sem avisos disponíveis.</p>}
+@foreach(var aviso in avisos){<div class="alerta @(aviso.Alerta?"atencao":"")">@aviso.Texto</div>}
+</section></div>
+<section class="panel anual"><div class="between"><h2>Vendas e serviços <span>· @p.Hoje.Year</span></h2><small>@escopo</small></div>
+@if(p.Tem("grafico")){
+<div class="between"><strong>@R(graf.Skip(1).Sum())</strong><p>Variação em relação ao mês anterior</p></div>
+<div class="barras">
+<svg viewBox="0 0 840 198" role="img" aria-label="Vendas e serviços por mês, com variação percentual">
+<path d="M0 35H840M0 75H840M0 115H840M0 155H840" stroke="#d3e6ea" stroke-dasharray="4 4"/>
+<path d="M0 @zero H840" stroke="#bad4da"/>
+@for(int i=1;i<=12;i++){
+    int x=35+70*(i-1);
+    int h=(int)Math.Round(graf[i]/max*(negativo?60:116));
+    var variacao=graf[i-1]>0?pct((graf[i]-graf[i-1])*100/graf[i-1]):"—";
+    var futuro=i>p.Hoje.Month && graf[i]==0;
+    <g><title>@meses[i-1] · @R(graf[i]) · @variacao</title>
+    <rect x="@(x-20)" y="@(zero-Math.Max(h,0))" width="40" height="@Math.Abs(h)" rx="5" fill="@(h<0?"#ab3449":i==p.Hoje.Month?"#156494":"#0196AA")"/>
+    <text x="@x" y="@(zero-Math.Max(h,0)-10)" text-anchor="middle" fill="#305675">@(futuro?"":variacao)</text>
+    <text x="@x" y="185" text-anchor="middle" fill="#305675">@meses[i-1]</text></g>
+}
+</svg></div>
+<details><summary>Valores por mês</summary><div class="meses">
+@for(int i=1;i<=12;i++){<div class="indicador">@meses[i-1] <b>@R(graf[i])</b></div>}
+</div></details>
+}else{<p>@falha</p>}</section>
+<div class="between cab" id="financeiro"><h2>Financeiro</h2><small>Valores em reais</small></div>
+<div class="par">
+<section class="panel"><div class="between"><h3>Contas a pagar</h3><strong>@Din("pagar",3)</strong></div>
+<p>Títulos em aberto até hoje · @escopo</p>
+@if(!p.Tem("pagar")){<p>@falha</p>}else if(p["pagar"].Count==0){<p>Nenhum título pendente.</p>}else{
+<div class="rolagem"><table><thead><tr><th>Fornecedor</th><th>Valor</th><th>Vencimento</th><th>Título</th><th>Documento</th></tr></thead><tbody>
+@foreach(var r in p["pagar"]){<tr><td>@r.Texto(2)</td><td>@Num(r.Numero(3))</td><td class="@(r.Data(4)<p.Hoje?"ruim":"")">@r.Data(4)?.ToString("dd/MM/yyyy")</td><td>@r.Texto(0)</td><td>@r.Texto(1)</td></tr>}
+</tbody></table></div>}
+</section>
+<section class="panel"><div class="between"><h3>Vendas por dia</h3><small>@escopo</small></div>
+<p>Comparação com o mesmo dia dos três meses anteriores.</p>
+@if(!p.Tem("diario")){<p>@falha</p>}else if(p["diario"].Count==0){<p>Sem vendas neste mês.</p>}else{
+<div class="rolagem"><table><thead><tr><th>Dia</th><th>Média</th><th>Venda</th><th>Diferença</th></tr></thead><tbody>
+@foreach(var r in p["diario"]){
+ var dif=r.Numero(2)-r.Numero(1);
+ <tr><td>@r.Texto(0)</td><td>@Num(r.Numero(1))</td><td>@Num(r.Numero(2))</td><td class="@Cor(dif)">@Num(dif)</td></tr>
+}
+</tbody></table></div>}
+</section></div>
+<div class="par">
+<section class="panel"><div class="between"><h3>Saldo nos caixas</h3><strong>@Din("caixas",1)</strong></div>
+<p>Dinheiro em caixas abertos · Empresa atual</p>
+@if(!p.Tem("caixas")){<p>@falha</p>}else if(p["caixas"].Count==0){<p>Nenhum caixa aberto.</p>}else{
+<div class="rolagem"><table><thead><tr><th>Terminal</th><th>Dinheiro</th><th>Usuário</th><th>Abertura</th></tr></thead><tbody>
+@foreach(var r in p["caixas"]){
+    var alerta=p.Limite>0&&r.Numero(1)>=p.Limite;
+    <tr><td>@r.Texto(0)</td><td class="@(alerta?"ruim":"")">@Num(r.Numero(1))@(alerta?" · Retirada":"")</td><td>@r.Texto(2)</td><td>@r.Data(3)?.ToString("dd/MM/yyyy")</td></tr>
+}
+</tbody></table></div>
+@if(p.Limite>0){<p>Alerta de retirada a partir de @R(p.Limite).</p>}
+}
+</section>
+<section class="panel"><div class="between"><h3>Contas bancárias</h3><strong>@Din("bancos",2)</strong></div>
+<p>Saldo conciliado · @(p.BancoPorEmpresa?escopo:"Contas do cadastro geral")</p>
+@if(!p.Tem("bancos")){<p>@falha</p>}else if(p["bancos"].Count==0){<p>Nenhuma conta ativa.</p>}else{
+<div class="rolagem"><table><thead><tr><th>Conta</th><th>Saldo</th></tr></thead><tbody>
+@foreach(var r in p["bancos"]){<tr><td>@r.Texto(0) · @r.Texto(1)</td><td class="@Cor(r.Numero(2))">@Num(r.Numero(2))</td></tr>}
+</tbody></table></div>}
+</section></div>
+<section class="panel anual" id="resultados">
+<div class="between"><div><h2>Resultado mensal</h2><p>@escopo · Valores em reais, sem centavos</p></div>
+<form method="get" action="@Url.Page("/Menu")#resultados"><label>Ano-base<select name="ano">
+@for(int y=Math.Max(2032,p.Hoje.Year);y>=2017;y--){<option selected="@(y==p.Ano)" value="@y">@y</option>}
+</select></label><button>Consultar</button></form></div>
+<div class="rolagem matriz" tabindex="0" aria-label="Resultados por mês"><table>
+<thead><tr><th>Tipo</th>@foreach(var m in meses){<th>@m</th>}<th>Total</th></tr></thead><tbody>
+@foreach(var (nome,valores) in p.Anual()){
+   <tr class="@(nome is "CAIXA" or "LUCRO"?"destaqueLinha":"")"><td>@nome</td>
+   @if(valores==null){<td colspan="13">@falha</td>}else{
+       var maior=valores.Max();var menor=valores.Min();
+       @foreach(var valor in valores){
+          <td class="@(valor==0||maior==menor?"":valor==maior?"maximo":valor==menor?"minimo":"")">@Num(valor,0)</td>
+       }
+       <td><b>@Num(valores.Sum(),0)</b></td>
+   }
+   </tr>
+}
+</tbody></table></div>
+<p class="legenda"><span>Maior valor</span><span>Menor valor</span></p>
+</section>
+<section class="panel anual" id="margens">
+<div class="between"><h2>Margem dos produtos vendidos hoje</h2><small>Empresa atual</small></div>
+@if(!p.Tem("margens")){<p>@falha</p>}else if(p["margens"].Count==0){<p>Sem produtos com venda líquida positiva hoje.</p>}else{
+<div class="rolagem"><table><thead><tr><th>Produto</th><th>Margem</th><th>Markup</th></tr></thead><tbody>
+@foreach(var r in p["margens"]){
+  <tr><td>@r.Texto(0) - @r.Texto(1)</td><td><b class="selo @(r.Numero(2)<0?"perda":r.Numero(2)<10?"baixa":"ok")">@pct(r.Numero(2))</b></td><td>@pct(r.Numero(3))</td></tr>
+}
+</tbody></table></div>}
+</section></div>

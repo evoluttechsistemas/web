@@ -1,0 +1,161 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace EvolutCRM.Services;
+
+// Apenas a árvore reconstruída abaixo vira SQL. Nenhum trecho livre do editor é executado.
+internal sealed class QueryComando
+{
+    internal sealed record Campo(string Tabela,string Nome,string Tipo,bool Chave,bool Editavel,int Bytes=0);
+    internal enum Acao { Consultar, Alterar, Excluir }
+    internal Acao Operacao {get;private set;}
+    internal string Tabela {get;private set;}="";
+    internal int Limite {get;private set;}
+    internal string Leitura {get;private set;}="";
+    internal string Escrita {get;private set;}="";
+    internal List<object?> Valores {get;}=new();
+    internal Dictionary<string,string> Mudancas {get;}=new(StringComparer.OrdinalIgnoreCase);
+    internal string[] Campos {get;private set;}=[];
+    internal string[] Chaves {get;private set;}=[];
+    private readonly List<string> partes=new();
+    internal IReadOnlyList<Campo> Estrutura=>colunas;
+    private int limite=200;
+    private readonly List<string> pedidos=new();
+    private Campo[] colunas=[];
+    private int pos;
+    private string Atual=>pos<partes.Count?partes[pos]:"";
+    private static EvolutVpnService.Aviso Erro(string s)=>new(s);
+    private static readonly Regex Lex=new(
+        @"\G(?:\s+|[nN]?'(?:[^']|'')*'|\[[\p{L}_][\p{L}\p{Nd}_]*\]|[\p{L}_][\p{L}\p{Nd}_]*|-?[0-9]+(?:\.[0-9]+)?|<>|>=|<=|!=|[(),.*;=<>])",
+        RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(200));
+    internal QueryComando(string texto)
+    {
+        if(string.IsNullOrWhiteSpace(texto)||texto.Length>6000)throw Erro("Informe um comando de até 6.000 caracteres.");
+        int cursor=0;
+        foreach(Match m in Lex.Matches(texto)){
+            cursor+=m.Length;
+            if(!char.IsWhiteSpace(m.Value[0]))partes.Add(m.Value);
+        }
+        if(cursor!=texto.Length||partes.Count>400)throw Erro("Comando extenso ou com símbolo não suportado. Use uma instrução sem comentários.");
+        LerCabecalho();
+    }
+    private bool Aceitar(string p){
+        if(!Atual.Equals(p,StringComparison.OrdinalIgnoreCase))return false;
+        pos++;return true;
+    }
+    private void Exigir(string p){if(!Aceitar(p))throw Erro("Esperado "+p+" na posição "+(pos+1)+".");}
+    private string Nome(){
+        string n=Atual.Trim('[',']');
+        if(n.Length==0||!(char.IsLetter(n[0])||n[0]=='_'))throw Erro("Informe o nome da tabela ou coluna.");
+        pos++;return n;
+    }
+    private static string Id(string n)=>"["+n.Replace("]","]]")+"]";
+    private Campo Obter(string nome)=>colunas.SingleOrDefault(c=>StringComparer.OrdinalIgnoreCase.Equals(c.Nome,nome))
+        ??throw Erro("Coluna inexistente ou indisponível nesta tabela.");
+    private string Valor(bool admiteNulo=false){
+        string v=Atual;
+        if(admiteNulo&&Aceitar("NULL"))return "NULL";
+        object valor;
+        if(v.EndsWith("'"))valor=v[(v.IndexOf('\'')+1)..^1].Replace("''","'");
+        else if(long.TryParse(v,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out var inteiro))valor=inteiro;
+        else if(v.Contains('.')&&v.Length<=28&&decimal.TryParse(v,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var d))valor=d;
+        else throw Erro("Use números com ponto decimal ou texto e datas entre aspas simples.");
+        pos++;
+        Valores.Add(valor);
+        return "@p"+(Valores.Count-1);
+    }
+    private void LerCabecalho(){
+        if(Aceitar("SELECT")){
+            Operacao=Acao.Consultar;
+            if(Aceitar("TOP")){
+                bool parenteses=Aceitar("(");
+                if(!int.TryParse(Atual,out limite)||limite<1||limite>200)throw Erro("TOP deve ser de 1 a 200.");
+                pos++;if(parenteses)Exigir(")");
+            }
+            if(!Aceitar("*")){do{pedidos.Add(Nome());}while(Aceitar(","));}
+            Exigir("FROM");
+        }else if(Aceitar("UPDATE"))Operacao=Acao.Alterar;
+        else if(Aceitar("DELETE")){Operacao=Acao.Excluir;Exigir("FROM");}
+        else throw Erro("Use SELECT, UPDATE ou DELETE FROM.");
+        var tabela=Nome();
+        if(tabela.Equals("dbo",StringComparison.OrdinalIgnoreCase)&&Aceitar("."))tabela=Nome();
+        Tabela=tabela;
+    }
+    internal void Preparar(Campo[] esquema){
+        if(colunas.Length!=0)throw new InvalidOperationException();
+        colunas=esquema.Where(c=>c.Tabela.Equals(Tabela,StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(colunas.Length==0)throw Erro("Tabela inexistente ou não permitida para consulta.");
+        Tabela=colunas[0].Tabela;
+        string alvo="[dbo]."+Id(Tabela);
+        Chaves=colunas.Where(c=>c.Chave).Select(c=>c.Nome).ToArray();
+        var definir=new List<string>();
+        if(Operacao==Acao.Alterar){
+            Exigir("SET");
+            do{
+                var c=Obter(Nome());
+                if(!c.Editavel||c.Chave||c.Nome.StartsWith("Cod",StringComparison.OrdinalIgnoreCase))
+                    throw Erro("Chaves, vínculos e colunas protegidas não podem ser alterados.");
+                Exigir("=");
+                if(!Mudancas.TryAdd(c.Nome,Atual))throw Erro("Coluna repetida.");
+                definir.Add(Id(c.Nome)+" = "+Valor(true));
+            }while(Aceitar(","));
+        }
+        bool escrita=Operacao!=Acao.Consultar;
+        var filtros=new List<string>();
+        var iguais=new HashSet<string>();
+        if(Aceitar("WHERE")){
+            do{
+                var c=Obter(Nome());
+                string op=Atual.ToUpperInvariant();
+                if(Aceitar("IS")){
+                    bool neg=Aceitar("NOT");Exigir("NULL");
+                    filtros.Add(Id(c.Nome)+(neg?" IS NOT NULL":" IS NULL"));
+                }else{
+                    if(op is not ("=" or ">" or "<" or "<=" or ">=" or "<>" or "!=" or "LIKE"))throw Erro("Comparação não suportada.");
+                    if(op=="=")iguais.Add(c.Nome);
+                    pos++;
+                    filtros.Add(Id(c.Nome)+" "+op+" "+Valor());
+                }
+            }while(Aceitar("AND"));
+        }
+        if(escrita&&(Chaves.Length==0||!Chaves.All(iguais.Contains)))
+            throw Erro(Chaves.Length==0?"A tabela não possui chave primária disponível.":"Filtre por igualdade em toda a chave primária ("+string.Join(", ",Chaves)+").");
+        string onde=filtros.Count==0?"":" WHERE "+string.Join(" AND ",filtros);
+        string ordem="";
+        if(!escrita&&Aceitar("ORDER")){
+            Exigir("BY");
+            var lista=new List<string>();
+            do{
+                var nome=Id(Obter(Nome()).Nome);
+                if(Aceitar("DESC"))nome+=" DESC";else Aceitar("ASC");
+                lista.Add(nome);
+            }while(Aceitar(","));
+            ordem=" ORDER BY "+string.Join(", ",lista);
+        }
+        Aceitar(";");
+        if(pos!=partes.Count)throw Erro("Use um único comando. Confira filtros, ordenação e nomes das colunas.");
+        Campos=pedidos.Count==0?colunas.Select(c=>c.Nome).ToArray():pedidos.Select(n=>Obter(n).Nome).ToArray();
+        if(Campos.Distinct().Count()!=Campos.Length)throw Erro("Remova colunas repetidas.");
+        // A projeção e o TOP limitam o tráfego antes de sair do SQL, inclusive para varchar(max).
+        int largura=0;
+        var projecao=new List<string>();
+        foreach(var nome in Campos){
+            var c=Obter(nome);
+            bool texto=c.Tipo.ToLowerInvariant() is "char" or "nchar" or "varchar" or "nvarchar";
+            int corte=escrita?1025:257;
+            bool longo=texto&&(c.Bytes<=0||c.Bytes>=(c.Tipo.StartsWith("n",StringComparison.OrdinalIgnoreCase)?2:1)*corte);
+            largura+=8+(texto?(longo?corte*2:c.Bytes):32);
+            projecao.Add(longo?"LEFT(CONVERT(nvarchar(max),"+Id(nome)+"),"+corte+") AS "+Id(nome):Id(nome));
+        }
+        int maximo=Math.Min(262144/ largura,5000/Campos.Length);
+        if(maximo<(escrita?2:1))throw Erro("Registro muito largo. Selecione menos colunas.");
+        Limite=escrita?2:Math.Min(limite,maximo);
+        Leitura="SELECT TOP ("+Limite+") "+string.Join(",",projecao)+" FROM "+alvo+onde+ordem+
+            (escrita?"":" OPTION (MAXDOP 1)");
+        if(escrita){
+            string acao=Operacao==Acao.Alterar?"UPDATE "+alvo+" SET "+string.Join(",",definir):"DELETE FROM "+alvo;
+            Escrita="SET NOCOUNT ON; SET XACT_ABORT ON; DECLARE @afetadas TABLE(n int); "+acao+
+                " OUTPUT 1 INTO @afetadas"+onde+"; SELECT COUNT(*) FROM @afetadas;";
+        }
+    }
+}

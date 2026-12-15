@@ -22,7 +22,7 @@ public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estad
         }
     }
     public sealed record Acesso(int Origem, int Destino, int PortaTcp);
-    public sealed record Painel(bool Editar, List<Equipamento> Itens, List<Acesso> Acessos);
+    public sealed record Painel(bool Editar, List<Equipamento> Itens, List<Acesso> Acessos,bool Query);
     public sealed class Aviso(string mensagem) : Exception(mensagem);
 
     private SqlConnection Abrir() => new(cfg.GetConnectionString("Connection"));
@@ -63,7 +63,7 @@ public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estad
             SELECT a.Origem,a.Destino,a.PortaTcp FROM dbo.EvolutVPN_Autorizacao a
             JOIN dbo.EvolutVPN_Rede r ON a.RedeId=r.RedeId WHERE a.Ativa=1 AND r.CodEmp=@Emp
             """,new {ctx.Emp});
-        return new(ctx.Editar, itens.ToList(), acessos.ToList());
+        return new(ctx.Editar, itens.ToList(), acessos.ToList(),await admin.UsuarioTemPermissaoAsync(ctx.Usuario,"ADMIN_QUERY_CONSULTAR"));
     }
 
     public async Task<List<Cliente>> Buscar(int empresa, string termo)

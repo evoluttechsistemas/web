@@ -12,11 +12,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#156494">
 <meta name="robots" content="noindex,nofollow">
 <title>@(Model.Relatorio?"ABC de Vendas":"Dashboard") · EvolutComercial</title>
-<link rel="icon" href="~/marca.svg">
+<partial name="_AppIcons" />
 <link rel="stylesheet" href="~/menu.css" asp-append-version="true">
+@if(!Model.Relatorio){<link rel="stylesheet" href="~/painel.css" asp-append-version="true">}
 <script src="~/menu.js" asp-append-version="true" defer></script>
 </head>
 <body>
@@ -31,9 +31,12 @@
 <p>@User.Identity?.Name · @Model.Documento</p>
 <nav>
 <a asp-page="/Menu">Dashboard</a>
-@if(pode){
-<details open><summary>Vender</summary><details open><summary>Relatório de Vendas</summary>
-<a href="@abc">ABC de Vendas</a></details></details>
+@if(pode || Model.Direitos?.Afv==true){
+<details open><summary>Vender</summary>
+@if(Model.Direitos?.Afv==true){<a asp-page="/VendaAfv">Nova venda AFV</a>}
+@if(pode){<details open><summary>Relatório de Vendas</summary>
+<a href="@abc">ABC de Vendas</a></details>}
+</details>
 }
 </nav>
 </dialog>
@@ -41,9 +44,10 @@
 @if(Model.Aviso!=null){
 <section class="panel"><h1>Acesso ao Comercial</h1><p role="alert">@Model.Aviso</p><a asp-page="/Menu">Voltar ao dashboard</a></section>
 }else if(!Model.Relatorio){
-<div class="between title"><div><small>@Model.Documento</small><h1>Dashboard de vendas</h1></div>
-@if(pode){<a class="primary" href="@abc">ABC de Vendas <span>→</span></a>}</div>
+@if(Model.Geral!=null){
+<partial name="_PainelGeral" model="Model" />
 @if(Model.Semana is {} dados){
+    
     var dias=Enumerable.Range(-6,7).Select(i=>Model.Hoje.AddDays(i)).Select(d=>new{
         Data=d,Valores=AbcVendas.Total(dados.Linhas.Where(l=>l.Nome==d.ToString("dd/MM/yyyy",br)))
     }).ToArray();
@@ -51,7 +55,7 @@
     var maior=Math.Max(1,dias.Max(d=>Math.Abs(d.Valores[5])));
     var negativo=dias.Any(d=>d.Valores[5]<0);
     var zero=negativo?60:108;
-    <div class="between subtitle"><h2>Hoje <span>· @Model.Hoje.ToString("dd 'de' MMMM",br)</span></h2><a asp-page="/Menu">↻ Atualizar</a></div>
+    <div id="semana" class="between subtitle"><h2>ABC de hoje <span>· @Model.Hoje.ToString("dd 'de' MMMM",br)</span></h2><small>Venda líquida dos itens</small></div>
     <section class="cards">
     @foreach(var k in new[]{("Venda total",5),("Custo total",3),("Lucro total",7),("Margem",8)}){
         <article><span>@k.Item1</span><strong>@(k.Item2==8?hoje[8].ToString("N0",br)+"%":Moeda(hoje[k.Item2]))</strong></article>
@@ -79,6 +83,7 @@
     </section>
     </div>
     <p class="note">@(Model.Empresas.Length==1?Model.Empresas[0].Nome:"Todas as empresas liberadas") · Todas as seções · Valores com descontos</p>
+}
 }else{
 <section class="panel"><h2>Olá, @User.Identity?.Name</h2><p>Seu usuário não tem permissão para visualizar o painel de vendas.</p></section>
 }

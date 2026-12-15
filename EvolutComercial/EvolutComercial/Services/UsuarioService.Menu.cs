@@ -7,7 +7,7 @@ using Microsoft.Data.SqlClient;
 
 namespace EvolutComercial.Services;
 
-public sealed record Acesso(int Empresa,int Restricao,bool Painel,bool Abc);
+public sealed record Acesso(int Empresa,int Restricao,bool Painel,bool Abc,bool Afv=false,int Vendedor=0,int Usuario=0);
 public sealed partial class UsuarioService
 {
     private static string Vinculo(ServidorComercial s,int empresa) =>
@@ -16,7 +16,7 @@ public sealed partial class UsuarioService
 
     internal const string MenuSql = """
         ;WITH sessao AS (
-            SELECT u.Codigo AS UsuarioId,e.Codigo AS EmpresaId,ISNULL(u.CodEmp,0) AS Restricao
+            SELECT u.Codigo AS UsuarioId,e.Codigo AS EmpresaId,ISNULL(u.CodVendedor,0) AS Vendedor,ISNULL(u.CodEmp,0) AS Restricao
 
         """ + UsuarioAtivo + """
 
@@ -26,7 +26,10 @@ public sealed partial class UsuarioService
             (SELECT MIN(CASE WHEN Valor='S' THEN 1 ELSE 0 END) FROM dbo.UsuarioPermissao
              WHERE CodUsuario=s.UsuarioId AND Tipo='PERMISSAO' AND Grupo='GERAIS' AND Permissao='VisualizaPainelInicial'),
             (SELECT MIN(CASE WHEN Valor='S' THEN 1 ELSE 0 END) FROM dbo.UsuarioPermissao
-             WHERE CodUsuario=s.UsuarioId AND Tipo='MODULO' AND Grupo='VENDER' AND Permissao='RelatorioVendas')
+             WHERE CodUsuario=s.UsuarioId AND Tipo='MODULO' AND Grupo='VENDER' AND Permissao='RelatorioVendas'),
+            (SELECT MIN(CASE WHEN Valor='S' THEN 1 ELSE 0 END) FROM dbo.UsuarioPermissao
+             WHERE CodUsuario=s.UsuarioId AND Tipo='MODULO' AND Grupo='VENDER' AND Permissao='IntegracaoVendas'),
+            CONVERT(int,s.Vendedor)
         FROM sessao s;
         """;
 
@@ -51,7 +54,8 @@ public sealed partial class UsuarioService
         await using(var r=await cmd.ExecuteReaderAsync(ct))
         {
             if(!await r.ReadAsync(ct) || Vinculo(destino,r.GetInt32(0))!=vinculo) throw new SessaoInvalida();
-            acesso=new(r.GetInt32(0),r.GetInt32(1),!r.IsDBNull(2)&&r.GetInt32(2)==1,!r.IsDBNull(3)&&r.GetInt32(3)==1);
+            acesso=new(r.GetInt32(0),r.GetInt32(1),!r.IsDBNull(2)&&r.GetInt32(2)==1,!r.IsDBNull(3)&&r.GetInt32(3)==1,
+                !r.IsDBNull(4)&&r.GetInt32(4)==1,r.GetInt32(5),codigo);
             if(await r.ReadAsync(ct)) throw new SessaoInvalida();
         }
         return await executar(db,acesso);

@@ -5,6 +5,9 @@
 @inject ILogger<EvolutVPN> Logger
 
 <PageTitle>EvolutVPN | Help</PageTitle>
+@if(consulta is not null && painel?.Query==true && painel.Itens.Any(i=>i.Id==consulta.Id && i.Codigo==consulta.Codigo && i.Registrado && !i.Bloqueio)){
+    <QueryVpn @key="consulta.Id" Empresa="empresa" Servidor="consulta" Fechar="()=>consulta=null" />
+}else{
 <main class="vpn">
     <header>
         <div class="marca">
@@ -87,12 +90,21 @@
                 var servidor=servidores.Count==1?servidores[0]:null;
                 var aberto=detalheId==d.Id;
                 var classe=Grupo(status);
-                <article @key="d.Id" class="equipamento" aria-label="@($"{d.Empresa} · {d.Nome}")">
+                <article @key="d.Id" class="equipamento @(d.Tipo=="Servidor"?"qservidor":"qestacao")" aria-label="@($"{d.Empresa} · {d.Nome}")">
                     <div class="grade dados">
                         <div class="empresa"><b>@d.Empresa</b><small>Cód. @d.Codigo</small></div>
                         <div class="maquina">
-                            <b>@d.Nome</b>
-                            <small>@(d.Tipo=="Servidor"?"Servidor":"Estação") · <code>@d.Ip</code></small>
+                            <span class="qpapel">
+                                @if(d.Tipo=="Servidor"){
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M6 7h2m-2 10h2m5-10h5m-5 10h5"/></svg>
+                                    <span>Servidor</span>
+                                }else{
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>
+                                    <span>Estação</span>
+                                }
+                            </span>
+                            @if(!string.Equals(d.Nome,d.Tipo,StringComparison.OrdinalIgnoreCase)){<b>@d.Nome</b>}
+                            <small><code>@d.Ip</code></small>
                         </div>
                         <div class="conexao">
                             <span class="rotulo">Conexão VPN</span>
@@ -114,6 +126,9 @@
                             @if(painel.Editar && !d.Bloqueio && !d.Registrado)
                             {
                                 <button disabled="@ocupado" @onclick="()=>Emitir(d)">Gerar código</button>
+                            }
+                            @if(painel.Query && d.Tipo=="Servidor" && d.Registrado && !d.Bloqueio){
+                                <button disabled="@(ocupado || status!="Conectado")" @onclick="()=>{ Ocultar(); consulta=d; }">Abrir Query</button>
                             }
                             <button class="leve abrir" aria-expanded="@(aberto?"true":"false")" disabled="@ocupado" @onclick="()=>Detalhar(d.Id)">@(aberto?"Fechar":"Detalhes")
                                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" /></svg>
@@ -187,8 +202,10 @@
         </section>
     }
 </main>
+}
 
 @code {
+    EvolutVpnService.Equipamento? consulta;
     EvolutVpnService.Painel? painel;
     List<EvolutVpnService.Cliente> clientes = new();
     int empresa, codigo;
@@ -239,7 +256,7 @@
     void Mudou() => _ = InvokeAsync(async () =>
     {
         if (encerrado) return;
-        painel=null;
+        consulta=null; painel=null;
         Ocultar();
         LimparBusca();
         busca=nome=filtro=mensagem="";
@@ -395,7 +412,7 @@
         { erro="Nome ou IP já reservado. Atualize a lista e confira os dados."; }
         catch (Exception ex)
         {
-            painel=null;
+            consulta=null; painel=null;
             Logger.LogError(ex,"Falha no painel EvolutVPN da empresa {Empresa}",empresa);
             erro="Não foi possível consultar o cadastro. Verifique a conexão e o script EvolutVPN.";
         }
