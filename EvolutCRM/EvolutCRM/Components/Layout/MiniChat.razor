@@ -84,6 +84,10 @@
                                 <button type="button" class="chat-audio-vel" data-chat-velocidade title="Velocidade do áudio (1x, 1,5x, 2x)">1x</button>
                             </div>
                         }
+                        else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl) && ChatVideo.EhVideo(msg.ArquivoMime, msg.ArquivoNome))
+                        {
+                            <video class="mc-video" controls preload="metadata" src="@msg.ArquivoUrl"></video>
+                        }
                         else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl))
                         {
                             <a class="mc-arq" href="@msg.ArquivoUrl" target="_blank" rel="noopener" download="@msg.ArquivoNome">
@@ -125,6 +129,14 @@
         </div>
     }
 
+    @if (_videoGravado != null)
+    {
+        <div class="mc-video-anexo">
+            🎥 @_videoGravadoNome
+            <button type="button" title="Remover vídeo" @onclick="RemoverVideoGravado">✕</button>
+        </div>
+    }
+
     <div class="mc-foot">
         <label class="mc-anexo" title="Enviar imagem ou arquivo">
             <InputFile OnChange="EnviarArquivoAsync" style="display:none" />
@@ -137,6 +149,21 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
             }
         </label>
+        @if (!_gravando)
+        {
+            @if (!_gravandoTela)
+            {
+                <button type="button" class="mc-anexo mc-mic" title="Gravar tela" disabled="@_enviandoArquivo" @onclick="IniciarGravacaoTelaAsync">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="m22 8-6 4 6 4V8Z" /></svg>
+                </button>
+            }
+            else
+            {
+                <button type="button" class="mc-anexo mc-mic mc-tela-parar" title="Parar gravação da tela" @onclick="PararGravacaoTelaAsync">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+                </button>
+            }
+        }
         @if (_gravando)
         {
             <div class="mc-gravando" role="status">
@@ -147,17 +174,17 @@
         }
         else
         {
-            <button type="button" class="mc-anexo mc-mic" title="Gravar áudio" disabled="@_enviandoArquivo" @onclick="IniciarAudioAsync">
+            <button type="button" class="mc-anexo mc-mic" title="Gravar áudio" disabled="@(_enviandoArquivo || _gravandoTela)" @onclick="IniciarAudioAsync">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v1a7 7 0 0 0 14 0v-1" /><line x1="12" y1="18" x2="12" y2="22" /></svg>
             </button>
         }
         <input class="mc-input" id="@_idInput" style="@(_gravando ? "display:none" : "")"
-               placeholder="Digite uma mensagem ou cole um print (Ctrl+V)..."
+               placeholder="@(_gravandoTela ? "Gravando tela… clique em ■ para parar" : "Digite uma mensagem ou cole um print (Ctrl+V)...")"
                autocomplete="off"
                @bind="_texto" @bind:event="oninput"
                @onkeydown="OnTeclaAsync" />
         <button type="button" class="mc-enviar" title="@(_gravando ? "Enviar áudio" : "Enviar")"
-                disabled="@(_enviando || (!_gravando && string.IsNullOrWhiteSpace(_texto)))"
+                disabled="@(_enviando || _gravandoTela || (!_gravando && _videoGravado == null && string.IsNullOrWhiteSpace(_texto)))"
                 @onclick="() => _gravando ? EnviarAudioAsync() : EnviarTextoAsync()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>
         </button>
@@ -515,6 +542,13 @@
 
     /* Áudio */
     .mc-mic { border: 0; background: transparent; padding: 0; }
+    /* Vídeo (gravação de tela, igual ao ticket) */
+    .mc-video { display: block; width: 240px; max-width: 100%; max-height: 220px; margin: 2px 0; border-radius: 8px; background: #000; }
+    .mc-tela-parar { background: #dc2626 !important; color: #fff !important; animation: mc-tela-pisca 1.2s infinite; }
+    @@keyframes mc-tela-pisca { 50% { opacity: .55; } }
+    .mc-video-anexo { display: flex; align-items: center; gap: 6px; margin: 0 8px 4px; padding: 4px 8px; border-radius: 6px;
+        background: #F0FEFD; border: 1px solid #b9dfe3; color: #156494; font-size: 11px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .mc-video-anexo button { margin-left: auto; border: 0; background: transparent; color: #156494; font-weight: 800; cursor: pointer; }
     .mc-audio { display: block; width: 220px; max-width: 100%; height: 36px; margin: 2px 0; }
     .mc-gravando { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px;
         border-radius: 17px; background: #fef2f2; color: #991b1b; font-size: 12px; }
@@ -749,8 +783,69 @@
         }
     }
 
+    // ── Gravação de tela (mesmo fluxo do ticket: grava → para → fica anexada → Enviar) ──
+    private bool _gravandoTela;
+    private byte[]? _videoGravado;
+    private string _videoGravadoNome = "";
+    private string _videoGravadoMime = "";
+
+    private async Task IniciarGravacaoTelaAsync()
+    {
+        if (_codCarregado <= 0 || _gravandoTela || _gravando) return;
+        try
+        {
+            await JS.InvokeAsync<bool>("evolutScreenRecorder.iniciar");
+            _gravandoTela = true;
+            await JS.InvokeVoidAsync("crmToast", "🎥 Gravação iniciada.", "success");
+        }
+        catch (Exception ex)
+        {
+            try { await JS.InvokeVoidAsync("crmToast", "Erro ao iniciar gravação: " + ex.Message, "danger"); } catch { }
+        }
+    }
+
+    private async Task PararGravacaoTelaAsync()
+    {
+        try
+        {
+            var retorno = await JS.InvokeAsync<GravacaoTela>("evolutScreenRecorder.parar");
+            _videoGravado = Convert.FromBase64String(retorno.Base64);
+            _videoGravadoNome = retorno.FileName;
+            _videoGravadoMime = retorno.MimeType;
+            await JS.InvokeVoidAsync("crmToast", "✅ Vídeo anexado à mensagem.", "success");
+        }
+        catch (Exception ex)
+        {
+            try { await JS.InvokeVoidAsync("crmToast", "Erro ao parar gravação: " + ex.Message, "danger"); } catch { }
+        }
+        finally
+        {
+            _gravandoTela = false;
+            _focar = true;
+        }
+    }
+
+    private void RemoverVideoGravado()
+    {
+        _videoGravado = null;
+        _videoGravadoNome = "";
+        _videoGravadoMime = "";
+    }
+
+    /// <summary>Envia o vídeo anexado (se houver) antes do texto.</summary>
+    private async Task EnviarVideoGravadoAsync()
+    {
+        if (_videoGravado == null) return;
+        var bytes = _videoGravado;
+        var nome = string.IsNullOrWhiteSpace(_videoGravadoNome) ? "gravacao_tela.webm" : _videoGravadoNome;
+        var mime = string.IsNullOrWhiteSpace(_videoGravadoMime) ? "video/webm" : _videoGravadoMime.Split(';')[0];
+        RemoverVideoGravado();
+        await EnviarStreamAsync(() => new MemoryStream(bytes), nome, mime);
+    }
+
     private async Task EnviarTextoAsync()
     {
+        if (_videoGravado != null && !_enviando) await EnviarVideoGravadoAsync();
         var texto = (_texto ?? "").Trim();
         if (string.IsNullOrWhiteSpace(texto) || _enviando || _codCarregado <= 0) return;
 
@@ -999,6 +1094,7 @@
 
         _audioCts?.Cancel();
         if (_gravando) { try { await JS.InvokeVoidAsync("chatAudio.cancelar"); } catch { } }
+        if (_gravandoTela) { try { await JS.InvokeVoidAsync("evolutScreenRecorder.cancelar"); } catch { } }
         _cts?.Cancel();
         _timer?.Dispose();
         _cts?.Dispose();

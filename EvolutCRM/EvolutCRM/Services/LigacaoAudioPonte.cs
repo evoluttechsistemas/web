@@ -87,10 +87,18 @@ public static class LigacaoAudioPonte
 public sealed class LigacaoTelaState
 {
     public event Func<int, Task>? OnLigarTicket;
+    public event Func<int, Task>? OnLigarCard;
 
     public async Task LigarAsync(int codTicket)
     {
         var h = OnLigarTicket;
         if (h is not null) await h(codTicket);
+    }
+
+    /// <summary>Botão "Ligar" do card do CRM.</summary>
+    public async Task LigarCardAsync(int codCard)
+    {
+        var h = OnLigarCard;
+        if (h is not null) await h(codCard);
     }
 }

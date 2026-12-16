@@ -1201,6 +1201,12 @@
 
     /* Áudio */
     .ct-msg-audio { display: block; width: 260px; max-width: 100%; height: 40px; margin: 2px 0; }
+    /* Vídeo (gravação de tela, igual ao ticket) */
+    .ct-msg-video { display: block; width: 340px; max-width: 100%; max-height: 300px; margin: 2px 0; border-radius: 10px; background: #000; }
+    .ct-tela-parar { background: #dc2626 !important; border-color: #dc2626 !important; color: #fff !important; animation: ct-grav-pisca 1.2s infinite; }
+    .ct-video-anexo { display: flex; align-items: center; gap: 8px; margin: 0 14px 6px; padding: 6px 10px; border-radius: 8px;
+        background: #F0FEFD; border: 1px solid #b9dfe3; color: #156494; font-size: .78rem; font-weight: 700; }
+    .ct-video-anexo button { margin-left: auto; border: 0; background: transparent; color: #156494; font-weight: 800; cursor: pointer; }
     .ct-gravando { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px;
         border-radius: 18px; background: #fef2f2; color: #991b1b; font-size: .82rem; }
     .ct-grav-ponto { width: 10px; height: 10px; border-radius: 50%; background: #dc2626; animation: ct-grav-pisca 1s infinite; }
@@ -1840,6 +1846,10 @@
                                         <button type="button" class="chat-audio-vel" data-chat-velocidade title="Velocidade do áudio (1x, 1,5x, 2x)">1x</button>
                                     </div>
                                 }
+                                else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl) && ChatVideo.EhVideo(msg.ArquivoMime, msg.ArquivoNome))
+                                {
+                                    <video class="ct-msg-video" controls preload="metadata" src="@msg.ArquivoUrl" @onclick:stopPropagation="true"></video>
+                                }
                                 else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl))
                                 {
                                     <a class="ct-msg-file" href="@msg.ArquivoUrl" target="_blank" download="@msg.ArquivoNome">
@@ -1929,6 +1939,14 @@
                     </div>
                 }
 
+                @if (VideoGravado != null)
+                {
+                    <div class="ct-video-anexo">
+                        🎥 @VideoGravadoNome
+                        <button type="button" title="Remover vídeo" @onclick="RemoverVideoGravado">✕</button>
+                    </div>
+                }
+
                 <!-- compose -->
                 <div class="ct-compose">
                     <button class="ct-compose-attach" title="Anexar arquivo" @onclick="AbrirSeletorArquivo">
@@ -1945,7 +1963,19 @@
                     }
                     else
                     {
-                        <button class="ct-compose-attach" title="Gravar áudio" disabled="@uploadando" @onclick="IniciarAudio">
+                        @if (!GravandoTela)
+                        {
+                            <button class="ct-compose-attach" title="Gravar tela" disabled="@uploadando" @onclick="IniciarGravacaoTela">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="m22 8-6 4 6 4V8Z" /></svg>
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="ct-compose-attach ct-tela-parar" title="Parar gravação da tela" @onclick="PararGravacaoTela">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+                            </button>
+                        }
+                        <button class="ct-compose-attach" title="Gravar áudio" disabled="@(uploadando || GravandoTela)" @onclick="IniciarAudio">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v1a7 7 0 0 0 14 0v-1" /><line x1="12" y1="18" x2="12" y2="22" /></svg>
                         </button>
                     }
@@ -2346,6 +2376,7 @@
     {
         audioCts?.Cancel();
         if (gravandoAudio) { try { _ = JS.InvokeVoidAsync("chatAudio.cancelar"); } catch { } }
+        if (GravandoTela) { try { _ = JS.InvokeVoidAsync("evolutScreenRecorder.cancelar"); } catch { } }
         cts?.Cancel();
         pollingTimer?.Dispose();
         cts?.Dispose();
@@ -2497,9 +2528,67 @@
     }
 
     // ── Mensagens ──────────────────────────────────
+    // ── Gravação de tela (mesmo fluxo do ticket: grava → para → fica anexada → Enviar) ──
+    private bool GravandoTela;
+    private byte[]? VideoGravado;
+    private string VideoGravadoNome = "";
+    private string VideoGravadoMime = "";
+
+    private async Task IniciarGravacaoTela()
+    {
+        if (conversaSelecionada == null || GravandoTela || gravandoAudio) return;
+        try
+        {
+            await JS.InvokeAsync<bool>("evolutScreenRecorder.iniciar");
+            GravandoTela = true;
+            await JS.InvokeVoidAsync("crmToast", "🎥 Gravação iniciada.", "success");
+        }
+        catch (Exception ex)
+        {
+            try { await JS.InvokeVoidAsync("crmToast", "Erro ao iniciar gravação: " + ex.Message, "danger"); } catch { }
+        }
+    }
+
+    private async Task PararGravacaoTela()
+    {
+        try
+        {
+            var retorno = await JS.InvokeAsync<GravacaoTela>("evolutScreenRecorder.parar");
+            VideoGravado = Convert.FromBase64String(retorno.Base64);
+            VideoGravadoNome = retorno.FileName;
+            VideoGravadoMime = retorno.MimeType;
+            await JS.InvokeVoidAsync("crmToast", "✅ Vídeo anexado à mensagem.", "success");
+        }
+        catch (Exception ex)
+        {
+            try { await JS.InvokeVoidAsync("crmToast", "Erro ao parar gravação: " + ex.Message, "danger"); } catch { }
+        }
+        finally
+        {
+            GravandoTela = false;
+        }
+    }
+
+    private void RemoverVideoGravado()
+    {
+        VideoGravado = null;
+        VideoGravadoNome = "";
+        VideoGravadoMime = "";
+    }
+
     private async Task EnviarMensagem()
     {
-        if (conversaSelecionada == null || string.IsNullOrWhiteSpace(mensagem)) return;
+        if (conversaSelecionada == null || GravandoTela) return;
+        if (VideoGravado != null)
+        {
+            // o vídeo anexado vai antes do texto
+            var bytes = VideoGravado;
+            var nome = string.IsNullOrWhiteSpace(VideoGravadoNome) ? "gravacao_tela.webm" : VideoGravadoNome;
+            var mime = string.IsNullOrWhiteSpace(VideoGravadoMime) ? "video/webm" : VideoGravadoMime.Split(';')[0];
+            RemoverVideoGravado();
+            await EnviarArquivo(new MemoryStream(bytes), nome, mime);
+        }
+        if (string.IsNullOrWhiteSpace(mensagem)) return;
 
         var texto = mensagem.Trim();
         mensagem = "";

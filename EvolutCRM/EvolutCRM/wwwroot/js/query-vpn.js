@@ -123,6 +123,7 @@ export function ativarSugestoes(el, dados) {
     el._qvpn = st;
 
     const fechar = () => { caixa.hidden = true; st.itens = []; };
+    st.fechar = fechar;
 
     const desenhar = () => {
         caixa.innerHTML = '';
@@ -190,4 +191,25 @@ export function ativarSugestoes(el, dados) {
     el.addEventListener('scroll', fechar);
     window.addEventListener('resize', () => { if (el.isConnected) fechar(); else caixa.remove(); });
 
+}
+
+// ── F5 executa (igual ao Management Studio); Ctrl+E também ─────────────────────────────────────
+// Enquanto a tela da Query estiver aberta o F5 não recarrega a página: roda o comando do editor.
+export function atalhoExecutar(el, dotnet) {
+    if (!el) return;
+    if (el._qvpnF5) { el._qvpnF5.dotnet = dotnet; return; }
+    const st = { dotnet };
+    el._qvpnF5 = st;
+    const tecla = e => {
+        if (!el.isConnected) { document.removeEventListener('keydown', tecla, true); return; }
+        const f5 = e.key === 'F5' && !e.ctrlKey && !e.altKey && !e.shiftKey;
+        const ctrlE = e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'e' || e.key === 'E');
+        if (!f5 && !ctrlE) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (el.disabled) return;
+        el._qvpn?.fechar?.();
+        st.dotnet.invokeMethodAsync('ExecutarAtalho').catch(() => { });
+    };
+    document.addEventListener('keydown', tecla, true);
 }

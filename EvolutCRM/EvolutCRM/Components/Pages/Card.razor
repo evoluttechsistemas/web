@@ -15,6 +15,8 @@
 @inject EvolutCRM.Services.AgendaService AgendaService
 @inject EvolutCRM.Services.HealthMonitorService HealthMonitor
 @inject EvolutCRM.Abas.AbaService Abas
+@inject EvolutCRM.Services.LigacaoService Ligacao
+@inject EvolutCRM.Services.LigacaoTelaState LigacaoTela
 @implements IDisposable
 
 @* ===================================================================
@@ -2521,17 +2523,19 @@ textarea[id^="obsAnotacao_"] {
 .ticket-v2 .ticket-history-header-actions { gap: 8px !important; }
 .ticket-v2 .btn-acesso-remoto { height: 36px; padding: 0 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600; gap: 7px; }
 .ticket-v2 .btn-acesso-remoto:hover { transform: none; }
-.ticket-v2 .btn-ligar-whats { background: #15803d !important; border-color: #15803d !important; }
-.ticket-v2 .btn-ligar-whats:hover { background: #166534 !important; }
-.ticket-v2 .btn-ligar-whats--off { background: rgba(255,255,255,.16) !important; border-color: transparent !important; }
-.ticket-v2 .tv2-grupo { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.1); }
-.ticket-v2 .tv2-grupo .btn-acesso-remoto { height: 32px; padding: 0 11px; border: none; border-radius: 8px; background: transparent; }
-.ticket-v2 .tv2-grupo .btn-acesso-remoto:hover { background: rgba(255,255,255,.16); }
+/* Botões do cabeçalho (igual ao ticket): brancos (texto Azul #156494, ícone Turquesa #0196AA); Ligar em verde */
+.ticket-v2 .btn-ligar-whats { background: #1f9d55 !important; border: 1.5px solid #fff !important; color: #fff !important; }
+.ticket-v2 .btn-ligar-whats:hover { background: #178a49 !important; }
+.ticket-v2 .btn-ligar-whats--off { background: #fff !important; border-color: #fff !important; color: #6b8794 !important; opacity: .75; }
+.ticket-v2 .tv2-grupo { display: flex; gap: 6px; padding: 0; border-radius: 0; background: transparent; }
+.ticket-v2 .tv2-grupo .btn-acesso-remoto { height: 36px; padding: 0 12px; border: 1px solid #fff; border-radius: 10px; background: #fff; color: #156494; }
+.ticket-v2 .tv2-grupo .btn-acesso-remoto svg { color: #0196AA; }
+.ticket-v2 .tv2-grupo .btn-acesso-remoto:hover { background: #F0FEFD; border-color: #F0FEFD; color: #156494; }
 .ticket-v2 .tv2-btn-icone {
-    width: 36px; height: 36px; border-radius: 10px; border: none; background: rgba(255,255,255,.12);
+    width: 36px; height: 36px; border-radius: 10px; border: none; background: #fff; color: #156494;
     display: grid; place-items: center; cursor: pointer;
 }
-.ticket-v2 .tv2-btn-icone:hover { background: rgba(255,255,255,.22); }
+.ticket-v2 .tv2-btn-icone:hover { background: #F0FEFD; }
 
 /* ── Colunas ── */
 .ticket-v2 .ticket-modern-grid { grid-template-columns: minmax(250px, 290px) minmax(0, 1fr) !important; gap: 10px !important; }
@@ -2822,6 +2826,18 @@ textarea[id^="obsAnotacao_"] {
 
         <div class="ticket-header-right">
             <div class="ticket-history-header-actions">
+                @if (cardTemWhatsApp && cardModel.Codigo > 0)
+                {
+                    var motivoSemLigar = Ligacao.MotivoSemLigacao(cardModel.CodInstanciaWhatsApp);
+                    var jaEmLigacao = Ligacao.ChamadaDoUsuario(UserState.CurrentUser ?? "") is not null;
+                    <button type="button" class="btn-acesso-remoto btn-ligar-whats @(motivoSemLigar.Length > 0 || jaEmLigacao ? "btn-ligar-whats--off" : "")"
+                            disabled="@_ligandoWhats"
+                            title="@(motivoSemLigar.Length > 0 ? motivoSemLigar : jaEmLigacao ? "Você já está em uma ligação" : $"Ligar pelo WhatsApp para {telefoneCard}")"
+                            @onclick="LigarParaLeadAsync" @onclick:stopPropagation="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
+                        <span>@(_ligandoWhats ? "Ligando..." : "Ligar")</span>
+                    </button>
+                }
                 <div class="tv2-grupo">
                     <button type="button" class="btn-acesso-remoto" @onclick="AbrirBuscaCard">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -3945,6 +3961,25 @@ textarea[id^="obsAnotacao_"] {
         _validarMotivoPerda && StatusCard == "PERDIDO" && string.IsNullOrWhiteSpace(cardModel.MotivoPerdido);
 
     private string StatusCard => string.IsNullOrWhiteSpace(cardModel.Status) ? "ABERTO" : cardModel.Status.Trim().ToUpperInvariant();
+
+    // ── Ligação de WhatsApp pelo card (o painel no MainLayout cuida do áudio) ──
+    private bool _ligandoWhats;
+
+    private async Task LigarParaLeadAsync()
+    {
+        if (cardModel.Codigo <= 0 || _ligandoWhats) return;
+        var motivo = Ligacao.MotivoSemLigacao(cardModel.CodInstanciaWhatsApp);
+        if (motivo.Length == 0 && Ligacao.ChamadaDoUsuario(UserState.CurrentUser ?? "") is not null)
+            motivo = "Você já está em uma ligação.";
+        if (motivo.Length > 0)
+        {
+            try { await JS.InvokeVoidAsync("crmToast", motivo, "warning"); } catch { }
+            return;
+        }
+        _ligandoWhats = true;
+        try { await LigacaoTela.LigarCardAsync(cardModel.Codigo); }
+        finally { _ligandoWhats = false; }
+    }
 
     private string TelefoneDoCard =>
         !string.IsNullOrWhiteSpace(cardModel.TelefoneWhatsApp) ? cardModel.TelefoneWhatsApp

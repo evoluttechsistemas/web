@@ -2599,17 +2599,19 @@ textarea[id^="obsAnotacao_"] {
 .ticket-v2 .ticket-history-header-actions { gap: 8px !important; }
 .ticket-v2 .btn-acesso-remoto { height: 36px; padding: 0 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600; gap: 7px; }
 .ticket-v2 .btn-acesso-remoto:hover { transform: none; }
-.ticket-v2 .btn-ligar-whats { background: #007b89 !important; border-color: #007b89 !important; }
-.ticket-v2 .btn-ligar-whats:hover { background: #105981 !important; }
-.ticket-v2 .btn-ligar-whats--off { background: rgba(255,255,255,.16) !important; border-color: transparent !important; }
-.ticket-v2 .tv2-grupo { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.1); }
-.ticket-v2 .tv2-grupo .btn-acesso-remoto { height: 32px; padding: 0 11px; border: none; border-radius: 8px; background: transparent; }
-.ticket-v2 .tv2-grupo .btn-acesso-remoto:hover { background: rgba(255,255,255,.16); }
+/* Botões do cabeçalho: brancos sobre o degradê (texto Azul #156494, ícone Turquesa #0196AA); Ligar em verde */
+.ticket-v2 .btn-ligar-whats { background: #1f9d55 !important; border: 1.5px solid #fff !important; color: #fff !important; }
+.ticket-v2 .btn-ligar-whats:hover { background: #178a49 !important; }
+.ticket-v2 .btn-ligar-whats--off { background: #fff !important; border-color: #fff !important; color: #6b8794 !important; opacity: .75; }
+.ticket-v2 .tv2-grupo { display: flex; gap: 6px; padding: 0; border-radius: 0; background: transparent; }
+.ticket-v2 .tv2-grupo .btn-acesso-remoto { height: 36px; padding: 0 12px; border: 1px solid #fff; border-radius: 10px; background: #fff; color: #156494; }
+.ticket-v2 .tv2-grupo .btn-acesso-remoto svg { color: #0196AA; }
+.ticket-v2 .tv2-grupo .btn-acesso-remoto:hover { background: #F0FEFD; border-color: #F0FEFD; color: #156494; }
 .ticket-v2 .tv2-btn-icone {
-    width: 36px; height: 36px; border-radius: 10px; border: none; background: rgba(255,255,255,.12);
+    width: 36px; height: 36px; border-radius: 10px; border: none; background: #fff; color: #156494;
     display: grid; place-items: center; cursor: pointer;
 }
-.ticket-v2 .tv2-btn-icone:hover { background: rgba(255,255,255,.22); }
+.ticket-v2 .tv2-btn-icone:hover { background: #F0FEFD; }
 
 /* ── Colunas ── */
 .ticket-v2 .ticket-modern-grid { grid-template-columns: minmax(250px, 290px) minmax(0, 1fr) !important; gap: 10px !important; }

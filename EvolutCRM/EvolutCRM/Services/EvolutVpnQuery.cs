@@ -15,9 +15,12 @@ public sealed partial class EvolutVpnService
     internal sealed record PermissoesQuery(bool Alterar,bool Excluir);
     internal sealed record Catalogo(DestinoQuery Destino,PermissoesQuery Permissoes,int Ticket=0);
     internal sealed record Grade(string[] Colunas,List<string[]> Linhas,string Marca,bool Limitada,bool TextoAbreviado=false,bool VolumeAtingido=false);
-    internal sealed record Previa(DestinoQuery Destino,string Texto,string Marca,DateTime Prazo,QueryComando.Campo[] Estrutura);
-    internal sealed record ResultadoQuery(Grade? Dados,Previa? Revisao,QueryComando Comando,string Mensagem);
+    internal sealed record Previa(DestinoQuery Destino,string Texto,string Marca,DateTime Prazo,QueryComando.Campo[] Estrutura,bool Massa=false,long Total=1);
+    internal sealed record ResultadoQuery(Grade? Dados,Previa? Revisao,QueryComando Comando,string Mensagem,long DesfazerLog=0);
     private static string ResumoQuery(string valor)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(valor)));
+    // Todas as tabelas do banco da loja (dbo) são aceitas. A proteção fica nas colunas (FiltrarCampos):
+    // senha, token, certificado, chave PIX, cartão etc. nunca são lidas nem alteradas.
+    // Esta lista serve só para o editor já sugerir as tabelas mais usadas antes de ler a estrutura da loja.
     private static readonly HashSet<string> TabelasQuery=new(StringComparer.OrdinalIgnoreCase){
         "Cliente","Produto","ProdutoPreco","ProdutoEstoque","Secao","Grupo","SubGrupo","Marca","Unidade",
         "VendaC","VendaD","VendaPagamento","VendaIntegracaoC","VendaIntegracaoD","VendaIntegracaoPagamento",
@@ -42,11 +45,11 @@ public sealed partial class EvolutVpnService
         """;
     internal static QueryComando.Campo[] FiltrarCampos(IEnumerable<QueryComando.Campo> campos){
         bool permitido(QueryComando.Campo c)=>Regex.IsMatch(c.Nome,@"^[\p{L}_][\p{L}\p{Nd}_]*\z") &&
-            !Regex.IsMatch(c.Nome,"senha|password|token|segredo|chaveprivada|certificado|credencial|secret|apikey|chaveapi|conexao|chavepix|cartao|biometr|assinatura",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)
+            !Regex.IsMatch(c.Nome,"senha|password|token|segredo|chaveprivada|certificado|credencial|secret|apikey|chaveapi|conexao|chavepix|cartao|biometr|assinatura|2fa|otp",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)
             && c.Tipo.ToLowerInvariant() is "int" or "bigint" or "tinyint" or "smallint" or "bit" or "decimal" or "float" or "real"
               or "money" or "numeric" or "smallmoney" or "char" or "nchar" or "varchar" or "nvarchar" or "datetime" or "date"
               or "datetime2" or "smalldatetime" or "time" or "uniqueidentifier" or "timestamp";
-        return campos.Where(x=>TabelasQuery.Contains(x.Tabela)).GroupBy(x=>x.Tabela,StringComparer.OrdinalIgnoreCase)
+        return campos.GroupBy(x=>x.Tabela,StringComparer.OrdinalIgnoreCase)
             .Where(g=>g.Select(x=>x.Tabela).Distinct().Count()==1 && g.Where(x=>x.Chave).All(permitido))
             .SelectMany(g=>g.Where(permitido)).ToArray();
     }
@@ -125,8 +128,8 @@ public sealed partial class EvolutVpnService
         var (a,_)=await ResolverQuery(emp,cliente,id,usuario,ct);
         return new(a,p,ticket);
     }
-    private static SqlCommand PrepararQuery(SqlConnection db,SqlTransaction? tx,QueryComando q,string sql){
-        var cmd=new SqlCommand(sql,db,tx){CommandTimeout=8};
+    private static SqlCommand PrepararQuery(SqlConnection db,SqlTransaction? tx,QueryComando q,string sql,int tempo=8){
+        var cmd=new SqlCommand(sql,db,tx){CommandTimeout=tempo};
         for(int i=0;i<q.Valores.Count;i++)cmd.Parameters.AddWithValue("@p"+i,q.Valores[i]!);
         return cmd;
     }
@@ -165,7 +168,7 @@ public sealed partial class EvolutVpnService
             if(tamanho>300000){limitada=volume=true;break;}
             linhas.Add(valores);
         }
-        if(q.Operacao!=QueryComando.Acao.Consultar&&(linhas.Count!=1||limitada))
+        if(q.Operacao!=QueryComando.Acao.Consultar&&!q.Massa&&(linhas.Count!=1||limitada))
             throw new Aviso("A prévia exige exatamente um registro completo. Confira a chave e o tamanho dos campos.");
         if(consulta&&linhas.Count==q.Limite)limitada=true;
         return new(q.Campos,linhas,Convert.ToHexString(hash.GetHashAndReset()),limitada,abreviado,volume);
@@ -198,18 +201,19 @@ public sealed partial class EvolutVpnService
         return bytes;
     }
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int,byte> EmUso=new();
-    internal async Task<ResultadoQuery> RodarQuery(Catalogo catalogo,string texto,Previa? confirmar,string motivo,CancellationToken ct){
+    internal async Task<ResultadoQuery> RodarQuery(Catalogo catalogo,string texto,Previa? confirmar,string motivo,CancellationToken ct,bool massa=false){
         int servidor=catalogo.Destino.Id;
         if(!EmUso.TryAdd(servidor,0))throw new Aviso("Já há uma consulta neste servidor. Aguarde a conclusão.");
-        try{return await ProcessarQuery(catalogo,texto,confirmar,motivo,ct);}
+        try{return await ProcessarQuery(catalogo,texto,confirmar,motivo,ct,massa);}
         finally{EmUso.TryRemove(servidor,out _);}
     }
-    private async Task<ResultadoQuery> ProcessarQuery(Catalogo catalogo,string texto,Previa? confirmar,string motivo,CancellationToken ct){
+    private async Task<ResultadoQuery> ProcessarQuery(Catalogo catalogo,string texto,Previa? confirmar,string motivo,CancellationToken ct,bool massa=false){
         string etapa="validação no Help";
         try{
             var a=catalogo.Destino;
-            var q=new QueryComando(texto);
-            if(!TabelasQuery.TryGetValue(q.Tabela,out var tabela))throw new Aviso("Tabela não permitida na Query.");
+            var q=new QueryComando(texto,confirmar?.Massa??massa);
+            var tabela=q.Tabela;
+            if(!Regex.IsMatch(tabela,@"^[\p{L}_][\p{L}\p{Nd}_]*\z")||tabela.Length>128)throw new Aviso("Nome de tabela inválido.");
             await AutorizarQuery(a.Empresa,a.Usuario,q.Operacao,catalogo.Ticket,a.Cliente,ct);
             bool gravar=confirmar!=null;
             motivo=gravar?motivo.Trim():"";
@@ -225,11 +229,30 @@ public sealed partial class EvolutVpnService
             var campos=await EstruturaQuery(db,a,tabela,ct);
             if(confirmar!=null&&!campos.SequenceEqual(confirmar.Estrutura))throw new Aviso("A estrutura mudou. Gere outra prévia.");
             q.Preparar(campos);
+            if(confirmar!=null&&confirmar.Massa!=q.Massa)throw new Aviso("Gere uma nova prévia.");
+            bool emMassa=q.Massa&&q.Operacao!=QueryComando.Acao.Consultar;
             etapa="abertura da auditoria no Help";
             await using var log=Abrir();
+            if(emMassa&&await log.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.EvolutVPN_QueryDesfazer',N'U') IS NULL THEN 0 ELSE 1 END",commandTimeout:5)!=1)
+                throw new Aviso("Para alterar em massa, execute antes no banco do Help o script da tabela EvolutVPN_QueryDesfazer (valores antigos).");
             long id=await IniciarLog(log,a,q,texto,motivo,gravar,ct);
             bool iniciouCommit=false;
             try{
+                if(!gravar&&emMassa){
+                    etapa="contagem em "+q.Tabela;
+                    long total;
+                    using(var conta=PrepararQuery(db,null,q,q.Contagem,20))total=Convert.ToInt64(await conta.ExecuteScalarAsync(ct));
+                    if(total==0)throw new Aviso("Nenhum registro atende a esse filtro. Nada seria alterado.");
+                    if(total>QueryComando.LimiteMassa)
+                        throw new Aviso($"O filtro atinge {total:N0} registros. O limite em massa é {QueryComando.LimiteMassa:N0} por vez: use um WHERE mais restrito.");
+                    etapa="leitura de "+q.Tabela;
+                    var amostra=await LerQuery(db,null,q,ct);
+                    var revisao=new Previa(a,texto,amostra.Marca,DateTime.UtcNow.AddMinutes(2),campos,true,total);
+                    etapa="finalização da auditoria no Help";
+                    await FecharLog(log,id,"Concluída",(int)total);
+                    string verbo=q.Operacao==QueryComando.Acao.Excluir?"excluir":"alterar";
+                    return new(amostra,revisao,q,$"Vai {verbo} {total:N0} registro(s). Abaixo, {(total>amostra.Linhas.Count?$"{amostra.Linhas.Count} deles":"eles")} como estão hoje. Nenhuma mudança aplicada.");
+                }
                 if(!gravar){
                     etapa="leitura de "+q.Tabela;
                     var dados=await LerQuery(db,null,q,ct);
@@ -240,8 +263,14 @@ public sealed partial class EvolutVpnService
                 }
                 etapa="revisão e gravação em "+q.Tabela;
                 await using var tx=(SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
-                var dadosAtuais=await LerQuery(db,tx,q,ct);
-                if(dadosAtuais.Marca!=confirmar!.Marca)throw new Aviso("O registro mudou. Revise os dados novamente.");
+                if(emMassa){
+                    long agora;
+                    using(var conta=PrepararQuery(db,tx,q,q.Contagem,20))agora=Convert.ToInt64(await conta.ExecuteScalarAsync(ct));
+                    if(agora!=confirmar!.Total)throw new Aviso($"Os registros mudaram desde a prévia ({confirmar.Total:N0} → {agora:N0}). Gere outra prévia.");
+                }else{
+                    var dadosAtuais=await LerQuery(db,tx,q,ct);
+                    if(dadosAtuais.Marca!=confirmar!.Marca)throw new Aviso("O registro mudou. Revise os dados novamente.");
+                }
                 var bloqueio=await db.ExecuteScalarAsync<int>(new CommandDefinition("""
                     SELECT CASE WHEN EXISTS(SELECT 1 FROM sys.foreign_keys WHERE referenced_object_id=OBJECT_ID(@alvo)
                         AND delete_referential_action<>0 AND @excluir=1)
@@ -252,6 +281,39 @@ public sealed partial class EvolutVpnService
                 await AutorizarQuery(a.Empresa,a.Usuario,q.Operacao,catalogo.Ticket,a.Cliente,ct);
                 if((await ResolverQuery(a.Empresa,a.Cliente,a.Id,a.Usuario,ct)).alvo!=a||confirmar.Prazo<DateTime.UtcNow)
                     throw new Aviso("Prévia expirada ou destino alterado. Confira novamente.");
+                if(emMassa){
+                    // Grava, lê os valores de antes (OUTPUT deleted) e guarda no Help ANTES de confirmar na loja:
+                    // se o Help não gravar, a loja volta atrás (nada fica alterado sem o desfazer guardado)
+                    var antes=new List<string?[]>();
+                    using(var cmdMassa=PrepararQuery(db,tx,q,q.Escrita,60)){
+                        await using var r=await cmdMassa.ExecuteReaderAsync(ct);
+                        while(await r.ReadAsync(ct)){
+                            var linha=new string?[r.FieldCount];
+                            for(int i=0;i<r.FieldCount;i++)linha[i]=r.IsDBNull(i)?null:r.GetString(i);
+                            antes.Add(linha);
+                        }
+                    }
+                    if(antes.Count!=confirmar!.Total)throw new Aviso($"Quantidade afetada inesperada ({antes.Count:N0} de {confirmar.Total:N0}). Operação cancelada.");
+                    etapa="gravação dos valores antigos no Help";
+                    await log.ExecuteAsync(new CommandDefinition("""
+                        INSERT dbo.EvolutVPN_QueryDesfazer(LogId,Tabela,Operacao,Colunas,Dados,Linhas)
+                        VALUES(@id,@Tabela,@op,@colunas,@dados,@linhas);
+                        """,new{id,q.Tabela,op=q.Operacao.ToString(),
+                            colunas=System.Text.Json.JsonSerializer.Serialize(q.ColunasDesfazer),
+                            dados=System.Text.Json.JsonSerializer.Serialize(antes),linhas=antes.Count},commandTimeout:30,cancellationToken:ct));
+                    ct.ThrowIfCancellationRequested();
+                    iniciouCommit=true;
+                    try{await tx.CommitAsync(CancellationToken.None);}
+                    catch{
+                        // a loja não confirmou: o desfazer guardado não vale (não aparece para desfazer)
+                        try{await log.ExecuteAsync("DELETE dbo.EvolutVPN_QueryDesfazer WHERE LogId=@id",new{id},commandTimeout:5);}catch(SqlException){}
+                        throw;
+                    }
+                    var fim=$"Operação concluída em {antes.Count:N0} registro(s). Valores antigos guardados no log {id}.";
+                    try{if(await FecharLog(log,id,"Confirmada",antes.Count)!=1)fim+=" Verifique a auditoria.";}
+                    catch(Exception){fim+=" Falha ao finalizar a auditoria. Não repita a gravação.";}
+                    return new(null,null,q,fim,id);
+                }
                 using var cmd=PrepararQuery(db,tx,q,q.Escrita);
                 if(await cmd.ExecuteScalarAsync(ct) is not int n||n!=1)throw new Aviso("Quantidade afetada inesperada. Operação cancelada.");
                 ct.ThrowIfCancellationRequested();

@@ -70,7 +70,7 @@
                         <p class="lg-nome">@Atual.NomeExibicao</p>
                         <p class="lg-detalhe">
                             @LigacaoFormato.Telefone(Atual.Telefone)
-                            @(Atual.CodTicket > 0 ? $" · Ticket #{Atual.CodTicket}" : "")
+                            @(Atual.CodTicket > 0 ? $" · Ticket #{Atual.CodTicket}" : Atual.CodCard > 0 ? $" · Card #{Atual.CodCard}" : "")
                         </p>
                     </div>
                     <span class="lg-tempo @(emCurso ? "" : "lg-tempo--espera")">@StatusTexto(Atual)</span>
@@ -85,6 +85,12 @@
                     {
                         <button type="button" class="lg-ctl" @onclick="AbrirTicket" title="Abrir o ticket do cliente">
                             <i class="fa-solid fa-ticket"></i><span>Ticket</span>
+                        </button>
+                    }
+                    else if (Atual.CodCard > 0)
+                    {
+                        <button type="button" class="lg-ctl" @onclick="AbrirTicket" title="Abrir o card do cliente">
+                            <i class="fa-solid fa-address-card"></i><span>Card</span>
                         </button>
                     }
                     <button type="button" class="lg-ctl lg-ctl--desligar" disabled="@_desligando" @onclick="DesligarAsync" title="Desligar">
@@ -131,6 +137,7 @@
         _registrado = true;
         Lig.OnEvento += AoEvento;
         Tela.OnLigarTicket += LigarTicketAsync;
+        Tela.OnLigarCard += LigarCardAsync;
         _relogio = new Timer(_ => { if (Atual?.Estado == "ativa") _ = InvokeAsync(StateHasChanged); }, null, 1000, 1000);
         await AtualizarAsync();
     }
@@ -234,7 +241,12 @@
     }
 
     /// <summary>Botão "Ligar" do ticket (vem pelo LigacaoTelaState desta mesma tela).</summary>
-    private Task LigarTicketAsync(int codTicket) => InvokeAsync(async () =>
+    private Task LigarTicketAsync(int codTicket) => LigarParaAsync(() => Lig.LigarAsync(codTicket, Usuario, Emp));
+
+    /// <summary>Botão "Ligar" do card do CRM.</summary>
+    private Task LigarCardAsync(int codCard) => LigarParaAsync(() => Lig.LigarCardAsync(codCard, Usuario, Emp));
+
+    private Task LigarParaAsync(Func<Task<(bool Ok, string Erro, LigacaoChamada? Chamada, string Passe)>> ligar) => InvokeAsync(async () =>
     {
         if (_descartado) return;
         if (Atual is not null) { await Toast("Você já está em uma ligação.", "warning"); return; }
@@ -246,7 +258,7 @@
             var erroMic = await js.InvokeAsync<string>("prepararMicrofone");
             if (!string.IsNullOrEmpty(erroMic)) { await Toast(erroMic, "error"); return; }
 
-            var (ok, erro, chamada, passe) = await Lig.LigarAsync(codTicket, Usuario, Emp);
+            var (ok, erro, chamada, passe) = await ligar();
             if (!ok || chamada is null) { await Toast(erro, "warning"); return; }
 
             Atual = chamada;
@@ -303,6 +315,7 @@
     private void AbrirTicket()
     {
         if (Atual?.CodTicket > 0) Nav.NavigateTo($"/ticket/{Atual.CodTicket}");
+        else if (Atual?.CodCard > 0) Nav.NavigateTo($"/card/{Atual.CodCard}");
     }
 
     private async Task EncerrarLocalAsync(LigacaoChamada c)
@@ -361,6 +374,7 @@
         _descartado = true;
         Lig.OnEvento -= AoEvento;
         Tela.OnLigarTicket -= LigarTicketAsync;
+        Tela.OnLigarCard -= LigarCardAsync;
         if (_registrado) Lig.RemoverTela(_tela);
         _relogio?.Dispose();
 

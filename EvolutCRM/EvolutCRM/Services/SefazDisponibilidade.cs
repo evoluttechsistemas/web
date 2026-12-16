@@ -13,7 +13,9 @@ public static class SefazDisponibilidade
 {
     public sealed record Status(string Uf, string Autorizador, string Nivel, string Texto, string? Verificacao, bool Contingencia);
 
-    private const string Url = "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx?versao=0.00&tipoConteudo=Skeuqr8PQBY=";
+    // O link da página muda (o "tipoConteudo" do fim troca); por isso o HELP pega o link atual na página principal do portal.
+    private const string Principal = "https://www.nfe.fazenda.gov.br/portal/principal.aspx";
+    private static string? _url;
     private static readonly HttpClient Http = CriarHttp();
     private static readonly SemaphoreSlim Trava = new(1, 1);
     private static Painel? _painel;
@@ -74,9 +76,21 @@ public static class SefazDisponibilidade
             {
                 using var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 prazo.CancelAfter(TimeSpan.FromSeconds(12));
-                var html = await Http.GetStringAsync(Url, prazo.Token);
-                atual = Ler(html);
-                if (atual.Linhas.Count == 0) LogHelper.Log("[SEFAZ] Página de disponibilidade lida, mas a tabela não foi reconhecida.");
+                atual = _url != null ? Ler(await Http.GetStringAsync(_url, prazo.Token)) : null;
+                if (atual == null || atual.Linhas.Count == 0)
+                {
+                    // link antigo ou primeira vez: procura o link "Consultar Disponibilidade" na página principal
+                    var principal = await Http.GetStringAsync(Principal, prazo.Token);
+                    var m = Regex.Match(principal, @"disponibilidade\.aspx\?[^""'<>\s]*tipoConteudo=[^""'<>\s]+", RegexOptions.IgnoreCase);
+                    _url = new Uri(new Uri(Principal), m.Success ? WebUtility.HtmlDecode(m.Value) : "disponibilidade.aspx").ToString();
+                    atual = Ler(await Http.GetStringAsync(_url, prazo.Token));
+                }
+                if (atual.Linhas.Count == 0)
+                {
+                    LogHelper.Log($"[SEFAZ] Página de disponibilidade lida, mas a tabela não foi reconhecida ({_url}).");
+                    _url = null;
+                    atual = atual with { Falhou = true };
+                }
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
@@ -94,7 +108,16 @@ public static class SefazDisponibilidade
     {
         var linhas = new Dictionary<string, Linha>(StringComparer.OrdinalIgnoreCase);
         int iAut = 1, iRet = 2, iSts = 5;
-        foreach (Match tr in Regex.Matches(html, @"<tr\b[^>]*>(.*?)</tr>", RegexOptions.Singleline | RegexOptions.IgnoreCase))
+        // só a tabela "Visão Geral" (a página tem outras tabelas de layout em volta)
+        var tabela = html;
+        var ini = html.IndexOf("gdvDisponibilidade", StringComparison.OrdinalIgnoreCase);
+        if (ini < 0) ini = html.IndexOf("tabelaListagemDados", StringComparison.OrdinalIgnoreCase);
+        if (ini >= 0)
+        {
+            var fim = html.IndexOf("</table>", ini, StringComparison.OrdinalIgnoreCase);
+            tabela = html.Substring(ini, (fim > ini ? fim : html.Length) - ini);
+        }
+        foreach (Match tr in Regex.Matches(tabela, @"<tr\b[^>]*>(.*?)</tr>", RegexOptions.Singleline | RegexOptions.IgnoreCase))
         {
             var celulas = Regex.Matches(tr.Groups[1].Value, @"<t[dh]\b[^>]*>(.*?)</t[dh]>", RegexOptions.Singleline | RegexOptions.IgnoreCase)
                 .Select(m => m.Groups[1].Value).ToList();
