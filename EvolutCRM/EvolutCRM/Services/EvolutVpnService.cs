@@ -5,7 +5,8 @@ namespace EvolutCRM.Services;
 
 public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estado, AdminService admin)
 {
-    public sealed record Cliente(int Codigo, string Nome);
+    /// <summary>Nome = razão social; Fantasia = nome fantasia (Cliente.Apelido).</summary>
+    public sealed record Cliente(int Codigo, string Nome, string Fantasia);
     public sealed record Equipamento(int Id, int Codigo, string Empresa, string Nome,
         string Tipo, string Ip, bool Bloqueio, bool Registrado, DateTime? Contato, string Usuario, string Acao, DateTime Data, long Versao,
         DateTime? Handshake, bool Aplicado)
@@ -22,7 +23,8 @@ public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estad
         }
     }
     public sealed record Acesso(int Origem, int Destino, int PortaTcp);
-    public sealed record Painel(bool Editar, List<Equipamento> Itens, List<Acesso> Acessos,bool Query);
+    /// <summary>Fantasias: código do cliente → nome fantasia (para buscar e mostrar na lista).</summary>
+    public sealed record Painel(bool Editar, List<Equipamento> Itens, List<Acesso> Acessos,bool Query,Dictionary<int,string>? Fantasias=null);
     public sealed class Aviso(string mensagem) : Exception(mensagem);
 
     private SqlConnection Abrir() => new(cfg.GetConnectionString("Connection"));
@@ -63,20 +65,28 @@ public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estad
             SELECT a.Origem,a.Destino,a.PortaTcp FROM dbo.EvolutVPN_Autorizacao a
             JOIN dbo.EvolutVPN_Rede r ON a.RedeId=r.RedeId WHERE a.Ativa=1 AND r.CodEmp=@Emp
             """,new {ctx.Emp});
-        return new(ctx.Editar, itens.ToList(), acessos.ToList(),await admin.UsuarioTemPermissaoAsync(ctx.Usuario,"ADMIN_QUERY_CONSULTAR"));
+        var fantasias = (await db.QueryAsync<(int Codigo, string Fantasia)>("""
+            SELECT DISTINCT CONVERT(int,r.CodCliente) Codigo,ISNULL(c.Apelido,N'') Fantasia FROM dbo.EvolutVPN_Rede r
+            JOIN dbo.Cliente c ON c.CodEmp=r.CodEmp AND c.Codigo=r.CodCliente WHERE r.CodEmp=@Emp
+            """, new { ctx.Emp })).GroupBy(x => x.Codigo).ToDictionary(g => g.Key, g => g.First().Fantasia.Trim());
+        return new(ctx.Editar, itens.ToList(), acessos.ToList(),await admin.UsuarioTemPermissaoAsync(ctx.Usuario,"ADMIN_QUERY_CONSULTAR"),fantasias);
     }
 
     public async Task<List<Cliente>> Buscar(int empresa, string termo)
     {
         var ctx = await Validar(empresa, true);
         termo = termo.Trim();
-        if (termo.Length is < 1 or > 80) throw new Aviso("Informe o nome ou código do cliente.");
+        if (termo.Length is < 1 or > 80) throw new Aviso("Informe o nome fantasia, a razão social ou o código do cliente.");
         await using var db = Abrir();
+        // Busca pela razão social (Nome), pelo nome fantasia (Apelido) ou pelo código.
+        // Primeiro o código exato, depois quem começa com o que foi digitado, depois quem só contém.
         return (await db.QueryAsync<Cliente>("""
-            SELECT TOP 30 CONVERT(int,Codigo) Codigo,ISNULL(Nome,'') Nome FROM dbo.Cliente
+            SELECT TOP 30 CONVERT(int,Codigo) Codigo,ISNULL(Nome,'') Nome,ISNULL(Apelido,'') Fantasia FROM dbo.Cliente
             WHERE CodEmp=@Emp AND ISNULL(Inativo,'N')<>'S'
-            AND (CHARINDEX(@termo,Nome)>0 OR CONVERT(varchar(20),Codigo)=@termo)
-            ORDER BY Nome,Codigo
+            AND (CHARINDEX(@termo,Nome)>0 OR CHARINDEX(@termo,ISNULL(Apelido,''))>0 OR CONVERT(varchar(20),Codigo)=@termo)
+            ORDER BY CASE WHEN CONVERT(varchar(20),Codigo)=@termo THEN 0
+                          WHEN ISNULL(Apelido,'') LIKE @termo+'%' OR Nome LIKE @termo+'%' THEN 1 ELSE 2 END,
+                     ISNULL(NULLIF(Apelido,''),Nome),Codigo
             """, new { ctx.Emp, termo })).ToList();
     }
 

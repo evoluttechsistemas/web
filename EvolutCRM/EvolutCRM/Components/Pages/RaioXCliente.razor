@@ -1,0 +1,169 @@
+@implements IDisposable
+@inject EvolutVpnService Vpn
+@inject ILogger<RaioXCliente> Log
+@using System.Globalization
+
+@* Raio-x do cliente no ticket (EvolutVPN): lido sozinho ao abrir o ticket, sem atrasar a tela.
+   Os botões param o clique aqui: o ticket fecha a janela de computadores em qualquer clique que chega nele. *@
+@if(!oculto)
+{
+<section class="rx" aria-label="Raio-x do cliente">
+    <div class="rx-topo">
+        <span class="rx-titulo">Raio-x do cliente</span>
+        @if(dados!=null && !lendo){<span class="rx-hora" title="Leitura guardada por 5 minutos">@Hora(dados.LidoEm)</span>}
+        <button type="button" class="rx-atualizar" disabled="@lendo" title="Ler a loja de novo" aria-label="Atualizar raio-x" @onclick="()=>Ler(true)" @onclick:stopPropagation="true">@(lendo?"…":"↻")</button>
+    </div>
+
+    @if(dados==null)
+    {
+        <p class="rx-msg">@(lendo?"Consultando a loja pela EvolutVPN…":erro)</p>
+    }
+    else if(!dados.TemVpn)
+    {
+        <p class="rx-msg">Cliente sem EvolutVPN. Instale no servidor da loja para ver o raio-x.</p>
+    }
+    else if(!dados.Online)
+    {
+        <div class="rx-item critico"><i></i><div><b>Servidor da loja sem conexão</b>
+            <small>@(dados.UltimoSinal is { } s ? "Último sinal da VPN " + s.AddHours(-3).ToString("dd/MM HH:mm") : "VPN ainda não conectou")</small></div></div>
+    }
+    else if(dados.Aviso.Length>0)
+    {
+        <p class="rx-msg">@dados.Aviso</p>
+    }
+    else
+    {
+        var agora=dados.AgoraLoja ?? DateTime.Now;
+
+        @* Sistema: bloqueio, validade e versão *@
+        @if(dados.Bloqueado){
+            <div class="rx-item critico"><i></i><div><b>Sistema BLOQUEADO</b><small>@Versao(dados)</small></div></div>
+        }else if(dados.Validade is { } v){
+            var dias=(v.Date-agora.Date).Days;
+            <div class="rx-item @(dias<0?"critico":dias<=7?"atencao":"ok")"><i></i><div>
+                <b>@(dias<0?$"Validade vencida em {v:dd/MM/yyyy}":dias==0?"Validade vence hoje":dias<=7?$"Validade vence em {dias} {(dias==1?"dia":"dias")}":$"Sistema válido até {v:dd/MM/yyyy}")</b>
+                <small>@Versao(dados)</small></div></div>
+        }else if(dados.Versao!=null){
+            <div class="rx-item ok"><i></i><div><b>@Versao(dados)</b></div></div>
+        }
+
+        @* Certificado digital (Empresa.TipoCertificado / ValidadeCertificadoPFX) *@
+        @if(dados.Certificados is { } certs){
+            if(certs.Count==0){
+                <div class="rx-item critico"><i></i><div><b>Nenhum certificado digital cadastrado</b></div></div>
+            }
+            foreach(var c in certs){
+                var dc=c.Validade is { } cv ? (cv.Date-agora.Date).Days : (int?)null;
+                var tipo=c.Tipo.Length>0?c.Tipo:"digital";
+                <div class="rx-item @(dc==null?"neutro":dc<0?"critico":dc<=30?"atencao":"ok")"><i></i><div>
+                    <b>@(dc==null?$"Certificado {tipo} sem validade cadastrada":dc<0?$"Certificado {tipo} VENCIDO em {c.Validade:dd/MM/yyyy}":dc==0?$"Certificado {tipo} vence hoje":dc<=30?$"Certificado {tipo} vence em {dc} {(dc==1?"dia":"dias")}":$"Certificado {tipo} válido até {c.Validade:dd/MM/yyyy}")</b>
+                    @if(certs.Count>1 || (dc is >=0 and <=30)){<small>@(certs.Count>1?c.Fantasia:"")@(certs.Count>1 && dc is >=0 and <=30?" · ":"")@(dc is >=0 and <=30?$"vence {c.Validade:dd/MM/yyyy}":"")</small>}
+                </div></div>
+            }
+        }
+
+        @* Backup *@
+        @if(!dados.Indisponivel.Contains("backup") || dados.UltimoBackup!=null){
+            var b=dados.UltimoBackup;
+            var horas=b is { } bb ? (agora-bb).TotalHours : double.MaxValue;
+            <div class="rx-item @(horas<=26?"ok":horas<=72?"atencao":"critico")"><i></i><div>
+                <b>@(b==null?"Nenhum backup registrado":"Último backup "+Quando(b.Value,agora))</b>
+                @if(b!=null){<small>@b.Value.ToString("dd/MM/yyyy HH:mm")</small>}</div></div>
+        }
+
+        @* Notas pendentes (VendaC.StatusSAT = 'PENDENTE') *@
+        @if(dados.Pendentes is { } p){
+            var antiga=dados.PendenteMaisAntiga;
+            var velha=antiga is { } aa && (agora-aa).TotalHours>24;
+            <div class="rx-item @(p==0?"ok":velha?"critico":"atencao")"><i></i><div>
+                <b>@(p==0?"Nenhuma nota pendente":p==1?"1 nota pendente":$"{p:N0} notas pendentes")</b>
+                @if(p>0 && antiga!=null){<small>Mais antiga: @antiga.Value.ToString("dd/MM HH:mm")</small>}
+                @if(dados.PendentesLista.Count>0){
+                    <button type="button" class="rx-link" aria-expanded="@verPendentes" @onclick="()=>verPendentes=!verPendentes" @onclick:stopPropagation="true">@(verPendentes?"Esconder vendas":"Ver quais vendas")</button>
+                }</div></div>
+            @if(verPendentes && dados.PendentesLista.Count>0){
+                <ul class="rx-vendas">
+                    @foreach(var n in dados.PendentesLista){
+                        <li>
+                            <div><b>Venda #@n.Codigo</b><span>@(n.TotalVenda is { } tv ? tv.ToString("C",Br) : "")</span></div>
+                            <small>@string.Join(" · ", new[]{ n.DataHora?.ToString("dd/MM HH:mm"), n.Terminal is { } tm ? $"Caixa {tm}" : null, Limpo(n.Usuario), Limpo(n.NomeCliente) }.Where(x=>!string.IsNullOrEmpty(x)))</small>
+                        </li>
+                    }
+                </ul>
+                @if(p>dados.PendentesLista.Count){<p class="rx-nota">Mostrando as @dados.PendentesLista.Count mais antigas de @p.ToString("N0",Br).</p>}
+            }
+        }
+
+        @* Servidor *@
+        <div class="rx-item ok"><i></i><div><b>Servidor conectado</b></div></div>
+
+        @if(dados.Indisponivel.Count>0){<p class="rx-nota">Não lido nesta loja: @string.Join(", ",dados.Indisponivel)</p>}
+    }
+
+    @* SEFAZ do estado do cliente: semáforo verde / amarelo / vermelho (Portal Nacional da NF-e) *@
+    @if(dados?.Sefaz is { } sf){
+        <div class="rx-item rx-sefaz @Classe(sf.Nivel)" title="@TituloSefaz(sf)"><i></i><div>
+            <b>@sf.Texto</b>@if(sf.Contingencia){<small>Contingência ativada (SVC)</small>}</div>
+            <span class="rx-semaforo" aria-label="@sf.Texto">
+                <em class="sv @(sf.Nivel=="verde"?"aceso":"")"></em><em class="sa @(sf.Nivel=="amarelo"?"aceso":"")"></em><em class="sr @(sf.Nivel=="vermelho"?"aceso":"")"></em>
+            </span></div>
+    }
+</section>
+}
+
+@code {
+    [Parameter] public int Empresa { get; set; }
+    [Parameter] public int Ticket { get; set; }
+    [Parameter] public int Cliente { get; set; }
+    [Parameter] public EventCallback AbrirHardware { get; set; }
+
+    EvolutVpnService.RaioXCliente? dados;
+    bool lendo, oculto, encerrado, verPendentes;
+    string erro = "";
+    CancellationTokenSource? prazo;
+    static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
+
+    // Lê depois da primeira tela: o ticket abre na hora e o raio-x chega em seguida
+    protected override void OnAfterRender(bool primeira) { if (primeira) _ = Ler(false); }
+
+    async Task Ler(bool forcar)
+    {
+        if (lendo || encerrado) return;
+        lendo = true; erro = "";
+        await InvokeAsync(StateHasChanged);
+        prazo?.Cancel();
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        prazo = cts;
+        try { dados = await Vpn.RaioXDoCliente(Empresa, Ticket, Cliente, forcar, cts.Token); }
+        catch (UnauthorizedAccessException) { oculto = true; } // sem permissão da Query: não mostra o raio-x
+        catch (OperationCanceledException) { if (!encerrado) erro = "A loja demorou para responder. Tente ↻."; }
+        catch (Exception e)
+        {
+            Log.LogWarning(e, "Falha no raio-x do ticket {Ticket}", Ticket);
+            erro = "Não foi possível ler a loja agora. Tente ↻.";
+        }
+        finally
+        {
+            lendo = false;
+            if (!encerrado) await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose() { encerrado = true; prazo?.Cancel(); }
+
+    static string Classe(string nivel) => nivel switch { "verde" => "ok", "amarelo" => "atencao", "vermelho" => "critico", _ => "neutro" };
+    static string TituloSefaz(SefazDisponibilidade.Status s) =>
+        "Portal Nacional da NF-e (disponibilidade)" + (s.Verificacao != null ? " · verificado em " + s.Verificacao : "") + (s.Autorizador.Length > 0 && s.Autorizador != s.Uf ? $" · {s.Uf} autoriza pela {s.Autorizador}" : "");
+    static string? Limpo(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    static string Versao(EvolutVpnService.RaioXCliente d) => d.Versao is { } v ? $"Versão do banco {v}" : "";
+    static string Hora(DateTime utc) => "lido às " + utc.AddHours(-3).ToString("HH:mm");
+    static string Quando(DateTime quando, DateTime agora)
+    {
+        var t = agora - quando;
+        if (t.TotalMinutes < 1) return "agora há pouco";
+        if (t.TotalMinutes < 60) return $"há {(int)t.TotalMinutes} min";
+        if (quando.Date == agora.Date) return $"hoje às {quando:HH:mm}";
+        if (quando.Date == agora.Date.AddDays(-1)) return $"ontem às {quando:HH:mm}";
+        return $"há {(int)Math.Ceiling(t.TotalDays)} dias";
+    }
+}

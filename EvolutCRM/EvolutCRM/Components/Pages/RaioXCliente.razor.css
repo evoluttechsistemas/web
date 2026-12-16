@@ -1,0 +1,45 @@
+/* Raio-x do cliente no ticket — cores EvolutTech: Turquesa #0196AA, Azul #156494, Fundo claro #F0FEFD */
+.rx { margin: 10px 0 12px; padding: 10px 12px; border: 1px solid #b9dfe3; border-left: 4px solid #0196AA; border-radius: 10px; background: #F0FEFD; }
+.rx-topo { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.rx-titulo { flex: 1; font-size: 11px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #156494; }
+.rx-hora { font-size: 10.5px; color: #5d7a88; }
+.rx-atualizar { margin-left: 4px; width: 24px; height: 24px; border-radius: 7px; border: 1px solid #b9dfe3; background: #fff; color: #156494; font-weight: 800; cursor: pointer; line-height: 1; }
+.rx-atualizar:hover:not(:disabled) { background: #0196AA; border-color: #0196AA; color: #fff; }
+.rx-atualizar:disabled { opacity: .6; cursor: default; }
+.rx-msg { margin: 2px 0; font-size: 12px; color: #4b6b7b; }
+.rx-item { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-top: 1px solid #ddeff1; }
+.rx-item:first-of-type { border-top: none; }
+.rx-item i { flex: 0 0 9px; height: 9px; margin-top: 4px; border-radius: 50%; background: #0196AA; }
+.rx-item.atencao i { background: #e0a100; }
+.rx-item.critico i { background: #d9432f; }
+.rx-item.neutro i { background: #9fb4bd; }
+.rx-item > div { min-width: 0; display: flex; flex-direction: column; }
+.rx-item b { font-size: 12.5px; font-weight: 700; color: #0f2f40; line-height: 1.3; }
+.rx-item.critico b { color: #a3260f; }
+.rx-item small { font-size: 11px; color: #5d7a88; }
+.rx-link { align-self: flex-start; margin-top: 2px; padding: 0; border: none; background: none; color: #0196AA; font-weight: 700; font-size: 11.5px; cursor: pointer; }
+.rx-link:hover { color: #156494; text-decoration: underline; }
+.rx-nota { margin: 6px 0 0; font-size: 10.5px; color: #6b8794; }
+
+/* SEFAZ: semáforo verde / amarelo / vermelho */
+.rx-sefaz { align-items: center; }
+.rx-sefaz > div { flex: 1; }
+.rx-semaforo { display: inline-flex; gap: 4px; padding: 3px 6px; border-radius: 999px; background: #fff; border: 1px solid #cfe6e9; }
+.rx-semaforo em { width: 12px; height: 12px; border-radius: 50%; opacity: .22; }
+.rx-semaforo .sv { background: #1f9d55; }
+.rx-semaforo .sa { background: #e0a100; }
+.rx-semaforo .sr { background: #d9432f; }
+.rx-semaforo em.aceso { opacity: 1; box-shadow: 0 0 0 2px rgba(255,255,255,.9), 0 0 6px currentColor; }
+.rx-semaforo .sv.aceso { color: #1f9d55; }
+.rx-semaforo .sa.aceso { color: #e0a100; }
+.rx-semaforo .sr.aceso { color: #d9432f; }
+.rx-item.ok.rx-sefaz i { background: #1f9d55; }
+
+/* Lista das notas pendentes */
+.rx-vendas { list-style: none; margin: 2px 0 4px 17px; padding: 0; max-height: 220px; overflow-y: auto; border-left: 2px solid #b9dfe3; }
+.rx-vendas li { padding: 4px 8px; border-bottom: 1px dashed #d6ecee; }
+.rx-vendas li:last-child { border-bottom: none; }
+.rx-vendas li > div { display: flex; justify-content: space-between; gap: 8px; }
+.rx-vendas b { font-size: 12px; color: #156494; }
+.rx-vendas span { font-size: 12px; font-weight: 700; color: #0f2f40; white-space: nowrap; }
+.rx-vendas small { display: block; font-size: 10.5px; color: #5d7a88; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

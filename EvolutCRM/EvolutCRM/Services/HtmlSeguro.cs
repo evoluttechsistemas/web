@@ -22,6 +22,16 @@ public static class HtmlSeguro
         return Criar().Sanitize(html);
     }
 
+    /// <summary>
+    /// Igual ao Limpar, mas troca endereços relativos (/uploads/..., /curso-tutorial/...) pelo endereço
+    /// completo do HELP. Usado na API pública: o HTML vai ser mostrado em outro site.
+    /// </summary>
+    public static string Limpar(string? html, string urlBase)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return "";
+        return Criar().Sanitize(html, urlBase);
+    }
+
     private static HtmlSanitizer Criar()
     {
         var s = new HtmlSanitizer();
