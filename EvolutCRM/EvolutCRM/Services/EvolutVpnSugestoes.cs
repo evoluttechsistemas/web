@@ -36,7 +36,7 @@ public sealed partial class EvolutVpnService
         var (atual, cifra) = await ResolverQuery(a.Empresa, a.Cliente, a.Id, a.Usuario, ct);
         if (a != atual) throw new Aviso("Destino alterado. Feche e reabra a Query.");
 
-        await using var db = BancoLoja.Criar(a.Ip, a.Banco, 1433, a.Id, cifra, a.Instancia);
+        await using var db = BancoLoja.Criar(a.Ip, a.Banco, a.Porta, a.Id, cifra, a.Instancia);
         await ConectarQuery(db, a, ct);
 
         using var dados = await db.QueryMultipleAsync(new CommandDefinition(EsquemaSugestoesSql,

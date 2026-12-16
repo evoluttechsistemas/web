@@ -77,7 +77,10 @@ public sealed partial class EvolutVpnService
         return (new(emp,cliente,id,loja.Rede,loja.Versao,usuario,loja.Ip,loja.Banco,loja.Instancia,loja.Porta),dado.Cifra);
     }
     private sealed class SenhaQuery { public byte[]? Cifra {get;set;} }
-    private static async Task ConectarQuery(SqlConnection db,DestinoQuery a,CancellationToken ct){
+    private static Task ConectarQuery(SqlConnection db,DestinoQuery a,CancellationToken ct) =>
+        AbrirSqlLoja(db,a.Ip,a.Porta,a.Instancia,ct);
+
+    private static async Task AbrirSqlLoja(SqlConnection db,string ip,int porta,string instancia,CancellationToken ct){
         // A abertura pode incluir a retomada do túnel. O prazo de leitura começa depois.
         var opcoes=new SqlConnectionStringBuilder(db.ConnectionString){ConnectTimeout=15};
         db.ConnectionString=opcoes.ConnectionString;
@@ -88,26 +91,26 @@ public sealed partial class EvolutVpnService
             if(e.Number==18456)throw new Aviso("A loja respondeu, mas recusou o login SQL. Confira a credencial no Help.");
             if(e.Number==4060)throw new Aviso("O SQL Server não conseguiu abrir o banco configurado. Verifique o nome e o acesso.");
             if(e.Number is not (-2 or 53 or 258 or 10060 or 10061 or 26 or 40))throw;
-            if(a.Porta==1433 && !a.Instancia.Equals("MSSQLSERVER",StringComparison.OrdinalIgnoreCase))
-                throw new Aviso($"Falha ao conectar a {a.Ip} na instância {a.Instancia} (SQL {e.Number}). Verifique o SQL Browser, a porta da instância e a VPN.");
+            if(porta==1433 && instancia.Length>0 && !instancia.Equals("MSSQLSERVER",StringComparison.OrdinalIgnoreCase))
+                throw new Aviso($"Falha ao conectar a {ip} na instância {instancia} (SQL {e.Number}). Verifique o SQL Browser, a porta da instância e a VPN.");
             // Apenas o destino SQL autorizado no Help. Não repete o login nem o comando.
             using var prazo=CancellationTokenSource.CreateLinkedTokenSource(ct);
             prazo.CancelAfter(TimeSpan.FromSeconds(3));
             using var tcp=new System.Net.Sockets.TcpClient();
             string detalhe;
             try{
-                await tcp.ConnectAsync(System.Net.IPAddress.Parse(a.Ip),a.Porta,prazo.Token);
-                detalhe="A porta respondeu ao teste do Help, mas a sessão SQL não abriu. Verifique o log do SQL Server e a negociação de conexão pela VPN.";
+                await tcp.ConnectAsync(System.Net.IPAddress.Parse(ip),porta,prazo.Token);
+                detalhe="O Help alcançou a porta TCP, mas não abriu a sessão SQL. Verifique o log do SQL Server e a negociação de conexão pela VPN.";
             }
             catch(OperationCanceledException) when(!ct.IsCancellationRequested){
                 detalhe="A porta não respondeu ao Help em 3 s. Confira o túnel, a porta do SQL Server e o firewall da loja.";
             }
             catch(System.Net.Sockets.SocketException falha){
                 detalhe=falha.SocketErrorCode==System.Net.Sockets.SocketError.ConnectionRefused
-                    ?"A conexão foi recusada. Verifique se a instância padrão está escutando na porta indicada."
+                    ?"A conexão foi recusada. Verifique se a instância está escutando na porta indicada."
                     :$"O Help não alcançou a porta ({falha.SocketErrorCode}). Verifique a VPN e o firewall.";
             }
-            throw new Aviso($"SQL {e.Number} · {a.Ip} TCP {a.Porta}. {detalhe} Nenhum comando executado na loja.");
+            throw new Aviso($"SQL {e.Number} · {ip} TCP {porta}. {detalhe} A abertura da conexão falhou.");
         }
     }
     private static async Task<QueryComando.Campo[]> EstruturaQuery(SqlConnection db,DestinoQuery alvo,string tabela,CancellationToken ct){

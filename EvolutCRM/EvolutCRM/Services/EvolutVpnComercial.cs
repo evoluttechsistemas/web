@@ -111,29 +111,24 @@ public sealed partial class EvolutVpnService
 
     private static async Task<string> VerificarLoja(ConfigLoja loja,string banco,int porta,int id,byte[]? cifra,string nome)
     {
+        var etapa="abertura da conexão SQL";
         try
         {
-            using var prazo=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            // Reserva tempo para a abertura (15 s), diagnóstico TCP (3 s) e leitura (6 s).
+            using var prazo=new CancellationTokenSource(TimeSpan.FromSeconds(27));
             await using var db=BancoLoja.Criar(loja.Ip,banco,porta,id,cifra,nome);
-            await db.OpenAsync(prazo.Token);
-            // A abertura com InitialCatalog já confirma o acesso ao banco informado.
+            await AbrirSqlLoja(db,loja.Ip,porta,nome,prazo.Token);
+            etapa="consulta da instância após abrir o banco";
             return await db.QuerySingleAsync<string>(new CommandDefinition(
                 "SELECT CONVERT(nvarchar(128),@@SERVICENAME);",
                 commandTimeout:6,cancellationToken:prazo.Token));
         }
         catch(SqlException e)
         {
-            throw new Aviso(e.Number switch {
-                18456=>"O SQL recusou a conta configurada na central.",
-                4060=>"Banco inexistente ou sem acesso. Confira o nome.",
-                _ when porta!=1433 => $"Falha SQL {e.Number} em {loja.Ip}, porta TCP {porta}. Confira a porta da instância e o firewall da loja.",
-                _ when nome.Length>0 && !nome.Equals("MSSQLSERVER",StringComparison.OrdinalIgnoreCase)
-                    =>"Falha SQL "+e.Number+" ao acessar "+nome+". Confira a instância e o SQL Browser ou informe a porta TCP do SQL.",
-                _=>"Falha SQL "+e.Number+". Confira a VPN e a instância SQL."
-            });
+            throw new Aviso($"Falha SQL {e.Number} durante a {etapa} em {loja.Ip}.");
         }
         catch(FileNotFoundException){throw new Aviso("Informe a senha SQL desta loja ou configure a senha padrão na central.");}
-        catch(OperationCanceledException){throw new Aviso("Tempo de conexão esgotado.");}
+        catch(OperationCanceledException){throw new Aviso($"Tempo esgotado durante a {etapa} em {loja.Ip}.");}
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
         {throw new Aviso("Confira a configuração protegida da central e a permissão do pool do Help.");}
     }

@@ -83,7 +83,7 @@ public sealed partial class EvolutVpnService
         try { (a, cifra) = await ResolverQuery(emp, cliente, servidor.Id, usuario, ct); }
         catch (Aviso e) { r.Aviso = e.Message; r.Sefaz = await Sefaz(ufCadastro); return r; }
 
-        await using var db = BancoLoja.Criar(a.Ip, a.Banco, 1433, a.Id, cifra, a.Instancia);
+        await using var db = BancoLoja.Criar(a.Ip, a.Banco, a.Porta, a.Id, cifra, a.Instancia);
         try { await ConectarQuery(db, a, ct); }
         catch (Aviso e) { r.Aviso = e.Message; r.Sefaz = await Sefaz(ufCadastro); return r; }
 
