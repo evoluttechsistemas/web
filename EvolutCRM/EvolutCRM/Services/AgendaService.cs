@@ -19,8 +19,8 @@ namespace EvolutCRM.Services
         }
 
         /// <summary>Agendas do período mais as regras das repetições em andamento (ver CardService.GetAgendasPeriodoAsync).</summary>
-        public Task<List<AgendaModel>> CarregarAgendasPeriodoAsync(int codEmp, DateTime de, DateTime ate) =>
-            _cardService.GetAgendasPeriodoAsync(codEmp, de, ate);
+        public Task<List<AgendaModel>> CarregarAgendasPeriodoAsync(int codEmp, DateTime de, DateTime ate, string? usuario = null) =>
+            _cardService.GetAgendasPeriodoAsync(codEmp, de, ate, usuario);
 
         /// <summary>Agendas de ticket: pendentes sempre e resolvidas só do período.</summary>
         public async Task<List<TicketChamadoDModel>> CarregarAgendasTicketsAsync(bool podeVerTodas, string usuario,

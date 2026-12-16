@@ -8,12 +8,13 @@ public class DocService
     public DocService(IConfiguration config) => _config = config;
 
     public async Task<List<(int Id, int CodEmp, string Slug, string Title, string Content)>> SearchAsync(
-        string question, int top = 3, CancellationToken ct = default, bool somentePublicas = false)
+        string question, int top = 3, CancellationToken ct = default, bool somentePublicas = false, int? codEmp = null)
     {
         var cs = _config.GetConnectionString("Connection");
 
         LogHelper.Log("[DOCSERVICE] INICIANDO BUSCA");
-        LogHelper.Log("[DOCSERVICE] PERGUNTA RECEBIDA: " + question);
+        if (!codEmp.HasValue)
+            LogHelper.Log("[DOCSERVICE] PERGUNTA RECEBIDA: " + question);
         LogHelper.Log("[DOCSERVICE] TOP: " + top);
 
         await using var conn = new SqlConnection(cs);
@@ -22,9 +23,10 @@ public class DocService
         LogHelper.Log("[DOCSERVICE] SQL SERVER CONECTADO COM SUCESSO");
 
         var q = ExpandQuery(question);
-        LogHelper.Log("[DOCSERVICE] QUERY EXPANDIDA: " + q);
+        if (!codEmp.HasValue)
+            LogHelper.Log("[DOCSERVICE] QUERY EXPANDIDA: " + q);
 
-        var resultado = await SearchLikeAsync(conn, q, top, ct, somentePublicas);
+        var resultado = await SearchLikeAsync(conn, q, top, ct, somentePublicas, codEmp);
         LogHelper.Log("[DOCSERVICE] ENCONTRADOS: " + resultado.Count);
 
         foreach (var d in resultado.Take(5))
@@ -93,7 +95,7 @@ public class DocService
     }
 
     private static async Task<List<(int Id, int CodEmp, string Slug, string Title, string Content)>> SearchLikeAsync(
-        SqlConnection conn, string q, int top, CancellationToken ct, bool somentePublicas = false)
+        SqlConnection conn, string q, int top, CancellationToken ct, bool somentePublicas, int? codEmp)
     {
         var words = q.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                      .Select(w => new string(w.Where(ch => char.IsLetterOrDigit(ch) || ch == '-' || ch == '_').ToArray()))
@@ -134,7 +136,7 @@ public class DocService
             ;WITH Docs AS (
                 SELECT
                     T.Codigo,
-                    T.CodEmp, 
+                    ISNULL(T.CodEmp, 0) AS CodEmp,
                     T.Slug,
                     T.Titulo,
                     ISNULL(T.Descricao, '') AS Descricao,
@@ -150,6 +152,7 @@ public class DocService
                     '') AS ConteudoBlocos
                 FROM DocumentacaoTutorial T
                 WHERE ISNULL(T.Publicado, 'N') = 'S'
+                  AND (@CodEmp IS NULL OR ISNULL(T.CodEmp, 0) IN (0, @CodEmp))
                   {(somentePublicas ? "AND ISNULL(T.Visibilidade, 'P') = 'P'" : "")}
             )
             SELECT TOP (@top)
@@ -170,6 +173,7 @@ public class DocService
             cmd.Parameters.AddWithValue($"@w{i}", words[i]);
 
         cmd.Parameters.AddWithValue("@top", top);
+        cmd.Parameters.Add("@CodEmp", System.Data.SqlDbType.Int).Value = (object?)codEmp ?? DBNull.Value;
 
         return await ReadAsync(cmd, ct);
     }

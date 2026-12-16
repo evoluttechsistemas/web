@@ -2936,6 +2936,10 @@ textarea[id^="obsAnotacao_"] {
                                                 <a href="@parte" target="_blank"
                                                    style="color:#2563eb; text-decoration:underline; word-break:break-all;">@parte</a>
                                             }
+                                            else if (anot.Usuario == AgenteComercialWhatsAppService.Autor)
+                                            {
+                                                @((MarkupString)AgenteComercialService.RenderizarDestaquesWhatsApp(parte))
+                                            }
                                             else
                                             {
                                                 @parte

@@ -988,6 +988,16 @@ WHERE CodEmp = @CodEmp
     int codEmp)
         {
             string telefone = TelefoneBR.Normalizar(telefoneWhatsAppBruto); // canônico p/ gravar
+            using (var lockCard = new SqlCommand(@"
+                DECLARE @resultado INT;
+                EXEC @resultado = sys.sp_getapplock @Resource = @Chave, @LockMode = 'Exclusive',
+                     @LockOwner = 'Transaction', @LockTimeout = 10000;
+                SELECT @resultado;", conn, transaction))
+            {
+                lockCard.Parameters.AddWithValue("@Chave", $"CRM WhatsApp {codEmp}:{telefone}");
+                if (Convert.ToInt32(await lockCard.ExecuteScalarAsync()) < 0)
+                    throw new InvalidOperationException("Não foi possível serializar a entrada do WhatsApp Comercial.");
+            }
             var variantes = TelefoneBR.GerarVariantes(telefoneWhatsAppBruto);
             if (variantes.Count == 0) variantes = new List<string> { telefone };
 
@@ -1100,6 +1110,7 @@ WHERE CodEmp = @CodEmp
 
             // Mantém o funil mais recente deste número (buscando por variantes)
             string funilParaUsar = "EP";
+            var primeiroContato = false;
             using (var cmdFunil = new SqlCommand($@"
         SELECT TOP 1 Funil
         FROM CRMC
@@ -1142,7 +1153,8 @@ WHERE CodEmp = @CodEmp
                 for (int i = 0; i < variantes.Count; i++)
                     cmdNovo.Parameters.AddWithValue(pTel[i], variantes[i]);
 
-                if (Convert.ToInt32(await cmdNovo.ExecuteScalarAsync()) == 0)
+                primeiroContato = Convert.ToInt32(await cmdNovo.ExecuteScalarAsync()) == 0;
+                if (primeiroContato)
                     funilParaUsar = "RA";   // Novo Lead
             }
 
@@ -1230,7 +1242,20 @@ WHERE CodEmp = @CodEmp
             cmdInsere.Parameters.Add("@CodInstancia", SqlDbType.Int).Value =
                 codInstancia > 0 ? codInstancia : (object)DBNull.Value;
 
-            return Convert.ToInt32(await cmdInsere.ExecuteScalarAsync());
+            var novoCard = Convert.ToInt32(await cmdInsere.ExecuteScalarAsync());
+            if (primeiroContato && codCliente <= 0 && codInstancia > 0)
+            {
+                using var cmdAgente = new SqlCommand(@"
+IF OBJECT_ID(N'dbo.CRMAgenteWhatsApp', N'U') IS NOT NULL
+    INSERT INTO dbo.CRMAgenteWhatsApp (CodEmp, CodCRMC, CodInstancia)
+    VALUES (@Empresa, @Card, @Instancia);", conn, transaction);
+                cmdAgente.Parameters.AddWithValue("@Empresa", codEmp);
+                cmdAgente.Parameters.AddWithValue("@Card", novoCard);
+                cmdAgente.Parameters.AddWithValue("@Instancia", codInstancia);
+                await cmdAgente.ExecuteNonQueryAsync();
+            }
+
+            return novoCard;
         }
 
         private async Task<bool> VerificarSeComercialAsync(int codInstancia)
@@ -1323,6 +1348,10 @@ WHERE CodEmp = @CodEmp
             string telefone = TelefoneBR.Normalizar(telefoneWhatsAppBruto);
 
             using var cmd = new SqlCommand(@"
+IF @WaidWhatsApp <> '' AND EXISTS (SELECT 1 FROM CRMAnotacao
+    WHERE CodEmp = @CodEmp AND CodCRMC = @CodCRMC AND WaidWhatsApp = @WaidWhatsApp)
+    RETURN;
+
 INSERT INTO CRMAnotacao
 (
     CodEmp, CodCRMC, Anotacao, DataHora, Usuario,

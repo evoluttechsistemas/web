@@ -408,7 +408,11 @@ VALUES
             using var conn = new SqlConnection(_connection);
             await conn.OpenAsync();
             await GarantirColunasAgendaAsync(conn);
+            return await SalvarAgendaAsync(agenda, conn, null);
+        }
 
+        internal static async Task<bool> SalvarAgendaAsync(AgendaModel agenda, SqlConnection conn, SqlTransaction? tx)
+        {
             // ✅ Verificar se já existe agenda neste dia (EVITAR DUPLICATAS)
             var sqlVerifica = @"
 SELECT COUNT(*) FROM Agenda
@@ -419,7 +423,7 @@ WHERE CodEmp = @Empresa
   AND HoraAgendamento = @Hora
   AND ISNULL(Status, '') <> 'RESOLVIDO'";
 
-            using var cmdVerifica = new SqlCommand(sqlVerifica, conn);
+            using var cmdVerifica = new SqlCommand(sqlVerifica, conn, tx);
             cmdVerifica.Parameters.AddWithValue("@Empresa", agenda.CodEmp);
             cmdVerifica.Parameters.AddWithValue("@Data", agenda.DataAgendamento);
             cmdVerifica.Parameters.AddWithValue("@Descricao", agenda.Descricao ?? "");
@@ -477,7 +481,7 @@ VALUES
     @GrupoAgenda
 )";
 
-            using var cmd = new SqlCommand(sql, conn);
+            using var cmd = new SqlCommand(sql, conn, tx);
 
             // TEXTOS
             cmd.Parameters.Add("@Descricao", SqlDbType.NVarChar, 200)

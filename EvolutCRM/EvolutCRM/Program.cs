@@ -100,6 +100,10 @@ builder.Services.AddScoped<ChatInternoService>();
 builder.Services.AddScoped<ChatInternoNotificationState>();
 builder.Services.AddScoped<AgendaService>();
 builder.Services.AddScoped<ComercialFluxoService>();
+builder.Services.AddScoped<AgenteComercialService>();
+builder.Services.AddScoped<AgenteComercialAgendaService>();
+builder.Services.AddScoped<AgenteComercialWhatsAppService>();
+builder.Services.AddHostedService<AgenteComercialWhatsAppWorker>();
 builder.Services.AddHttpClient<KHelpDeskApiService>();
 builder.Services.AddScoped<DocumentacaoService>();
 // Imagens de documentações e blog em arquivo (/uploads); no banco só o caminho
@@ -207,6 +211,7 @@ AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Card), "Card", "fas f
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Cards), "CRM", "fas fa-table-columns", "cards");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.ChatInterno), "Chat Interno", "fas fa-comments", "chat-interno");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.ComercialFluxo), "Comercial", "fas fa-chart-line", "comercial-fluxo");
+AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.AgenteComercial), "Agente de IA", "fas fa-robot", "comercial/agente-ia");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Comissoes), "Comissões", "fas fa-hand-holding-dollar", "admin/comissoes");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.CurriculoOnline), "Currículo Online", "fas fa-file-user", "curriculo-online");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.CursoTutorial), "Tutoriais", "fas fa-graduation-cap", "curso-tutorial");

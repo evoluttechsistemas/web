@@ -1,0 +1,313 @@
+@inject AgenteComercialService Agente
+@inject AgenteComercialWhatsAppService WhatsAppAgente
+@inject ILogger<AgenteComercialSimulador> Logger
+@implements IDisposable
+
+    <main class="agente-page">
+        <header class="agente-header">
+            <div>
+                <h1>Agente de IA comercial</h1>
+                <p>Simule o atendimento e confira o que vai para a equipe. As mensagens desta tela ficam no simulador.</p>
+            </div>
+            <a href="/menu">Voltar ao Comercial</a>
+        </header>
+
+        @if (_feedback is not null)
+        {
+            <p class="agente-feedback" role="status">@_feedback</p>
+        }
+
+        <div class="agente-grid">
+            <section class="agente-painel">
+                <h2>Configuração</h2>
+                <fieldset disabled="@Ocupado">
+                    <legend>Mensalidades</legend>
+                    <label>Essencial · MEI e Simples Nacional
+                        <input type="number" min="0.01" step="0.01" @bind="_config.Essencial" />
+                    </label>
+                    <label>Completo · MEI e Simples Nacional
+                        <input type="number" min="0.01" step="0.01" @bind="_config.Completo" />
+                    </label>
+                    <label>Completo · Lucro Real ou Lucro Presumido
+                        <input type="number" min="0.01" step="0.01" @bind="_config.RealOuPresumido" />
+                    </label>
+                </fieldset>
+                <fieldset disabled="@Ocupado">
+                    <legend>Atendimento</legend>
+                    <label>Vídeo demonstrativo
+                        <input type="url" @bind="_config.Video" />
+                    </label>
+                    <label>Responsável comercial
+                        <input type="text" maxlength="100" @bind="_config.Responsavel" />
+                    </label>
+                    <label>Usuário da agenda no Help (opcional)
+                        <input type="text" maxlength="100" @bind="_config.UsuarioAgenda" placeholder="Usa o responsável comercial se o nome for encontrado" />
+                    </label>
+                    <div class="agente-horas">
+                        <label>Início do expediente <input type="time" @bind="_config.Inicio" /></label>
+                        <label>Fim do expediente <input type="time" @bind="_config.Fim" /></label>
+                    </div>
+                    <div class="agente-dias">
+                        <label><input type="checkbox" @bind="_config.Sabado" /> Atende sábado</label>
+                        <label><input type="checkbox" @bind="_config.Domingo" /> Atende domingo</label>
+                        <label><input type="checkbox" @bind="_config.TemAlmoco" /> Tem intervalo de almoço</label>
+                    </div>
+                    @if (_config.TemAlmoco)
+                    {
+                        <div class="agente-horas">
+                            <label>Início do almoço <input type="time" @bind="_config.InicioAlmoco" /></label>
+                            <label>Fim do almoço <input type="time" @bind="_config.FimAlmoco" /></label>
+                        </div>
+                    }
+                    <label>Orientações adicionais
+                        <textarea rows="3" maxlength="3000" @bind="_config.Orientacoes"></textarea>
+                    </label>
+                </fieldset>
+                <fieldset disabled="@Ocupado">
+                    <legend>WhatsApp Comercial</legend>
+                    <label>Linha comercial
+                        <select @bind="_config.InstanciaWhatsApp">
+                            <option value="0">Selecione uma linha</option>
+                            @foreach (var linha in _linhasComerciais)
+                            {
+                                <option value="@linha.Codigo">@linha.Nome</option>
+                            }
+                        </select>
+                    </label>
+                    <label><input type="checkbox" @bind="_config.WhatsAppAtivo" /> Ativar IA para novos leads de primeiro contato</label>
+                </fieldset>
+                <button class="agente-primario" type="button" disabled="@Ocupado" @onclick="SalvarAsync">
+                    @(_salvando ? "Salvando…" : "Salvar configuração")
+                </button>
+            </section>
+
+            <section class="agente-painel agente-simulacao">
+                <div class="agente-linha">
+                    <h2>Simulador</h2>
+                    <button type="button" disabled="@Ocupado" @onclick="Reiniciar">Nova conversa</button>
+                </div>
+                <label>Data e hora simuladas · Brasília
+                    <input type="datetime-local" @bind="_horario" disabled="@(Ocupado || _conversa.Count > 0)" />
+                </label>
+                <p class="agente-expediente">
+                    @if (_config.EmAlmoco(_horario))
+                    {
+                        <text>Intervalo de almoço · inicia a triagem</text>
+                    }
+                    else if (_config.EmExpediente(_horario))
+                    {
+                        <text>Dentro do expediente · encaminha ao comercial</text>
+                    }
+                    else
+                    {
+                        <text>Fora do expediente · inicia a triagem</text>
+                    }
+                </p>
+                @if (_conversa.Count == 0)
+                {
+                    <div class="agente-cenarios">
+                        <button type="button" disabled="@Ocupado" @onclick='() => _texto = "Tenho um mercado no Simples. Preciso emitir NFC-e. Quanto custa? Tem vídeo?"'>Preço e vídeo</button>
+                        <button type="button" disabled="@Ocupado" @onclick='() => _texto = "Minha empresa é do Lucro Presumido. Qual é a mensalidade?"'>Lucro Presumido</button>
+                        <button type="button" disabled="@Ocupado" @onclick='() => _texto = "Já sou cliente e meu PDV parou."'>Suporte</button>
+                    </div>
+                }
+                <div class="agente-chat" aria-live="polite">
+                    @foreach (var item in _conversa)
+                    {
+                        <div class="agente-balao @(item.DoCliente ? "agente-cliente" : "")">
+                            <strong>@(item.DoCliente ? "Cliente" : "EvolutTech")</strong>
+                            <div>@if (item.DoCliente)
+                                {
+                                    @item.Texto
+                                }
+                                else
+                                {
+                                    @((MarkupString)AgenteComercialService.RenderizarDestaquesWhatsApp(item.Texto))
+                                }</div>
+                        </div>
+                    }
+                    @if (_enviando)
+                    {
+                        <p role="status">Gerando resposta…</p>
+                    }
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_nota?.Destino))
+                {
+                    <p role="status">Encaminhamento sugerido para <strong>@_nota.Destino</strong>. Você pode continuar o teste.</p>
+                }
+                <form @onsubmit="EnviarAsync" @onsubmit:preventDefault>
+                    <label>Mensagem do cliente
+                        <textarea rows="2" maxlength="2000" @bind="_texto" @bind:event="oninput"
+                                  disabled="@Ocupado"></textarea>
+                    </label>
+                    <button class="agente-primario" type="submit" disabled="@(Ocupado || string.IsNullOrWhiteSpace(_texto))">Simular envio</button>
+                </form>
+            </section>
+
+            <section class="agente-painel">
+                <h2>Prévia da nota interna</h2>
+                @if (_nota is null)
+                {
+                    <p>O resumo aparece depois da primeira mensagem da simulação.</p>
+                }
+                else
+                {
+                    <dl>
+                        @CampoNota("Interesse", _nota.Intencao)
+                        @CampoNota("Etapa comercial", _nota.EtapaComercial)
+                        @CampoNota("Segmento", _nota.Segmento)
+                        @CampoNota("Regime tributário", _nota.Regime)
+                        @CampoNota("O que o cliente precisa", _nota.Necessidade)
+                        @CampoNota("Plano", _nota.Plano)
+                        @CampoNota("Valores apresentados", _nota.Valor)
+                        @CampoNota("Próximo passo", _nota.ProximoPasso)
+                        @CampoNota("Encaminhamento", _nota.Destino)
+                    </dl>
+                    @if (_nota.DocumentosConsultados is { Count: > 0 } documentos)
+                    {
+                        <h2>Documentação consultada</h2>
+                        <ul class="agente-documentos">
+                            @foreach (var documento in documentos)
+                            {
+                                <li>@documento</li>
+                            }
+                        </ul>
+                    }
+                }
+            </section>
+        </div>
+    </main>
+
+@code {
+    private AgenteComercialConfiguracao _config = new();
+    private List<AgenteComercialWhatsAppService.LinhaComercial> _linhasComerciais = new();
+    private readonly List<AgenteComercialMensagem> _conversa = new();
+    private readonly CancellationTokenSource _cancelar = new();
+    private DateTime _horario = DateTime.Today.AddHours(20);
+    private AgenteComercialResposta? _nota;
+    private DateTime? _ofertaAgendamento;
+    private bool _ofertaInstalacao;
+    private string _texto = "";
+    private string? _feedback;
+    private int _perguntas;
+    private bool _carregando = true;
+    private bool _salvando;
+    private bool _enviando;
+    private bool Ocupado => _carregando || _salvando || _enviando;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _config = await Agente.CarregarAsync();
+            _linhasComerciais = await WhatsAppAgente.ListarLinhasAsync(_cancelar.Token);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Falha ao carregar a configuração do agente comercial");
+            _feedback = "Não foi possível carregar a configuração salva. O simulador está usando os valores iniciais.";
+        }
+        finally { _carregando = false; }
+    }
+
+    private async Task SalvarAsync()
+    {
+        if (Ocupado) return;
+        _feedback = _config.Validar();
+        if (_feedback is not null) return;
+        if (_config.WhatsAppAtivo && !_linhasComerciais.Any(linha => linha.Codigo == _config.InstanciaWhatsApp))
+        {
+            _feedback = "Selecione a linha comercial que vai receber os novos leads.";
+            return;
+        }
+        _salvando = true;
+        try
+        {
+            if (_config.WhatsAppAtivo && !await WhatsAppAgente.EstruturaDisponivelAsync(_cancelar.Token))
+            {
+                _feedback = "Aplique a atualização CRMAgenteWhatsApp no banco antes de ativar o atendimento.";
+                return;
+            }
+            await Agente.SalvarAsync(_config);
+            _feedback = "Configuração salva para esta empresa.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Falha ao salvar a configuração do agente comercial");
+            _feedback = "Não foi possível salvar a configuração.";
+        }
+        finally { _salvando = false; }
+    }
+
+    private async Task EnviarAsync()
+    {
+        if (Ocupado || string.IsNullOrWhiteSpace(_texto)) return;
+        _feedback = _config.Validar();
+        if (_feedback is not null) return;
+        _enviando = true;
+        var mensagem = new AgenteComercialMensagem(true, _texto.Trim());
+        _conversa.Add(mensagem);
+        _texto = "";
+        try
+        {
+            var perguntas = string.IsNullOrWhiteSpace(_nota?.Destino) ? _perguntas : 0;
+            var resposta = await Agente.SimularAsync(_config, _conversa, _horario, perguntas, _cancelar.Token,
+                _ofertaAgendamento, _ofertaInstalacao);
+            if (resposta.AgendamentoTratado)
+            {
+                _ofertaAgendamento = resposta.HorarioOferecido;
+                _ofertaInstalacao = resposta.OfertaInstalacao;
+            }
+            if (!string.IsNullOrWhiteSpace(resposta.Mensagem))
+                _conversa.Add(new(false, resposta.Mensagem));
+            var preservarContexto = resposta.EtapaComercial == "Fechamento" ||
+                (resposta.AgendamentoTratado && resposta.HorarioOferecido is null);
+            if (preservarContexto && _nota is { } anterior)
+                resposta = resposta with
+                {
+                    Segmento = string.IsNullOrWhiteSpace(resposta.Segmento) ? anterior.Segmento : resposta.Segmento,
+                    Regime = string.IsNullOrWhiteSpace(resposta.Regime) ? anterior.Regime : resposta.Regime,
+                    Necessidade = string.IsNullOrWhiteSpace(resposta.Necessidade) ? anterior.Necessidade : resposta.Necessidade,
+                    Plano = string.IsNullOrWhiteSpace(resposta.Plano) ? anterior.Plano : resposta.Plano
+                };
+            var mudouEtapa = !string.IsNullOrWhiteSpace(resposta.EtapaComercial) && resposta.EtapaComercial != _nota?.EtapaComercial;
+            _nota = resposta with
+            {
+                Valor = string.IsNullOrWhiteSpace(resposta.Valor) ? _nota?.Valor ?? "" : resposta.Valor,
+                EtapaComercial = string.IsNullOrWhiteSpace(resposta.EtapaComercial) ? _nota?.EtapaComercial ?? "" : resposta.EtapaComercial
+            };
+            _perguntas = (mudouEtapa ? 0 : perguntas) + (resposta.FezPergunta ? 1 : 0);
+        }
+        catch (OperationCanceledException) when (_cancelar.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Falha na simulação do agente comercial");
+            _conversa.RemoveAt(_conversa.Count - 1);
+            _texto = mensagem.Texto;
+            _feedback = "A resposta da OpenAI não ficou disponível. Tente novamente.";
+        }
+        finally { _enviando = false; }
+    }
+
+    private void Reiniciar()
+    {
+        _conversa.Clear();
+        _nota = null;
+        _ofertaAgendamento = null;
+        _ofertaInstalacao = false;
+        _feedback = null;
+        _texto = "";
+        _perguntas = 0;
+    }
+
+    private RenderFragment CampoNota(string titulo, string valor) => @<div>
+        <dt>@titulo</dt>
+        <dd>@(string.IsNullOrWhiteSpace(valor) ? "—" : valor)</dd>
+    </div>;
+
+    public void Dispose()
+    {
+        _cancelar.Cancel();
+        _cancelar.Dispose();
+    }
+}
