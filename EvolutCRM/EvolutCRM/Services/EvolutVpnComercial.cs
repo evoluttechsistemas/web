@@ -41,11 +41,11 @@ public sealed partial class EvolutVpnService
         {throw new Aviso("Execute a configuração inicial do EvolutComercial na central.");}
     }
 
-    public async Task<string> ConfigurarLoja(int empresa,int id,int versao,string banco,string instanciaInformada,bool ativo,bool salvar,string senha,bool padrao)
+    public async Task<string> ConfigurarLoja(int empresa,int id,int versao,string banco,string instanciaInformada,bool ativo,bool salvar,string senha,bool padrao,int porta=1433)
     {
         var ctx=await Validar(empresa,true);
         var loja=await LerLoja(empresa,id);
-        const int porta=1433;
+        if(porta is <1 or >65535) throw new Aviso("A porta SQL deve estar entre 1 e 65535.");
         banco=banco.Trim();
         instanciaInformada=instanciaInformada.Trim();
         if(instanciaInformada.Equals("Padrão",StringComparison.OrdinalIgnoreCase)) instanciaInformada="MSSQLSERVER";
@@ -76,7 +76,7 @@ public sealed partial class EvolutVpnService
         else
         {
             if(versao==0) throw new Aviso("Ative o acesso antes de salvar a primeira configuração.");
-            banco=loja.Banco;
+            banco=loja.Banco; porta=loja.Porta;
 
         }
 
@@ -126,8 +126,9 @@ public sealed partial class EvolutVpnService
             throw new Aviso(e.Number switch {
                 18456=>"O SQL recusou a conta configurada na central.",
                 4060=>"Banco inexistente ou sem acesso. Confira o nome.",
+                _ when porta!=1433 => $"Falha SQL {e.Number} em {loja.Ip}, porta TCP {porta}. Confira a porta da instância e o firewall da loja.",
                 _ when nome.Length>0 && !nome.Equals("MSSQLSERVER",StringComparison.OrdinalIgnoreCase)
-                    =>"Falha SQL "+e.Number+" ao acessar "+nome+". Verifique a instância, o SQL Server Browser e o acesso pela VPN.",
+                    =>"Falha SQL "+e.Number+" ao acessar "+nome+". Confira a instância e o SQL Browser ou informe a porta TCP do SQL.",
                 _=>"Falha SQL "+e.Number+". Confira a VPN e a instância SQL."
             });
         }

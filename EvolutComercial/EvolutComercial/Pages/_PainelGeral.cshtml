@@ -89,8 +89,8 @@
 <section class="panel"><div class="between"><h3>Contas a pagar</h3><strong>@Din("pagar",3)</strong></div>
 <p>Títulos em aberto até hoje · @escopo</p>
 @if(!p.Tem("pagar")){<p>@falha</p>}else if(p["pagar"].Count==0){<p>Nenhum título pendente.</p>}else{
-<div class="rolagem"><table><thead><tr><th>Fornecedor</th><th>Valor</th><th>Vencimento</th><th>Título</th><th>Documento</th></tr></thead><tbody>
-@foreach(var r in p["pagar"]){<tr><td>@r.Texto(2)</td><td>@Num(r.Numero(3))</td><td class="@(r.Data(4)<p.Hoje?"ruim":"")">@r.Data(4)?.ToString("dd/MM/yyyy")</td><td>@r.Texto(0)</td><td>@r.Texto(1)</td></tr>}
+<div class="rolagem pagar" tabindex="0" role="region" aria-label="Títulos a pagar"><table><thead><tr><th>Fornecedor</th><th>Valor</th><th>Vencimento</th><th>Título</th><th>Documento</th></tr></thead><tbody>
+@foreach(var r in p["pagar"]){<tr><td>@r.Texto(2)</td><td data-label="Valor (R$)">@Num(r.Numero(3))</td><td data-label="Vencimento" class="@(r.Data(4)<p.Hoje?"ruim":"")">@r.Data(4)?.ToString("dd/MM/yyyy")</td><td data-label="Título">@r.Texto(0)</td><td data-label="Documento">@r.Texto(1)</td></tr>}
 </tbody></table></div>}
 </section>
 <section class="panel"><div class="between"><h3>Vendas por dia</h3><small>@escopo</small></div>

@@ -5,7 +5,7 @@ using Microsoft.Data.SqlClient;
 namespace EvolutComercial.Services;
 
 public sealed record IdentidadeComercial(int Codigo, int CodVendedor, string Usuario, string CNPJ, string Vinculo);
-internal sealed record ServidorComercial(string Ip, string Banco, string Instancia,int Id,byte[]? Cifra);
+internal sealed record ServidorComercial(string Ip, string Banco, string Instancia,int Id,byte[]? Cifra,int Porta);
 public sealed class LoginIndisponivel : Exception { }
 
 public sealed partial class UsuarioService(ILogger<UsuarioService> log, IConfiguration config)
@@ -14,9 +14,9 @@ public sealed partial class UsuarioService(ILogger<UsuarioService> log, IConfigu
     // integrado das instalações que têm apenas EXECUTE no procedimento da central.
     private const string CentralSql = """
         ;WITH candidatos AS (
-            SELECT r.CodCliente,ip.Ip,b.Banco,b.Instancia,d.DispositivoId,b.SenhaProtegida,
+            SELECT r.CodCliente,ip.Ip,b.Banco,b.Instancia,d.DispositivoId,b.SenhaProtegida,b.Porta,
                 CASE WHEN v.Liberado=1 AND cr.AplicadaUtc IS NOT NULL AND b.Ativo=1
-                     AND b.Cnpj=@cnpj AND b.Porta=1433 THEN 1 ELSE 0 END AS Disponivel,
+                     AND b.Cnpj=@cnpj AND b.Porta BETWEEN 1 AND 65535 THEN 1 ELSE 0 END AS Disponivel,
                 COUNT(*) OVER () AS Quantidade
             FROM dbo.EvolutVPN_Rede r
             JOIN dbo.Cliente c ON c.CodEmp=r.CodEmp AND c.Codigo=r.CodCliente
@@ -28,7 +28,7 @@ public sealed partial class UsuarioService(ILogger<UsuarioService> log, IConfigu
             WHERE ISNULL(c.Inativo,'N')<>'S'
               AND REPLACE(REPLACE(REPLACE(REPLACE(c.Cpf,'.',''),'/',''),'-',''),' ','')=@cnpj
         )
-        SELECT CodCliente,Ip,Disponivel,Banco,Instancia,DispositivoId,SenhaProtegida
+        SELECT CodCliente,Ip,Disponivel,Banco,Instancia,DispositivoId,SenhaProtegida,Porta
         FROM candidatos WHERE Quantidade=1 AND Disponivel=1;
         """;
 
@@ -60,9 +60,6 @@ public sealed partial class UsuarioService(ILogger<UsuarioService> log, IConfigu
         WHERE u.Inativo='N' AND ISNULL(e.Inativo,'N')='N'
           AND REPLACE(REPLACE(REPLACE(REPLACE(e.CNPJ,'.',''),'/',''),'-',''),' ','')=@cnpj
           AND u.Usuario=@nome AND @@SERVICENAME=@instancia
-          AND (SELECT COUNT(*) FROM dbo.ParametroDinamico
-               WHERE CodEmp=0 AND Parametro='UTILIZA_COMERCIAL_NUVEM_APLICATIVO'
-               AND Grupo=N'INTEGRAÇÃO' AND Valor='S')=1
         """;
 
     internal const string LojaSql = """
@@ -84,8 +81,8 @@ public sealed partial class UsuarioService(ILogger<UsuarioService> log, IConfigu
         await using var r=await cmd.ExecuteReaderAsync(ct);
         if(!await r.ReadAsync(ct)) return null;
         if(r.IsDBNull(1) || r.GetInt32(2)!=1) throw new LoginIndisponivel();
-        var s=new ServidorComercial(r.GetString(1),r.GetString(3),r.GetString(4),r.GetInt32(5),r.IsDBNull(6)?null:(byte[])r[6]);
-        if(await r.ReadAsync(ct) || !BancoLoja.Valido(s.Ip,s.Banco,1433) || !BancoLoja.InstanciaValida(s.Instancia)) throw new LoginIndisponivel();
+        var s=new ServidorComercial(r.GetString(1),r.GetString(3),r.GetString(4),r.GetInt32(5),r.IsDBNull(6)?null:(byte[])r[6],r.FieldCount>7?r.GetInt32(7):1433);
+        if(await r.ReadAsync(ct) || !BancoLoja.Valido(s.Ip,s.Banco,s.Porta) || !BancoLoja.InstanciaValida(s.Instancia)) throw new LoginIndisponivel();
         return s;
     }
 
@@ -102,7 +99,7 @@ public sealed partial class UsuarioService(ILogger<UsuarioService> log, IConfigu
             var destino=await Resolver(cnpj,ct);
             if(destino==null) return null;
             etapa="loja";
-            await using var db=BancoLoja.Criar(destino.Ip,destino.Banco,1433,destino.Id,destino.Cifra,destino.Instancia);
+            await using var db=BancoLoja.Criar(destino.Ip,destino.Banco,destino.Porta,destino.Id,destino.Cifra,destino.Instancia);
             await using var cmd=new SqlCommand(LojaSql,db){CommandTimeout=6};
             cmd.Parameters.Add("@cnpj",SqlDbType.VarChar,14).Value=cnpj;
             cmd.Parameters.Add("@instancia",SqlDbType.NVarChar,128).Value=destino.Instancia;

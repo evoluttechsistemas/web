@@ -10,8 +10,10 @@
         <div class="campos">
             <label>Banco de dados<input maxlength="128" @bind="banco" @bind:event="oninput" @bind:after="Limpar" disabled="@ocupado" placeholder="Ex. crm" /></label>
             <label>Instância SQL (opcional)<input maxlength="16" placeholder="Padrão ou SQL2019" @bind="nomeInstancia" @bind:event="oninput" @bind:after="Limpar" disabled="@ocupado" /></label>
+            <label>Porta TCP (opcional)<input inputmode="numeric" maxlength="5" placeholder="Automática" @bind="portaTexto" @bind:event="oninput" @bind:after="Limpar" disabled="@ocupado" /></label>
             <label class="ativo"><input type="checkbox" @bind="ativo" disabled="@ocupado" @bind:after="Limpar" /> Permitir login</label>
         </div>
+        <p>Para conectar sem SQL Browser, informe a porta TCP da instância. Em branco ou 1433 mantém a descoberta por nome para instâncias nomeadas.</p>
         <div class="credencial">
             <label>Senha SQL · sa
                 <span class="entrada">
@@ -45,6 +47,7 @@
     void UsarPadrao(){senha="";mostrar=false;Limpar();}
     bool ativo,ocupado,falha;
     protected override Task OnInitializedAsync()=>Executar(null);
+    string portaTexto="";
     void Limpar(){ aviso=""; instancia=""; }
     async Task Executar(bool? salvar)
     {
@@ -54,14 +57,20 @@
         {
             if(salvar.HasValue && dados!=null)
             {
-                instancia=await Vpn.ConfigurarLoja(Empresa,Dispositivo,dados.Versao,banco,nomeInstancia,ativo,salvar.Value,senha,padrao);
+                int porta=1433;
+                if((ativo || !salvar.Value) && !string.IsNullOrWhiteSpace(portaTexto) &&
+                    (!int.TryParse(portaTexto.Trim(),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out porta) || porta is <1 or >65535))
+                    throw new EvolutVpnService.Aviso("Informe uma porta TCP entre 1 e 65535 ou deixe em branco.");
+                instancia=await Vpn.ConfigurarLoja(Empresa,Dispositivo,dados.Versao,banco,nomeInstancia,ativo,salvar.Value,senha,padrao,porta);
                 aviso=salvar.Value?(ativo?"Banco acessível. Configuração salva.":"Login desativado."):
                     "Banco acessível. O teste não salva alterações.";
+                if(porta!=1433 && (ativo || !salvar.Value)) aviso+=" TCP "+porta+".";
                 if(!salvar.Value) return;
                 senha=""; padrao=false;
             }
             var lido=await Vpn.LerLoja(Empresa,Dispositivo);
             if(Estado.CurrentCompanyId!=Empresa) throw new UnauthorizedAccessException();
+            portaTexto=lido.Porta==1433?"":lido.Porta.ToString();
             dados=lido; banco=lido.Banco; instancia=lido.Instancia;
             nomeInstancia=instancia=="MSSQLSERVER"?"":instancia; ativo=lido.Versao==0 || lido.Ativo;
         }

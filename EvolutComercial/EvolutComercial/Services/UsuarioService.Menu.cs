@@ -43,7 +43,7 @@ public sealed partial class UsuarioService
            string.IsNullOrEmpty(vinculo) || !int.TryParse(usuario.FindFirstValue(ClaimTypes.NameIdentifier),out var codigo))
             throw new SessaoInvalida();
         var destino=await Resolver(cnpj,ct) ?? throw new SessaoInvalida();
-        await using var db=BancoLoja.Criar(destino.Ip,destino.Banco,1433,destino.Id,destino.Cifra,destino.Instancia);
+        await using var db=BancoLoja.Criar(destino.Ip,destino.Banco,destino.Porta,destino.Id,destino.Cifra,destino.Instancia);
         using var cmd=new SqlCommand(MenuSql,db){CommandTimeout=10};
         cmd.Parameters.Add("@cnpj",SqlDbType.VarChar,14).Value=cnpj;
         cmd.Parameters.Add("@instancia",SqlDbType.NVarChar,128).Value=destino.Instancia;

@@ -99,7 +99,7 @@ public sealed partial class EvolutVpnService
             await AutorizarQuery(a.Empresa,a.Usuario,acao,c.Ticket,a.Cliente,ct);
             var (atual,cifra)=await ResolverQuery(a.Empresa,a.Cliente,a.Id,a.Usuario,ct);
             if(atual!=a)throw new Aviso("Destino alterado. Reabra a Query.");
-            await using var db=BancoLoja.Criar(a.Ip,a.Banco,1433,a.Id,cifra,a.Instancia);
+            await using var db=BancoLoja.Criar(a.Ip,a.Banco,a.Porta,a.Id,cifra,a.Instancia);
             await ConectarQuery(db,a,ct);
             if(await db.ExecuteScalarAsync<int>(new CommandDefinition("""
                 SET LOCK_TIMEOUT 4000;

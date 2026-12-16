@@ -23,9 +23,9 @@
 #geral .alerta{background:#f0fefd;border-left:3px solid var(--teal);padding:8px 12px;border-radius:0 8px 8px 0;margin-top:9px;font-size:14px}
 #geral .atencao{background:#fff3ed;border-color:#cc6035;color:#882c15}
 #geral .rolagem{margin-top:13px;max-height:330px;overflow:auto;border-radius:10px;border:1px solid var(--line);overscroll-behavior-x:contain}
-#geral table tr>*{min-width:0;max-width:none;width:auto;position:static;white-space:nowrap;text-align:right;border:0;padding:10px 11px;vertical-align:middle;color:var(--ink);background:white}
+#geral table tr>*{min-width:0;max-width:none;width:auto;position:static;left:auto;white-space:nowrap;text-align:right;border:0;padding:10px 11px;vertical-align:middle;color:var(--ink);background:white}
 #geral table tr>:first-child{text-align:left}
-#geral table:not(.matriz table) tr>:first-child{overflow-wrap:anywhere;white-space:normal}
+#geral .rolagem:not(.matriz) tbody td:first-child{overflow-wrap:break-word;white-space:normal;max-width:24rem}
 #geral table tbody tr:nth-child(even)>*{background:#f4f9fc}
 #geral table thead th{position:sticky;top:0;z-index:2;background:#e7f4fa;color:#14547d}
 #geral table tfoot td{position:sticky;bottom:0;z-index:1;background:#daf6f2}
@@ -75,3 +75,22 @@
 #geral .matriz tr>:first-child{font-size:12px}
 }
 
+
+/* Cada painel pode ficar estreito mesmo com a janela em duas colunas. */
+#geral .pagar{container-type:inline-size}
+#geral .pagar th:first-child{min-width:10rem}
+@container (max-width: 559px){
+    #geral .pagar table,#geral .pagar tbody{display:block;width:100%}
+    #geral .pagar thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    #geral .pagar tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:9px 12px;background:white}
+    #geral .pagar tbody tr+tr{border-top:1px solid var(--line)}
+    #geral .pagar tbody tr:nth-child(even){background:#f4f9fc}
+    #geral .pagar table tbody tr>td{padding:0;background:transparent;text-align:left;white-space:normal;overflow-wrap:anywhere;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums}
+    #geral .pagar tbody td:first-child{grid-column:1/-1;color:#156494;font-weight:700}
+    #geral .pagar tbody td:nth-child(2){font-weight:700}
+    #geral .pagar tbody td[data-label]::before{content:attr(data-label);display:block;color:#48647b;font-weight:500;font-size:12px;margin-bottom:2px}
+    #geral .pagar tbody td:empty::after{content:"—"}
+}
+@container (max-width: 224px){
+    #geral .pagar tbody tr{grid-template-columns:minmax(0,1fr)}
+}

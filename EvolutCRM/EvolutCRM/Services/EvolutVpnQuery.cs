@@ -11,7 +11,7 @@ namespace EvolutCRM.Services;
 
 public sealed partial class EvolutVpnService
 {
-    internal sealed record DestinoQuery(int Empresa,int Cliente,int Id,int Rede,int Versao,string Usuario,string Ip,string Banco,string Instancia);
+    internal sealed record DestinoQuery(int Empresa,int Cliente,int Id,int Rede,int Versao,string Usuario,string Ip,string Banco,string Instancia,int Porta);
     internal sealed record PermissoesQuery(bool Alterar,bool Excluir);
     internal sealed record Catalogo(DestinoQuery Destino,PermissoesQuery Permissoes,int Ticket=0);
     internal sealed record Grade(string[] Colunas,List<string[]> Linhas,string Marca,bool Limitada,bool TextoAbreviado=false,bool VolumeAtingido=false);
@@ -74,7 +74,7 @@ public sealed partial class EvolutVpnService
                 AND d.Tipo='Servidor' AND d.BloqueioSolicitado=0 AND d.ChavePublica IS NOT NULL AND b.Ativo=1 AND b.Versao=@Versao
             """,new{emp,cliente,id,loja.Rede,loja.Versao},cancellationToken:ct));
         if(dado==null||loja.TemSenha!=(dado.Cifra!=null))throw new Aviso("Servidor bloqueado ou alterado. Reabra a Query.");
-        return (new(emp,cliente,id,loja.Rede,loja.Versao,usuario,loja.Ip,loja.Banco,loja.Instancia),dado.Cifra);
+        return (new(emp,cliente,id,loja.Rede,loja.Versao,usuario,loja.Ip,loja.Banco,loja.Instancia,loja.Porta),dado.Cifra);
     }
     private sealed class SenhaQuery { public byte[]? Cifra {get;set;} }
     private static async Task ConectarQuery(SqlConnection db,DestinoQuery a,CancellationToken ct){
@@ -88,7 +88,7 @@ public sealed partial class EvolutVpnService
             if(e.Number==18456)throw new Aviso("A loja respondeu, mas recusou o login SQL. Confira a credencial no Help.");
             if(e.Number==4060)throw new Aviso("O SQL Server não conseguiu abrir o banco configurado. Verifique o nome e o acesso.");
             if(e.Number is not (-2 or 53 or 258 or 10060 or 10061 or 26 or 40))throw;
-            if(!a.Instancia.Equals("MSSQLSERVER",StringComparison.OrdinalIgnoreCase))
+            if(a.Porta==1433 && !a.Instancia.Equals("MSSQLSERVER",StringComparison.OrdinalIgnoreCase))
                 throw new Aviso($"Falha ao conectar a {a.Ip} na instância {a.Instancia} (SQL {e.Number}). Verifique o SQL Browser, a porta da instância e a VPN.");
             // Apenas o destino SQL autorizado no Help. Não repete o login nem o comando.
             using var prazo=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -96,7 +96,7 @@ public sealed partial class EvolutVpnService
             using var tcp=new System.Net.Sockets.TcpClient();
             string detalhe;
             try{
-                await tcp.ConnectAsync(System.Net.IPAddress.Parse(a.Ip),1433,prazo.Token);
+                await tcp.ConnectAsync(System.Net.IPAddress.Parse(a.Ip),a.Porta,prazo.Token);
                 detalhe="A porta respondeu ao teste do Help, mas a sessão SQL não abriu. Verifique o log do SQL Server e a negociação de conexão pela VPN.";
             }
             catch(OperationCanceledException) when(!ct.IsCancellationRequested){
@@ -107,7 +107,7 @@ public sealed partial class EvolutVpnService
                     ?"A conexão foi recusada. Verifique se a instância padrão está escutando na porta indicada."
                     :$"O Help não alcançou a porta ({falha.SocketErrorCode}). Verifique a VPN e o firewall.";
             }
-            throw new Aviso($"SQL {e.Number} · {a.Ip} TCP 1433. {detalhe} Nenhum comando executado na loja.");
+            throw new Aviso($"SQL {e.Number} · {a.Ip} TCP {a.Porta}. {detalhe} Nenhum comando executado na loja.");
         }
     }
     private static async Task<QueryComando.Campo[]> EstruturaQuery(SqlConnection db,DestinoQuery alvo,string tabela,CancellationToken ct){
@@ -215,7 +215,7 @@ public sealed partial class EvolutVpnService
                 throw new Aviso("Confira o motivo e gere uma nova prévia.");
             var (atual,cifra)=await ResolverQuery(a.Empresa,a.Cliente,a.Id,a.Usuario,ct);
             if(a!=atual)throw new Aviso("Destino alterado. Feche e reabra a Query.");
-            await using var db=BancoLoja.Criar(a.Ip,a.Banco,1433,a.Id,cifra,a.Instancia);
+            await using var db=BancoLoja.Criar(a.Ip,a.Banco,a.Porta,a.Id,cifra,a.Instancia);
             etapa="conexão com a loja";
             await ConectarQuery(db,a,ct);
             etapa="estrutura da tabela "+tabela;

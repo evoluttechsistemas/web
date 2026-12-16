@@ -48,8 +48,8 @@ internal static class BancoLoja
     internal static string Destino(string ip, int porta, string instancia)
     {
         if (!InstanciaValida(instancia)) throw new InvalidOperationException("Nome de instância inválido.");
-        // A porta explícita impede o SQL Browser de resolver uma instância nomeada.
-        return instancia.Length == 0 || instancia.Equals("MSSQLSERVER", StringComparison.OrdinalIgnoreCase)
+        // As configurações anteriores usam 1433 como padrão para a descoberta pelo SQL Browser.
+        return porta != 1433 || instancia.Length == 0 || instancia.Equals("MSSQLSERVER", StringComparison.OrdinalIgnoreCase)
             ? "tcp:" + ip + "," + porta
             : "tcp:" + ip + "\\" + instancia;
     }

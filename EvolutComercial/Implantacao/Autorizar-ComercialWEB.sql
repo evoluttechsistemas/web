@@ -32,9 +32,9 @@ BEGIN TRY
         SET NOCOUNT ON;
         IF LEN(@cnpj)<>14 OR @cnpj LIKE ''%[^0-9]%'' RETURN;
         ;WITH candidatos AS (
-            SELECT r.CodCliente,ip.Ip,b.Banco,b.Instancia,d.DispositivoId,b.SenhaProtegida,
+            SELECT r.CodCliente,ip.Ip,b.Banco,b.Instancia,d.DispositivoId,b.SenhaProtegida,b.Porta,
                 CASE WHEN v.Liberado=1 AND cr.AplicadaUtc IS NOT NULL AND b.Ativo=1
-                     AND b.Cnpj=@cnpj AND b.Porta=1433 THEN 1 ELSE 0 END AS Disponivel,
+                     AND b.Cnpj=@cnpj AND b.Porta BETWEEN 1 AND 65535 THEN 1 ELSE 0 END AS Disponivel,
                 COUNT(*) OVER () AS Quantidade
             FROM dbo.EvolutVPN_Rede r
             JOIN dbo.Cliente c ON c.CodEmp=r.CodEmp AND c.Codigo=r.CodCliente
@@ -46,7 +46,7 @@ BEGIN TRY
             WHERE ISNULL(c.Inativo,''N'')<>''S''
               AND REPLACE(REPLACE(REPLACE(REPLACE(c.Cpf,''.'',''''),''/'',''''),''-'',''''),'' '','''')=@cnpj
         )
-        SELECT CodCliente,Ip,Disponivel,Banco,Instancia,DispositivoId,SenhaProtegida
+        SELECT CodCliente,Ip,Disponivel,Banco,Instancia,DispositivoId,SenhaProtegida,Porta
         FROM candidatos WHERE Quantidade=1 AND Disponivel=1;
     END;');
     GRANT EXECUTE ON OBJECT::dbo.EvolutComercial_ResolverServidorVPN TO [IIS APPPOOL\ComercialWEB];
