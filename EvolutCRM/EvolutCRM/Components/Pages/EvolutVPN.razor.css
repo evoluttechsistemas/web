@@ -106,3 +106,7 @@ code{color:#055a66;white-space:nowrap;font-size:12px}
 .qestacao .qpapel{color:#075f6a;background:#f0fefd;border:1px solid #8ad3dc}
 .maquina .qpapel svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .maquina b,.maquina small{display:block}
+
+/* Lista de clientes cadastrados: vazia até buscar (cores EvolutTech) */
+.vazio{margin:6px 0 2px;padding:14px 16px;border:1px dashed #9fd6dc;border-radius:10px;background:#F0FEFD;color:#156494;font-size:13px}
+.empresa small+small{margin-top:1px}

@@ -30,9 +30,12 @@
                         else{<button class="qprincipal" @onclick="()=>Executar(false)" disabled="@(string.IsNullOrWhiteSpace(texto))">▶ Executar / revisar</button>}
                     </div>
                     <textarea placeholder="SELECT * FROM Empresa" aria-label="Editor SQL" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="6000" rows="6"
-                        value="@texto" @oninput="e=>Editar(e.Value?.ToString()??string.Empty)" disabled="@ocupado"></textarea>
+                        @ref="editor" @bind="texto" @bind:event="oninput" @bind:after="AposDigitar" disabled="@ocupado"></textarea>
+                    @* @bind (e não value + @oninput): o Blazor não devolve um texto velho para o campo enquanto a pessoa digita.
+                       Com value + @oninput, digitando rápido o texto voltava atrás e apagava letras. *@
                     <details class="qguia">
                         <summary>Ajuda · 1 comando por vez · até 200 linhas · conexão 15 s · leitura 8 s</summary>
+                        <p>Ao digitar, o editor sugere tabelas, colunas e comandos: <b>Tab</b> ou <b>Enter</b> completa, <b>↑ ↓</b> escolhe, <b>Esc</b> fecha e <b>Ctrl+Espaço</b> abre a lista.</p>
                         <p>Use TOP, WHERE, AND, LIKE, IS NULL e ORDER BY. Não são aceitos comentários, junções, funções ou comandos em lote.</p>
                         <code>SELECT TOP 50 Codigo, Nome FROM Cliente WHERE Nome LIKE 'MAR%' ORDER BY Nome</code>
                         @if(catalogo.Permissoes.Alterar){<code>UPDATE Cliente SET Bairro = 'Centro' WHERE Codigo = 123</code>}
@@ -213,14 +216,58 @@
             motivo=palavra="";
         }
     }
+    // Mesmo efeito do Editar para o que foi digitado (o @bind já guardou o texto)
+    void AposDigitar(){
+        if(resultado?.Revisao!=null){
+            revisaoAlterada=true;
+            motivo=palavra="";
+        }
+    }
     void LimparResultado(){celula=null;resultado=null;revisaoAlterada=false;textoExecutado="";erro=motivo=palavra="";}
     void Cancelar(){cancelado=true;prazo?.Cancel();}
-    public void Dispose(){encerrado=true;Cancelar();}
+    public void Dispose(){encerrado=true;Cancelar();cancelaSugestoes?.Cancel();_=modulo?.DisposeAsync().AsTask().ContinueWith(_=>{});}
+
+    // ── Sugestões no editor (tabelas, colunas e comandos; tudo no navegador) ──
+    ElementReference editor;
+    string? sugestoesEm;
+    IJSObjectReference? modulo;
+    CancellationTokenSource? cancelaSugestoes;
+    protected override async Task OnAfterRenderAsync(bool firstRender){
+        if(catalogo==null||encerrado||string.IsNullOrEmpty(editor.Id)||editor.Id==sugestoesEm)return;
+        sugestoesEm=editor.Id;
+        try{
+            modulo??=await JS.InvokeAsync<IJSObjectReference>("import","./js/query-vpn.js?v=2");
+            var palavras=new List<string>{"SELECT","TOP","FROM","WHERE","AND","LIKE","IS NULL","IS NOT NULL","NULL","ORDER BY","ASC","DESC"};
+            if(catalogo.Permissoes.Alterar)palavras.AddRange(["UPDATE","SET"]);
+            if(catalogo.Permissoes.Excluir)palavras.Add("DELETE");
+            await modulo.InvokeVoidAsync("ativarSugestoes",editor,new{tabelas=EvolutVpnService.TabelasSugeridas,palavras});
+            _=CarregarColunas(catalogo);
+        }
+        catch(Exception e) when(e is JSException or JSDisconnectedException or TaskCanceledException or ObjectDisposedException){}
+    }
+    // Colunas da loja em segundo plano: o editor já funciona antes (sugere tabelas e comandos)
+    async Task CarregarColunas(EvolutVpnService.Catalogo cat){
+        cancelaSugestoes?.Cancel();
+        var cts=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        cancelaSugestoes=cts;
+        try{
+            var colunas=await Vpn.SugestoesQuery(cat,cts.Token);
+            if(encerrado||modulo==null||cts.IsCancellationRequested)return;
+            await InvokeAsync(async()=>{
+                if(!encerrado&&modulo!=null&&!string.IsNullOrEmpty(editor.Id))
+                    await modulo.InvokeVoidAsync("ativarSugestoes",editor,new{colunas});
+            });
+        }
+        catch(Exception e){
+            // sem as colunas o editor continua sugerindo tabelas e comandos
+            if(!encerrado)Log.LogInformation("Sugestões da Query sem colunas ({Tipo}) no dispositivo {Dispositivo}",e.GetType().Name,Servidor.Id);
+        }
+    }
     Task Exportar()=>Rodar(async ct=>{
         var atual=resultado!;
         var bytes=await Vpn.ExcelQuery(catalogo!,atual,textoExecutado,ct);
         using var arquivo=new DotNetStreamReference(new MemoryStream(bytes));
-        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=1");
+        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=2");
         await js.InvokeVoidAsync("baixar",ct,arquivo,$"Query-{Servidor.Codigo}-{atual.Comando.Tabela}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx");
     });
     Task Carregar()=>Rodar(async ct=>{

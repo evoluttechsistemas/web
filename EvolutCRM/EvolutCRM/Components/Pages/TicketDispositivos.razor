@@ -4,9 +4,13 @@
 @inject IJSRuntime JS
 @inject ILogger<TicketDispositivos> Logger
 
-<dialog @ref="janela" class="td-modal @(selecionado==null?"":"td-grande")" aria-label="Computadores do ticket" @onclick:stopPropagation="true">
+<dialog @ref="janela" class="td-modal @(selecionado==null && hardware==null?"":"td-grande")" aria-label="Computadores do ticket" @onclick:stopPropagation="true">
     @if(selecionado is {} servidor){
         <QueryVpn @key="servidor.Id" Empresa="Empresa" Ticket="Ticket" Servidor="servidor" Fechar="Retornar" />
+    }else if(hardware is {} hw){
+        <div class="td-hw">
+            <HardwareVpn @key="hw.Id" Empresa="Empresa" Ticket="Ticket" Servidor="hw" Nome="@Nome" Fechar="Retornar" />
+        </div>
     }else{
         <div class="td-topo">
             <div><small>TICKET #@Ticket · CLIENTE @Cliente</small><h2>@Nome</h2></div>
@@ -47,7 +51,10 @@
                             <div class="td-linha">
                                 <small>@(d.Handshake.HasValue?"Último sinal · "+d.Handshake.Value.AddHours(-3).ToString("dd/MM HH:mm:ss"):"Sem comunicação registrada")</small>
                                 @if(servidorVpn && dados.PodeConsultar){
-                                    <button class="td-query" type="button" disabled="@(!online || carregando)" @onclick="()=>Abrir(d)">Abrir Query ↗</button>
+                                    <span class="td-botoes">
+                                        <button class="td-query" type="button" disabled="@(!online || carregando)" @onclick="()=>VerHardware(d)">Ver hardware</button>
+                                        <button class="td-query" type="button" disabled="@(!online || carregando)" @onclick="()=>Abrir(d)">Abrir Query ↗</button>
+                                    </span>
                                 }
                             </div>
                         </div>
@@ -67,6 +74,9 @@
     [Parameter] public List<AdminComputadorVersaoDto> Versoes {get;set;}=new();
     [Parameter,EditorRequired] public Func<AdminComputadorVersaoDto,string> StatusVersao {get;set;}=default!;
     [Parameter] public EventCallback Fechar {get;set;}
+    [Parameter] public bool IniciarNoHardware {get;set;} // aberto pelo "Ver hardware" do raio-x
+    EvolutVpnService.Equipamento? hardware;
+    bool hardwareInicialFeito;
     ElementReference janela;
     IJSObjectReference? modulo;
     readonly CancellationTokenSource fim=new();
@@ -97,6 +107,11 @@
             if(encerrado){await modulo.DisposeAsync();return;}
             await modulo.InvokeVoidAsync("mostrar",janela);
             await Atualizar();
+            if(IniciarNoHardware && !hardwareInicialFeito && dados?.PodeConsultar==true){
+                hardwareInicialFeito=true;
+                var s=dados.Dispositivos.FirstOrDefault(x=>x.Tipo=="Servidor" && x.EstadoVpn(DateTime.UtcNow)=="Conectado");
+                if(s!=null){hardware=s;StateHasChanged();}
+            }
             if(!encerrado)_=Monitorar(fim.Token);
         }catch(JSException){if(!encerrado)await Sair();}
     }
@@ -104,7 +119,7 @@
         using var timer=new PeriodicTimer(TimeSpan.FromSeconds(30));
         try{
             while(await timer.WaitForNextTickAsync(ct)){
-                await InvokeAsync(async ()=>{if(!encerrado&&selecionado==null)await Atualizar();});
+                await InvokeAsync(async ()=>{if(!encerrado&&selecionado==null&&hardware==null)await Atualizar();});
             }
         }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
     }
@@ -125,7 +140,11 @@
         if(!carregando&&dados?.PodeConsultar==true&&dados.Dispositivos.Contains(d)&&d.Tipo=="Servidor"&&d.EstadoVpn(DateTime.UtcNow)=="Conectado")
             selecionado=d;
     }
-    async Task Retornar(){selecionado=null;await Atualizar();}
+    void VerHardware(EvolutVpnService.Equipamento d){
+        if(!carregando&&dados?.PodeConsultar==true&&dados.Dispositivos.Contains(d)&&d.Tipo=="Servidor"&&d.EstadoVpn(DateTime.UtcNow)=="Conectado")
+            hardware=d;
+    }
+    async Task Retornar(){selecionado=null;hardware=null;await Atualizar();}
     Task Sair()=>Fechar.InvokeAsync();
     public async ValueTask DisposeAsync(){
         encerrado=true;

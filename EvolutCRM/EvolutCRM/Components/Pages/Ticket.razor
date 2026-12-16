@@ -2840,7 +2840,17 @@ textarea[id^="obsAnotacao_"] {
     --hora: #dcf1fa;
     --link: #F0FEFD;
     --lido: #82ffef;
+    /* citação (resposta) legível no balão escuro */
+    --quote-fundo: rgba(240,254,253,.16);
+    --quote-borda: #82ffef;
+    --quote-autor: #acf6f4;
+    --quote-texto: #F0FEFD;
 }
+/* Citação (resposta): no balão escuro usa as cores acima; nos outros balões fica como antes */
+.ticket-v2 .ticket-history-main .historico-quote { background: var(--quote-fundo, rgba(0,0,0,.07)); border-left-color: var(--quote-borda, #25d366); }
+.ticket-v2 .ticket-history-main .historico-quote-usuario { color: var(--quote-autor, #075e54); }
+.ticket-v2 .ticket-history-main .historico-quote-texto { color: var(--quote-texto, #374151); }
+.ticket-v2 .ticket-history-main .historico-quote-outro { color: var(--quote-autor, #2563eb); }
 .ticket-v2 .ticket-history-main .hist-me:not(.hist-interno)::after,
 .ticket-v2 .ticket-history-main .hist-other:not(.hist-interno)::before { display: none !important; }
 .ticket-v2 .ticket-history-main .historico-topo span:first-child {
@@ -3347,7 +3357,7 @@ else
             <TicketDispositivos @key="(UserState.CurrentCompanyId,TicketAtual.Codigo,TicketAtual.CodCliente)"
                 Empresa="UserState.CurrentCompanyId" Ticket="TicketAtual.Codigo" Cliente="TicketAtual.CodCliente" Nome="@NomeCliente"
                 Versoes="@(versoesCliente?.OrderByDescending(p=>CriarChaveVersao(p.Versao??string.Empty)).ToList() ?? new List<AdminComputadorVersaoDto>())"
-                StatusVersao="GetStatusClass" Fechar="()=>_mostrarPopoverVersoes=false" />
+                StatusVersao="GetStatusClass" IniciarNoHardware="_abrirHardwareVpn" Fechar="()=>{_mostrarPopoverVersoes=false;_abrirHardwareVpn=false;}" />
         }
         <div class="ticket-modern-grid" style="flex:1 1 0; min-height:0; height:0;">
 
@@ -4132,6 +4142,14 @@ else
                         </div>
                     </div>
                 </div>
+
+                @* Raio-x do cliente (EvolutVPN): versão/validade, backup, vendas e notas pendentes da loja *@
+                @if(TicketAtual.CodCliente>0 && PodeVisualizarTickets && !_bloqueadoPorResponsavel)
+                {
+                    <RaioXCliente @key="(UserState.CurrentCompanyId,TicketAtual.Codigo,TicketAtual.CodCliente)"
+                        Empresa="UserState.CurrentCompanyId" Ticket="TicketAtual.Codigo" Cliente="TicketAtual.CodCliente"
+                        AbrirHardware="()=>{_menuMaisAberto=false;_abrirHardwareVpn=true;_mostrarPopoverVersoes=true;}" />
+                }
 
                 <!-- CLIENTE — sempre visível -->
                 <div class="ticket-info-row">
@@ -6152,6 +6170,7 @@ private bool _finalizandoViaF2ComInsight = false;
     private bool PodeAlterarStatusTicket = false;
     private bool PodeVerTodosTickets = false;
     private bool _bloqueadoPorResponsavel;   // sem TICKETS_VER_TODOS e o ticket é de outro atendente
+    private bool _abrirHardwareVpn; // janela de computadores aberta pelo "Ver hardware" do raio-x
 
     /// <summary>Sem "Ver todos os tickets": só os próprios e os que ainda não têm responsável.</summary>
     private bool TicketVisivelParaMim(TicketChamadoCModel t)

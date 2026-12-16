@@ -43,14 +43,14 @@
             <fieldset disabled="@ocupado">
                 <legend>Reservar IP para um dispositivo</legend>
                 <div class="linha">
-                    <label>Nome ou código do cliente<input maxlength="80" @bind="busca" @bind:event="oninput" @bind:after="LimparBusca" /></label>
+                    <label>Nome fantasia, razão social ou código<input maxlength="80" placeholder="Ex. Esmaga, 65" @bind="busca" @bind:event="oninput" @bind:after="LimparBusca" /></label>
                     <button @onclick="Buscar">Buscar cliente</button>
                 </div>
                 @if (clientes.Count>0)
                 {
                     <div class="linha">
                         <label>Cliente<select @bind="codigo"><option value="0">Selecione</option>
-                            @foreach (var c in clientes) { <option value="@c.Codigo">@c.Codigo · @c.Nome</option> }
+                            @foreach (var c in clientes) { <option value="@c.Codigo">@NomeCliente(c)</option> }
                         </select></label>
                         <label>Tipo<select @bind="tipo"><option value="Servidor" disabled="@painel.Itens.Any(x=>x.Tipo=="Servidor" && x.Codigo==codigo)">Servidor</option><option value="Estacao">Estação</option></select></label>
                         <label>Nome do dispositivo<input @bind="nome" @bind:event="oninput" maxlength="80" placeholder="Ex. Notebook da loja" /></label>
@@ -76,9 +76,21 @@
         }
         <section class="lista">
             <div class="linha topo">
-                <h2>Dispositivos <span class="quantidade">@Filtrados().Count()</span></h2>
-                <input type="search" aria-label="Filtrar dispositivos" placeholder="Buscar por cliente, dispositivo ou IP" @bind="filtro" @bind:event="oninput" />
+                <h2>Clientes cadastrados @if(ListaVisivel){<span class="quantidade">@Filtrados().Count()</span>}</h2>
+                <input type="search" aria-label="Buscar cliente cadastrado" placeholder="Nome fantasia, razão social, código ou IP" @bind="filtro" @bind:event="oninput" />
+                @if(mostrarTodos){<button type="button" class="leve" @onclick="()=>mostrarTodos=false">Ocultar lista</button>}
+                else if(!ListaVisivel){<button type="button" class="leve" @onclick="()=>mostrarTodos=true">Mostrar todos</button>}
             </div>
+            @if(!ListaVisivel)
+            {
+                <p class="vazio" role="status">Digite acima para encontrar um cliente cadastrado, ou clique em um dos indicadores (Conectados, Sem conexão…).</p>
+            }
+            else if(!Filtrados().Any())
+            {
+                <p class="vazio" role="status">Nenhum equipamento encontrado para "@filtro.Trim()".</p>
+            }
+            else
+            {
             <div class="grade titulos" aria-hidden="true">
                 <span>Cliente</span><span>Dispositivo e IP</span><span>Conexão VPN</span><span>Servidor SQL</span><span>Ações</span>
             </div>
@@ -92,7 +104,7 @@
                 var classe=Grupo(status);
                 <article @key="d.Id" class="equipamento @(d.Tipo=="Servidor"?"qservidor":"qestacao")" aria-label="@($"{d.Empresa} · {d.Nome}")">
                     <div class="grade dados">
-                        <div class="empresa"><b>@d.Empresa</b><small>Cód. @d.Codigo</small></div>
+                        <div class="empresa"><b>@NomeLista(d)</b>@if(RazaoDiferente(d)){<small>@d.Empresa</small>}<small>Cód. @d.Codigo</small></div>
                         <div class="maquina">
                             <span class="qpapel">
                                 @if(d.Tipo=="Servidor"){
@@ -129,6 +141,7 @@
                             }
                             @if(painel.Query && d.Tipo=="Servidor" && d.Registrado && !d.Bloqueio){
                                 <button disabled="@(ocupado || status!="Conectado")" @onclick="()=>{ Ocultar(); consulta=d; }">Abrir Query</button>
+                                <button class="leve" disabled="@(status!="Conectado")" aria-expanded="@(hardwareId==d.Id?"true":"false")" @onclick="()=>hardwareId=hardwareId==d.Id?0:d.Id">@(hardwareId==d.Id?"Fechar hardware":"Ver hardware")</button>
                             }
                             <button class="leve abrir" aria-expanded="@(aberto?"true":"false")" disabled="@ocupado" @onclick="()=>Detalhar(d.Id)">@(aberto?"Fechar":"Detalhes")
                                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" /></svg>
@@ -149,7 +162,18 @@
                             }
                             @if(painel.Editar)
                             {
-                                @if(confirmarId==d.Id && removendo && d.Tipo=="Estacao")
+                                @if(confirmarId==d.Id && excluindo && !d.Registrado)
+                                {
+                                    <div class="aviso" role="alert">
+                                        <strong>Excluir o cadastro de @(d.Tipo=="Servidor"?"servidor":"estação") @d.Nome (@d.Ip) de @d.Empresa?</strong>
+                                        <p>Use para cadastro feito por engano. O equipamento sai da lista, o IP deixa de ser usado e o código já gerado não funciona mais. Depois é possível cadastrar de novo para este cliente.</p>
+                                        <div class="comandos">
+                                            <button class="excluir" disabled="@ocupado" @onclick="()=>Excluir(d)">Confirmar exclusão</button>
+                                            <button class="leve" disabled="@ocupado" @onclick="Ocultar">Cancelar</button>
+                                        </div>
+                                    </div>
+                                }
+                                else if(confirmarId==d.Id && removendo && d.Tipo=="Estacao")
                                 {
                                     <div class="aviso" role="alert">
                                         <strong>Remover @d.Nome (@d.Ip) de @d.Empresa?</strong>
@@ -187,7 +211,12 @@
                                             <button class="leve" disabled="@ocupado" @onclick="()=>Vincular(d.Id,servidor.Id,true)">Restaurar vínculo</button>
                                         }
                                         <button class="leve" disabled="@ocupado" @onclick="()=>Alternar(d)">@(d.Bloqueio?"Cancelar pedido":"Solicitar bloqueio")</button>
-                                        @if(d.Tipo=="Estacao")
+                                        @if(!d.Registrado)
+                                        {
+                                            @* nunca instalado (aguardando instalação): pode excluir o cadastro de vez *@
+                                            <button class="leve excluir" disabled="@ocupado" @onclick="()=>PrepararExclusao(d)">Excluir cadastro</button>
+                                        }
+                                        else if(d.Tipo=="Estacao")
                                         {
                                             <button class="leve excluir" disabled="@ocupado" @onclick="()=>PrepararRemocao(d)">Remover estação</button>
                                         }
@@ -196,9 +225,13 @@
                             }
                         </div>
                     }
+                    @if(hardwareId==d.Id && painel.Query && d.Tipo=="Servidor")
+                    {
+                        <HardwareVpn @key="d.Id" Empresa="empresa" Servidor="d" Nome="@NomeLista(d)" Fechar="()=>hardwareId=0" />
+                    }
                 </article>
             }
-            @if (!Filtrados().Any()) { <p>Nenhum dispositivo encontrado.</p> }
+            }
         </section>
     }
 </main>
@@ -260,7 +293,7 @@
         Ocultar();
         LimparBusca();
         busca=nome=filtro=mensagem="";
-        grupo="todos"; detalheId=0; empresa=0;
+        grupo="todos"; detalheId=0; hardwareId=0; empresa=0;
         if (!ocupado && Estado.IsReady) await Atualizar();
         StateHasChanged();
     });
@@ -304,9 +337,23 @@
     }
     public void Dispose() { encerrado=true; timer.Dispose(); Estado.OnChange-=Mudou; }
     void LimparBusca() { clientes.Clear(); codigo=0; }
+    // A lista de cadastrados só aparece quando se busca, clica num indicador ou pede "Mostrar todos"
+    bool mostrarTodos;
+    int hardwareId; // servidor com o painel "Ver hardware" aberto
+    bool ListaVisivel => mostrarTodos || grupo!="todos" || filtro.Trim().Length>0;
+    string Fantasia(int codigo) => painel?.Fantasias is { } f && f.TryGetValue(codigo,out var n) ? n : "";
+    string NomeLista(EvolutVpnService.Equipamento d) => Fantasia(d.Codigo) is { Length: >0 } n ? n : d.Empresa;
+    bool RazaoDiferente(EvolutVpnService.Equipamento d) => Fantasia(d.Codigo).Length>0 && !Fantasia(d.Codigo).Equals(d.Empresa.Trim(),StringComparison.OrdinalIgnoreCase);
+    // "65 · ESMAGA SUPLEMENTOS — ESMAGA COMERCIO LTDA" (fantasia e, se for diferente, a razão social)
+    static string NomeCliente(EvolutVpnService.Cliente c)
+    {
+        var fantasia=c.Fantasia.Trim(); var razao=c.Nome.Trim();
+        if(fantasia.Length==0 || fantasia.Equals(razao,StringComparison.OrdinalIgnoreCase)) return $"{c.Codigo} · {razao}";
+        return $"{c.Codigo} · {fantasia} — {razao}";
+    }
     IEnumerable<EvolutVpnService.Equipamento> Filtrados() => painel!.Itens.Where(d =>
         (falhaLeitura || grupo=="todos" || Grupo(EstadoAtual(d))==grupo) &&
-        $"{d.Codigo} {d.Empresa} {d.Nome} {d.Ip}".Contains(filtro.Trim(),StringComparison.OrdinalIgnoreCase));
+        $"{d.Codigo} {d.Empresa} {Fantasia(d.Codigo)} {d.Nome} {d.Ip}".Contains(filtro.Trim(),StringComparison.OrdinalIgnoreCase));
     Task Atualizar() => Executar(async () =>
     {
         empresa=Estado.CurrentCompanyId;
@@ -326,7 +373,10 @@
     {
         await Vpn.Cadastrar(empresa,codigo,nome,tipo);
         mensagem="Dispositivo cadastrado e IP reservado.";
-        grupo="todos"; nome=busca=filtro="";
+        // já mostra o cliente que acabou de ser cadastrado (para gerar o código)
+        var escolhido=clientes.FirstOrDefault(c=>c.Codigo==codigo);
+        grupo="todos"; nome=busca="";
+        filtro=escolhido is null ? "" : (escolhido.Fantasia.Trim().Length>0 ? escolhido.Fantasia.Trim() : escolhido.Nome.Trim());
         LimparBusca();
         painel=await Vpn.Listar(empresa);
         leitura=DateTime.UtcNow;
@@ -339,8 +389,24 @@
         confirmarId=0;
         detalheId=detalheId==id?0:id;
     }
-    bool removendo;
-    void Ocultar() { instalacao=alvo=""; confirmarId=0; removendo=false; }
+    bool removendo, excluindo;
+    void Ocultar() { instalacao=alvo=""; confirmarId=0; removendo=false; excluindo=false; }
+    void PrepararExclusao(EvolutVpnService.Equipamento d)
+    {
+        Ocultar();
+        mensagem=erro="";
+        excluindo=true;
+        confirmarId=d.Id;
+    }
+    Task Excluir(EvolutVpnService.Equipamento d) => Executar(async () =>
+    {
+        await Vpn.ExcluirCadastro(empresa,d.Id,d.Versao,d.Ip);
+        detalheId=0;
+        painel=await Vpn.Listar(empresa);
+        leitura=DateTime.UtcNow;
+        falhaLeitura=false;
+        mensagem=$"Cadastro de {d.Empresa} · {d.Nome} ({d.Ip}) excluído.";
+    });
     void PrepararRemocao(EvolutVpnService.Equipamento d)
     {
         Ocultar();

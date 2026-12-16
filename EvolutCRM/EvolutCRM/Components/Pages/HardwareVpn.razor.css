@@ -1,0 +1,63 @@
+/* Painel "Ver hardware" do EvolutVPN — cores EvolutTech: Turquesa #0196AA, Azul #156494, Fundo claro #F0FEFD */
+.hw { margin: 10px 0 4px; padding: 16px; border: 1px solid #b9dfe3; border-radius: 12px; background: #F0FEFD; }
+.hw-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.hw-topo small { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #0196AA; }
+.hw-topo h3 { margin: 2px 0 0; font-size: 17px; color: #156494; }
+.hw-topo h3 span { font-weight: 500; color: #4b6b7b; font-size: 14px; }
+.hw-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hw-hora { font-size: 12px; color: #4b6b7b; }
+.hw-acoes button { min-height: 32px; padding: 5px 12px; border-radius: 8px; border: 1px solid #b9dfe3; background: #fff; color: #156494; font-weight: 700; font-size: 13px; cursor: pointer; }
+.hw-acoes button:hover:not(:disabled) { background: #0196AA; border-color: #0196AA; color: #fff; }
+.hw-acoes button:disabled { opacity: .6; cursor: default; }
+.hw-erro { margin: 0 0 10px; padding: 10px 12px; border-radius: 9px; background: #fff1ef; color: #9f1d10; font-size: 13px; }
+.hw-carregando { margin: 0; padding: 14px; color: #156494; font-size: 13px; }
+
+.hw-diagnostico { padding: 12px 14px; border-radius: 10px; margin-bottom: 12px; font-size: 13.5px; }
+.hw-diagnostico b { display: block; margin-bottom: 4px; }
+.hw-diagnostico.ok { background: #e0f6f3; color: #0d5d52; border: 1px solid #9ad9cf; }
+.hw-diagnostico.atencao { background: #fff7e6; color: #7a4b00; border: 1px solid #f3d28a; }
+.hw-diagnostico ul { margin: 4px 0 0; padding-left: 18px; }
+.hw-diagnostico li { margin: 3px 0; }
+
+.hw-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.hw-largo { grid-column: span 2; }
+@media (max-width: 900px) { .hw-grade { grid-template-columns: 1fr; } .hw-largo { grid-column: auto; } }
+.hw-card { background: #fff; border: 1px solid #d3e9ec; border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.hw-card h4 { margin: 0 0 8px; font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #156494; }
+.hw-numero { margin: 0 0 6px; font-size: 22px; font-weight: 800; color: #0f2f40; }
+.hw-numero small { font-size: 12.5px; font-weight: 500; color: #4b6b7b; }
+.hw-detalhe { margin: 6px 0 0; font-size: 12.5px; color: #4b6b7b; }
+
+.hw-barra { height: 9px; border-radius: 99px; background: #e3eff1; overflow: hidden; }
+.hw-barra span { display: block; height: 100%; border-radius: 99px; background: #0196AA; }
+.hw-barra.atencao span { background: #e0a100; }
+.hw-barra.critico span { background: #d9432f; }
+
+.hw-ponto { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.hw-ponto.sql { background: #156494; }
+.hw-ponto.outros { background: #0196AA; opacity: .55; }
+.hw ::deep .hw-grafico { display: block; width: 100%; height: 70px; margin-top: 8px; background: #f6fbfc; border-radius: 6px; }
+.hw ::deep .hw-grafico path.sql { fill: #156494; opacity: .9; }
+.hw ::deep .hw-grafico path.outros { fill: #0196AA; opacity: .45; }
+.hw ::deep .hw-grafico line.lim { stroke: #d9432f; stroke-dasharray: 4 4; stroke-width: 1; opacity: .5; }
+
+.hw-disco { margin: 6px 0 10px; }
+.hw-disco > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; margin-bottom: 4px; color: #4b6b7b; }
+.hw-disco b { color: #0f2f40; }
+
+.hw-tabela { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.hw-tabela th { text-align: left; font-weight: 700; color: #4b6b7b; padding: 4px 4px 6px; border-bottom: 1px solid #e3eff1; }
+.hw-tabela td { padding: 6px 4px; border-bottom: 1px solid #f0f6f7; vertical-align: middle; }
+.hw-tabela td small { color: #6b8794; }
+.hw ::deep .hw-selo { display: inline-block; padding: 2px 7px; border-radius: 99px; font-weight: 700; white-space: nowrap; font-size: 11px; }
+.hw ::deep .hw-selo.otimo { background: #dff5f1; color: #0d5d52; }
+.hw ::deep .hw-selo.bom { background: #e1f1f8; color: #156494; }
+.hw ::deep .hw-selo.lento { background: #fff1d6; color: #8a5a00; }
+.hw ::deep .hw-selo.limite { background: #ffe1dc; color: #a3260f; }
+.hw ::deep .hw-selo.parado { background: #eef2f4; color: #6b8794; font-weight: 600; }
+
+.hw-sistema dl { margin: 0; display: grid; gap: 7px; }
+.hw-sistema dl div { display: grid; gap: 1px; }
+.hw-sistema dt { font-size: 11.5px; color: #6b8794; }
+.hw-sistema dd { margin: 0; font-size: 13px; color: #0f2f40; overflow-wrap: anywhere; }
+.hw-nota { margin: 10px 0 0; font-size: 11.5px; color: #6b8794; }

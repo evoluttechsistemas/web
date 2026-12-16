@@ -1,0 +1,244 @@
+@implements IDisposable
+@inject EvolutVpnService Vpn
+@inject ILogger<HardwareVpn> Log
+@using System.Globalization
+
+@* "Ver hardware" do servidor da loja (EvolutVPN). Só leitura, pelo SQL Server da loja. *@
+<section class="hw" aria-label="Hardware do servidor @Nome">
+    <header class="hw-topo">
+        <div>
+            <small>HARDWARE DO SERVIDOR</small>
+            <h3>@Nome@if(dados is { Maquina.Length: >0 }){<span>&nbsp;· @dados.Maquina</span>}</h3>
+        </div>
+        <div class="hw-acoes">
+            @if(dados!=null && !lendo){<span class="hw-hora">Lido às @dados.LidoEm.AddHours(-3).ToString("HH:mm:ss")</span>}
+            <button type="button" class="leve" disabled="@lendo" @onclick="Ler">@(lendo?"Lendo…":"Atualizar")</button>
+            <button type="button" class="leve" @onclick="()=>Fechar.InvokeAsync()">Fechar</button>
+        </div>
+    </header>
+
+    @if(erro.Length>0){<p class="hw-erro" role="alert">@erro</p>}
+    @if(dados==null)
+    {
+        @if(lendo){<p class="hw-carregando" role="status">Lendo o hardware do servidor pela VPN… (leva uns 5 segundos)</p>}
+    }
+    else
+    {
+        var avisos=Avisos(dados);
+        <div class="hw-diagnostico @(avisos.Count==0?"ok":"atencao")" role="status">
+            @if(avisos.Count==0){<b>✔ Tudo certo com o servidor</b><span>Memória, processador e discos dentro do normal.</span>}
+            else
+            {
+                <b>⚠ @avisos.Count @(avisos.Count==1?"ponto de atenção":"pontos de atenção")</b>
+                <ul>@foreach(var a in avisos){<li>@a</li>}</ul>
+            }
+        </div>
+
+        <div class="hw-grade">
+            @* ── Memória ── *@
+            <article class="hw-card">
+                <h4>Memória RAM</h4>
+                @if(dados.MemoriaTotalMb>0)
+                {
+                    var usada=dados.MemoriaTotalMb-dados.MemoriaLivreMb;
+                    var pct=Pct(usada,dados.MemoriaTotalMb);
+                    <p class="hw-numero">@Gb(dados.MemoriaLivreMb) <small>livres de @Gb(dados.MemoriaTotalMb)</small></p>
+                    <div class="hw-barra @Nivel(pct,85,95)"><span style="width:@(pct)%"></span></div>
+                    <p class="hw-detalhe">@pct% em uso · SQL Server usando @Gb(dados.MemoriaSqlMb)</p>
+                    <p class="hw-detalhe">Limite de memória do SQL: @(dados.LimiteSqlMb is { } l ? Gb(l) : "sem limite (padrão)")</p>
+                }
+                else{<p class="hw-detalhe">Não disponível nesta versão do SQL Server.</p>}
+            </article>
+
+            @* ── Processador ── *@
+            <article class="hw-card">
+                <h4>Processador</h4>
+                @if(dados.Cpu.Count>0)
+                {
+                    var agora=dados.Cpu[^1];
+                    var total=Math.Min(100,agora.Sql+agora.Outros);
+                    <p class="hw-numero">@total% <small>em uso agora@(dados.Cpus>0?$" · {dados.Cpus} núcleos":"")</small></p>
+                    <div class="hw-barra @Nivel(total,70,90)"><span style="width:@(total)%"></span></div>
+                    <p class="hw-detalhe"><i class="hw-ponto sql"></i>SQL Server @agora.Sql% · <i class="hw-ponto outros"></i>Outros programas @agora.Outros%</p>
+                    @Grafico(dados.Cpu)
+                    <p class="hw-detalhe">Últimas @Horas(dados.Cpu) · média dos últimos 10 min: @MediaCpu(dados.Cpu,10)%</p>
+                }
+                else{<p class="hw-detalhe">Histórico de CPU não disponível.</p>}
+            </article>
+
+            @* ── Discos ── *@
+            <article class="hw-card">
+                <h4>Espaço em disco</h4>
+                @if(dados.Discos.Count>0)
+                {
+                    @foreach(var d in dados.Discos)
+                    {
+                        var pct=Pct(d.TotalMb-d.LivreMb,d.TotalMb);
+                        <div class="hw-disco">
+                            <div><b>@d.Unidade.TrimEnd('\\')</b><span>@Gb(d.LivreMb) livres de @Gb(d.TotalMb)</span></div>
+                            <div class="hw-barra @Nivel(pct,85,93)"><span style="width:@(pct)%"></span></div>
+                        </div>
+                    }
+                }
+                else{<p class="hw-detalhe">Não disponível nesta versão do SQL Server.</p>}
+            </article>
+
+            @* ── Velocidade do disco ── *@
+            <article class="hw-card hw-largo">
+                <h4>Velocidade do disco</h4>
+                @if(dados.Arquivos.Count>0)
+                {
+                    <table class="hw-tabela">
+                        <thead><tr><th>Arquivo</th><th>Leitura agora</th><th>Gravação agora</th><th>Média desde que o SQL ligou</th></tr></thead>
+                        <tbody>
+                        @foreach(var f in dados.Arquivos)
+                        {
+                            <tr>
+                                <td><b>@(f.Banco=="tempdb"?"tempdb":"Banco")</b> @f.Tipo <small>(@f.Unidade.TrimEnd('\\'))</small></td>
+                                <td>@Selo(f.LeituraAgoraMs)</td>
+                                <td>@Selo(f.GravacaoAgoraMs)</td>
+                                <td><small>leitura @Ms(f.LeituraMediaMs) · gravação @Ms(f.GravacaoMediaMs)</small></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                    <p class="hw-detalhe">"Agora" = últimos 3 segundos. Até 10 ms ótimo · até 20 ms bom · acima de 50 ms o disco está no limite.</p>
+                }
+                else{<p class="hw-detalhe">Não disponível nesta versão do SQL Server.</p>}
+            </article>
+
+            @* ── Sistema ── *@
+            <article class="hw-card hw-sistema">
+                <h4>Sistema</h4>
+                <dl>
+                    <div><dt>Servidor ligado há</dt><dd>@Duracao(dados.Ligado)</dd></div>
+                    <div><dt>SQL Server ligado há</dt><dd>@Duracao(dados.SqlLigado)</dd></div>
+                    @if(dados.Windows.Length>0){<div><dt>Windows</dt><dd>@dados.Windows</dd></div>}
+                    <div><dt>SQL Server</dt><dd>@dados.Sql</dd></div>
+                </dl>
+            </article>
+        </div>
+        @if(dados.Indisponivel.Count>0){<p class="hw-nota">Não disponível nesta versão do SQL Server da loja: @string.Join(", ",dados.Indisponivel).</p>}
+        <p class="hw-nota">Leitura feita pelo SQL Server do servidor da loja (só leitura). Mostra o servidor, não as estações.</p>
+    }
+</section>
+
+@code {
+    [Parameter] public int Empresa { get; set; }
+    [Parameter] public int Ticket { get; set; } // aberto de dentro do ticket: confere o vínculo ticket ↔ cliente
+    [Parameter, EditorRequired] public EvolutVpnService.Equipamento Servidor { get; set; } = default!;
+    [Parameter] public string Nome { get; set; } = "";
+    [Parameter] public EventCallback Fechar { get; set; }
+
+    EvolutVpnService.HardwareServidor? dados;
+    bool lendo, encerrado;
+    string erro = "";
+    CancellationTokenSource? prazo;
+
+    protected override Task OnInitializedAsync() => Ler();
+
+    async Task Ler()
+    {
+        if (lendo || encerrado) return;
+        lendo = true; erro = "";
+        prazo?.Cancel();
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        prazo = cts;
+        try { dados = await Vpn.HardwareDoServidor(Empresa, Servidor.Codigo, Servidor.Id, cts.Token, Ticket); }
+        catch (EvolutVpnService.Aviso e) { erro = e.Message; }
+        catch (UnauthorizedAccessException) { erro = "Sem permissão para consultar o servidor desta loja."; }
+        catch (OperationCanceledException) { if (!encerrado) erro = "O servidor demorou para responder. Confira a VPN e tente de novo."; }
+        catch (Exception e)
+        {
+            Log.LogWarning(e, "Falha ao ler o hardware do dispositivo {Dispositivo}", Servidor.Id);
+            erro = "Não foi possível ler o hardware agora. Tente novamente.";
+        }
+        finally { lendo = false; }
+    }
+
+    public void Dispose() { encerrado = true; prazo?.Cancel(); }
+
+    // ── diagnóstico em português ──
+    static List<string> Avisos(EvolutVpnService.HardwareServidor h)
+    {
+        var a = new List<string>();
+        if (h.MemoriaTotalMb > 0)
+        {
+            var usada = Pct(h.MemoriaTotalMb - h.MemoriaLivreMb, h.MemoriaTotalMb);
+            if (usada >= 95 || h.MemoriaBaixa) a.Add($"Memória quase toda em uso ({usada}%). O Windows e os programas ficam lentos.");
+            else if (usada >= 85) a.Add($"Memória alta ({usada}% em uso).");
+            if (h.MemoriaTotalMb < 6 * 1024) a.Add($"Servidor com pouca memória RAM: {Gb(h.MemoriaTotalMb)} no total (o recomendado é 8 GB ou mais).");
+            if (h.LimiteSqlMb == null && h.MemoriaSqlMb > h.MemoriaTotalMb * 0.6)
+                a.Add($"O SQL Server está sem limite de memória e usando {Gb(h.MemoriaSqlMb)} ({Pct(h.MemoriaSqlMb, h.MemoriaTotalMb)}% da RAM). Configurar o \"max server memory\" deixa memória livre para o Windows.");
+        }
+        if (h.Cpu.Count > 0)
+        {
+            var media = MediaCpu(h.Cpu, 10);
+            var outros = (int)Math.Round(h.Cpu.TakeLast(10).Average(p => p.Outros));
+            if (media >= 85) a.Add($"Processador sobrecarregado: média de {media}% nos últimos 10 minutos.");
+            else if (media >= 70) a.Add($"Processador alto: média de {media}% nos últimos 10 minutos.");
+            if (outros >= 50) a.Add($"Outros programas (fora o SQL) estão usando {outros}% do processador.");
+        }
+        foreach (var d in h.Discos)
+        {
+            var livrePct = d.TotalMb <= 0 ? 100 : 100 - Pct(d.TotalMb - d.LivreMb, d.TotalMb);
+            if (d.LivreMb < 5 * 1024 || livrePct < 7) a.Add($"Disco {d.Unidade.TrimEnd('\\')} quase cheio: {Gb(d.LivreMb)} livres ({livrePct}%).");
+        }
+        var lentoAgora = h.Arquivos.Where(f => (f.LeituraAgoraMs ?? 0) >= 50 || (f.GravacaoAgoraMs ?? 0) >= 50).ToList();
+        if (lentoAgora.Count > 0) a.Add($"Disco no limite agora: leitura/gravação passando de 50 ms ({string.Join(", ", lentoAgora.Select(f => f.Unidade.TrimEnd('\\')).Distinct())}).");
+        else if (h.Arquivos.Any(f => f.Banco != "tempdb" && (f.LeituraMediaMs >= 30 || f.GravacaoMediaMs >= 30)))
+            a.Add("O disco do banco costuma ficar lento (média acima de 30 ms). Disco HD comum ou disco desgastado deixam o sistema lento.");
+        if (h.Ligado is { TotalDays: >= 30 } t) a.Add($"Servidor ligado há {(int)t.TotalDays} dias sem reiniciar (atualizações do Windows podem estar pendentes).");
+        return a;
+    }
+
+    // ── formatação ──
+    static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
+    static int Pct(long parte, long total) => total <= 0 ? 0 : (int)Math.Clamp(Math.Round(parte * 100.0 / total), 0, 100);
+    static string Gb(long mb) => mb >= 1024 ? (mb / 1024.0).ToString(mb >= 100 * 1024 ? "0" : "0.0", Br) + " GB" : mb + " MB";
+    static string Nivel(int pct, int atencao, int critico) => pct >= critico ? "critico" : pct >= atencao ? "atencao" : "ok";
+    static string Ms(double v) => v.ToString(v >= 100 ? "0" : "0.0", Br) + " ms";
+    static int MediaCpu(List<EvolutVpnService.PontoCpu> c, int minutos) =>
+        c.Count == 0 ? 0 : (int)Math.Round(c.TakeLast(minutos).Average(p => Math.Min(100, p.Sql + p.Outros)));
+    static string Horas(List<EvolutVpnService.PontoCpu> c)
+    {
+        var min = (int)Math.Round((c[^1].Momento - c[0].Momento).TotalMinutes) + 1;
+        return min >= 90 ? $"{Math.Round(min / 60.0, 1).ToString(Br)} horas" : $"{min} minutos";
+    }
+    static string Duracao(TimeSpan? t)
+    {
+        if (t is not { } d || d < TimeSpan.Zero) return "—";
+        if (d.TotalDays >= 1) return $"{(int)d.TotalDays} {((int)d.TotalDays == 1 ? "dia" : "dias")} e {d.Hours} h";
+        if (d.TotalHours >= 1) return $"{(int)d.TotalHours} h e {d.Minutes} min";
+        return $"{(int)d.TotalMinutes} min";
+    }
+    static RenderFragment Selo(double? ms) => b =>
+    {
+        if (ms is not { } v) { b.OpenElement(0, "span"); b.AddAttribute(1, "class", "hw-selo parado"); b.AddContent(2, "sem uso"); b.CloseElement(); return; }
+        var (cls, txt) = v < 10 ? ("otimo", "ótimo") : v < 20 ? ("bom", "bom") : v < 50 ? ("lento", "lento") : ("limite", "no limite");
+        b.OpenElement(0, "span"); b.AddAttribute(1, "class", "hw-selo " + cls); b.AddContent(2, $"{Ms(v)} · {txt}"); b.CloseElement();
+    };
+
+    // Gráfico de área da CPU (SQL embaixo, outros programas em cima)
+    static RenderFragment Grafico(List<EvolutVpnService.PontoCpu> c) => b =>
+    {
+        const double L = 300, A = 70;
+        int n = c.Count;
+        string X(int i) => (n == 1 ? L : i * L / (n - 1)).ToString("0.#", CultureInfo.InvariantCulture);
+        string Y(int v) => (A - Math.Clamp(v, 0, 100) * A / 100.0).ToString("0.#", CultureInfo.InvariantCulture);
+        var sql = new System.Text.StringBuilder($"M0,{A} ");
+        var tot = new System.Text.StringBuilder($"M0,{A} ");
+        for (int i = 0; i < n; i++) { sql.Append($"L{X(i)},{Y(c[i].Sql)} "); tot.Append($"L{X(i)},{Y(c[i].Sql + c[i].Outros)} "); }
+        sql.Append($"L{L},{A} Z"); tot.Append($"L{L},{A} Z");
+        b.OpenElement(0, "svg");
+        b.AddAttribute(1, "class", "hw-grafico");
+        b.AddAttribute(2, "viewBox", $"0 0 {L} {A}");
+        b.AddAttribute(3, "preserveAspectRatio", "none");
+        b.AddAttribute(4, "role", "img");
+        b.AddAttribute(5, "aria-label", "Uso do processador nas últimas horas");
+        b.AddMarkupContent(6, $"<line x1='0' y1='{A * 0.3}' x2='{L}' y2='{A * 0.3}' class='lim'/>");
+        b.OpenElement(7, "path"); b.AddAttribute(8, "d", tot.ToString()); b.AddAttribute(9, "class", "outros"); b.CloseElement();
+        b.OpenElement(10, "path"); b.AddAttribute(11, "d", sql.ToString()); b.AddAttribute(12, "class", "sql"); b.CloseElement();
+        b.CloseElement();
+    };
+}
