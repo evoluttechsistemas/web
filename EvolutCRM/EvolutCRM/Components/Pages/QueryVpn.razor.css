@@ -64,3 +64,31 @@
 .qparam textarea{min-height:74px}
 .qparam [role=status]{border-left:3px solid #0196aa;background:#f0fefd;padding:10px}
 @media(max-width:980px){.qtrabalho{grid-template-columns:minmax(0,1fr)}}
+.queryvpn .qprincipal kbd{margin-left:6px;padding:0 5px;border-radius:4px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.45);color:#F0FEFD;font:700 10.5px Consolas,"Cascadia Mono",monospace;vertical-align:1px}
+/* Alteração em massa: chave ON/OFF (Turquesa #0196AA / Azul #156494; ligado em laranja de atenção) */
+.queryvpn .qmassa{display:flex;flex-direction:column;gap:4px;margin:0 0 8px;padding:8px 12px;border:1px solid #b9dfe3;border-radius:10px;background:#F0FEFD}
+.queryvpn .qmassa label{display:inline-flex;align-items:center;gap:10px;font-weight:700;color:#156494;cursor:pointer;width:max-content}
+.queryvpn .qmassa input{position:absolute;opacity:0;width:1px;height:1px}
+.queryvpn .qmassa-chave{position:relative;width:38px;height:22px;border-radius:999px;background:#9fb4bd;transition:background .15s}
+.queryvpn .qmassa-chave::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.queryvpn .qmassa input:focus-visible + .qmassa-chave{outline:2px solid #0196AA;outline-offset:2px}
+.queryvpn .qmassa b{padding:1px 8px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:11px}
+.queryvpn .qmassa.on{border-color:#f0b37a;background:#fff4ea}
+.queryvpn .qmassa.on .qmassa-chave{background:#d9630f}
+.queryvpn .qmassa.on .qmassa-chave::after{left:19px}
+.queryvpn .qmassa.on b{background:#d9630f;color:#fff}
+.queryvpn .qmassa small{color:#8a4a12;font-size:12px}
+.queryvpn .qaviso-massa small{display:block;margin-top:4px;color:#5d7a88}
+/* Desfazer alterações em massa */
+.queryvpn .qhistorico{margin-top:10px}
+.queryvpn .qdesfazer{color:#156494;border-color:#0196AA;background:#F0FEFD;font-weight:700}
+.queryvpn .qdesfazer:hover:not(:disabled){background:#0196AA;color:#fff}
+.queryvpn .qok{margin:6px 0;padding:8px 12px;border-left:4px solid #0196AA;background:#F0FEFD;color:#156494;font-weight:600}
+.queryvpn .qmassa-lista{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.queryvpn .qmassa-lista li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid #cfe6e9;border-radius:10px;background:#fff}
+.queryvpn .qmassa-lista li > div{display:flex;flex-direction:column;min-width:0}
+.queryvpn .qmassa-lista b{color:#0f2f40;font-size:13px}
+.queryvpn .qmassa-lista small{color:#5d7a88;font-size:11.5px}
+.queryvpn .qmassa-lista li.desfeita{opacity:.65;background:#f6f9fa}
+.queryvpn .qconfirma{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.queryvpn .qconfirma span{color:#8a4a12;font-weight:600;font-size:12.5px}

@@ -13,6 +13,13 @@ internal sealed class QueryComando
     internal int Limite {get;private set;}
     internal string Leitura {get;private set;}="";
     internal string Escrita {get;private set;}="";
+    /// <summary>Modo "alteração em massa" (botão na Query): UPDATE/DELETE sem exigir a chave primária no WHERE.</summary>
+    internal bool Massa {get;}
+    /// <summary>Em massa: quantos registros o filtro atinge (prévia e conferência antes de gravar).</summary>
+    internal string Contagem {get;private set;}="";
+    /// <summary>Em massa: colunas cujos valores antigos são guardados no Help para poder desfazer.</summary>
+    internal string[] ColunasDesfazer {get;private set;}=[];
+    internal const int LimiteMassa=20000;
     internal List<object?> Valores {get;}=new();
     internal Dictionary<string,string> Mudancas {get;}=new(StringComparer.OrdinalIgnoreCase);
     internal string[] Campos {get;private set;}=[];
@@ -28,8 +35,9 @@ internal sealed class QueryComando
     private static readonly Regex Lex=new(
         @"\G(?:\s+|[nN]?'(?:[^']|'')*'|\[[\p{L}_][\p{L}\p{Nd}_]*\]|[\p{L}_][\p{L}\p{Nd}_]*|-?[0-9]+(?:\.[0-9]+)?|<>|>=|<=|!=|[(),.*;=<>])",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(200));
-    internal QueryComando(string texto)
+    internal QueryComando(string texto,bool massa=false)
     {
+        Massa=massa;
         if(string.IsNullOrWhiteSpace(texto)||texto.Length>6000)throw Erro("Informe um comando de até 6.000 caracteres.");
         int cursor=0;
         foreach(Match m in Lex.Matches(texto)){
@@ -50,6 +58,14 @@ internal sealed class QueryComando
         pos++;return n;
     }
     private static string Id(string n)=>"["+n.Replace("]","]]")+"]";
+    // Valor de antes como texto sem perder precisão (datas ISO, float com todas as casas)
+    private static string Texto(string expr,string tipo)=>tipo.ToLowerInvariant() switch{
+        "datetime" or "datetime2" or "smalldatetime" or "date" or "time" or "datetimeoffset"=>"CONVERT(nvarchar(max),"+expr+",126)",
+        "float" or "real"=>"CONVERT(nvarchar(max),"+expr+",3)",
+        "money" or "smallmoney"=>"CONVERT(nvarchar(max),"+expr+",2)",
+        "timestamp" or "rowversion"=>"CONVERT(nvarchar(max),CONVERT(varbinary(8),"+expr+"),1)",
+        _=>"CONVERT(nvarchar(max),"+expr+")"
+    };
     private Campo Obter(string nome)=>colunas.SingleOrDefault(c=>StringComparer.OrdinalIgnoreCase.Equals(c.Nome,nome))
         ??throw Erro("Coluna inexistente ou indisponível nesta tabela.");
     private string Valor(bool admiteNulo=false){
@@ -118,7 +134,7 @@ internal sealed class QueryComando
                 }
             }while(Aceitar("AND"));
         }
-        if(escrita&&(Chaves.Length==0||!Chaves.All(iguais.Contains)))
+        if(escrita&&!Massa&&(Chaves.Length==0||!Chaves.All(iguais.Contains)))
             throw Erro(Chaves.Length==0?"A tabela não possui chave primária disponível.":"Filtre por igualdade em toda a chave primária ("+string.Join(", ",Chaves)+").");
         string onde=filtros.Count==0?"":" WHERE "+string.Join(" AND ",filtros);
         string ordem="";
@@ -134,6 +150,15 @@ internal sealed class QueryComando
         }
         Aceitar(";");
         if(pos!=partes.Count)throw Erro("Use um único comando. Confira filtros, ordenação e nomes das colunas.");
+        bool massa=escrita&&Massa;
+        if(massa){
+            // Desfazer: chave + colunas alteradas (UPDATE com chave) ou todas as colunas liberadas (DELETE ou tabela sem chave)
+            ColunasDesfazer=Operacao==Acao.Alterar&&Chaves.Length>0
+                ?colunas.Where(c=>c.Chave||Mudancas.ContainsKey(c.Nome)).Select(c=>c.Nome).ToArray()
+                :colunas.Select(c=>c.Nome).ToArray();
+            pedidos.Clear();
+            pedidos.AddRange(ColunasDesfazer);
+        }
         Campos=pedidos.Count==0?colunas.Select(c=>c.Nome).ToArray():pedidos.Select(n=>Obter(n).Nome).ToArray();
         if(Campos.Distinct().Count()!=Campos.Length)throw Erro("Remova colunas repetidas.");
         // A projeção e o TOP limitam o tráfego antes de sair do SQL, inclusive para varchar(max).
@@ -149,10 +174,18 @@ internal sealed class QueryComando
         }
         int maximo=Math.Min(262144/ largura,5000/Campos.Length);
         if(maximo<(escrita?2:1))throw Erro("Registro muito largo. Selecione menos colunas.");
-        Limite=escrita?2:Math.Min(limite,maximo);
+        Limite=massa?Math.Min(20,maximo):escrita?2:Math.Min(limite,maximo);
         Leitura="SELECT TOP ("+Limite+") "+string.Join(",",projecao)+" FROM "+alvo+onde+ordem+
             (escrita?"":" OPTION (MAXDOP 1)");
-        if(escrita){
+        if(massa){
+            // Os valores de antes saem do próprio UPDATE/DELETE (OUTPUT deleted) e voltam como texto para o log de desfazer
+            string acao=Operacao==Acao.Alterar?"UPDATE "+alvo+" SET "+string.Join(",",definir):"DELETE FROM "+alvo;
+            var antes=ColunasDesfazer.Select((n,i)=>"c"+i+" nvarchar(max)");
+            var saida=ColunasDesfazer.Select(n=>Texto("deleted."+Id(n),Obter(n).Tipo));
+            Contagem="SELECT COUNT_BIG(*) FROM "+alvo+onde+";";
+            Escrita="SET NOCOUNT ON; SET XACT_ABORT ON; DECLARE @antes TABLE("+string.Join(",",antes)+"); "+acao+
+                " OUTPUT "+string.Join(",",saida)+" INTO @antes"+onde+"; SELECT * FROM @antes;";
+        }else if(escrita){
             string acao=Operacao==Acao.Alterar?"UPDATE "+alvo+" SET "+string.Join(",",definir):"DELETE FROM "+alvo;
             Escrita="SET NOCOUNT ON; SET XACT_ABORT ON; DECLARE @afetadas TABLE(n int); "+acao+
                 " OUTPUT 1 INTO @afetadas"+onde+"; SELECT COUNT(*) FROM @afetadas;";

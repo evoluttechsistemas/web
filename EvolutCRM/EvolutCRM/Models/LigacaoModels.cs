@@ -13,6 +13,8 @@ public sealed class LigacaoChamada
     public string Telefone { get; set; } = "";
     public string Jid { get; set; } = "";
     public int CodTicket { get; set; }
+    /// <summary>Card do CRM (comercial) quando a ligação foi feita pelo botão Ligar do card.</summary>
+    public int CodCard { get; set; }
     public int CodCliente { get; set; }
     public string NomeCliente { get; set; } = "";
     /// <summary>Nome da conexão de WhatsApp que recebeu/fez a ligação (ex.: Comercial, Suporte).</summary>

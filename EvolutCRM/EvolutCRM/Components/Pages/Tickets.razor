@@ -2897,7 +2897,7 @@
         if ((VisaoCards || FiltroAtivo) && SituacoesTicket.Any(s => s.Codigo == 3))
         {
             if (_finalizadosCache == null || _ciclosRefresh % 6 == 0)
-                _finalizadosCache = await TicketService.ListarChamadosFinalizadosAsync();
+                _finalizadosCache = await FinalizadosDoFiltroAsync();
 
             _tickets.RemoveAll(t => t.CodSituacao == 3);
             _tickets.AddRange(_finalizadosCache);
@@ -3437,9 +3437,16 @@
         Nav.NavigateTo(url, replace: true);
     }
 
+    // Com filtro ativo, os finalizados vêm do banco já filtrados (cliente, assunto, período...):
+    // assim aparece o histórico inteiro, e não só o que estava entre os 300 finalizados mais recentes.
+    Task<List<TicketChamadoCModel>> FinalizadosDoFiltroAsync() => FiltroAtivo
+        ? TicketService.ListarChamadosFinalizadosAsync(Filtros.CodCliente, Filtros.DescricaoTitulo, Filtros.UsuarioResponsavel,
+            Filtros.CodTipo, Filtros.Prioridade, Filtros.DataInicial, Filtros.DataFinal)
+        : TicketService.ListarChamadosFinalizadosAsync();
+
     async Task CarregarTicketsFinalizados()
     {
-        var fin = await TicketService.ListarChamadosFinalizadosAsync();
+        var fin = await FinalizadosDoFiltroAsync();
         _tickets.RemoveAll(t => t.CodSituacao == 3);
         _tickets.AddRange(fin);
         await GarantirPermissoesQuadroAsync();

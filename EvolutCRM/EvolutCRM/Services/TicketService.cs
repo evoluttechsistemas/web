@@ -546,15 +546,26 @@ ORDER BY ISNULL(C.Apelido, C.Nome), A.NomeComputador";
             return lista;
         }
 
-        public async Task<List<TicketChamadoCModel>> ListarChamadosFinalizadosAsync()
+        /// <summary>
+        /// Finalizados para o quadro/lista. Sem filtro: os 300 mais recentes.
+        /// Com filtro (cliente, assunto, responsável, tipo, prioridade, período): o filtro vai para o banco,
+        /// para achar também os finalizados antigos (antes só os 300 últimos da empresa entravam na busca).
+        /// </summary>
+        public async Task<List<TicketChamadoCModel>> ListarChamadosFinalizadosAsync(
+            int? codCliente = null, string? assunto = null, string? responsavel = null,
+            int? codTipo = null, int? prioridade = null, DateTime? dataInicial = null, DateTime? dataFinal = null)
         {
             var lista = new List<TicketChamadoCModel>();
+            assunto = string.IsNullOrWhiteSpace(assunto) ? null : assunto.Trim();
+            responsavel = string.IsNullOrWhiteSpace(responsavel) ? null : responsavel.Trim();
+            var filtrado = codCliente.HasValue || assunto != null || responsavel != null || codTipo.HasValue
+                           || prioridade.HasValue || dataInicial.HasValue || dataFinal.HasValue;
 
             using var con = new SqlConnection(_conn);
             await con.OpenAsync();
 
             var sql = @"
-SELECT TOP 300
+SELECT TOP (@Limite)
     T.Codigo, T.CodSetor, T.CodCliente,
     C.Nome AS NomeCliente, C.Apelido AS ApelidoCliente,
     T.Assunto, T.Usuario, T.UsuarioAbertura, T.CodSituacao,
@@ -570,10 +581,25 @@ LEFT JOIN ClienteWhatsAppFoto F
 WHERE T.CodEmp = @CodEmp
   AND T.CodSituacao = 3
   AND ISNULL(T.ChatInterno, 'N') <> 'S'
+  AND (@CodCliente IS NULL OR T.CodCliente = @CodCliente)
+  AND (@Assunto IS NULL OR T.Assunto LIKE '%' + @Assunto + '%')
+  AND (@Responsavel IS NULL OR LTRIM(RTRIM(T.Usuario)) = @Responsavel)
+  AND (@CodTipo IS NULL OR ISNULL(T.CodTipo, 1) = @CodTipo)
+  AND (@Prioridade IS NULL OR ISNULL(T.Prioridade, 2) = @Prioridade)
+  AND (@De IS NULL OR T.DataHoraAbertura >= @De)
+  AND (@Ate IS NULL OR T.DataHoraAbertura < @Ate)
 ORDER BY ISNULL(T.DataHoraUltimaGravacao, T.DataHoraAbertura) DESC";
 
             using var cmd = new SqlCommand(sql, con);
             AddCodEmp(cmd);
+            cmd.Parameters.Add("@Limite", SqlDbType.Int).Value = filtrado ? 2000 : 300;
+            cmd.Parameters.Add("@CodCliente", SqlDbType.Int).Value = (object?)codCliente ?? DBNull.Value;
+            cmd.Parameters.Add("@Assunto", SqlDbType.NVarChar, 200).Value = (object?)assunto?.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") ?? DBNull.Value;
+            cmd.Parameters.Add("@Responsavel", SqlDbType.VarChar, 50).Value = (object?)responsavel ?? DBNull.Value;
+            cmd.Parameters.Add("@CodTipo", SqlDbType.Int).Value = (object?)codTipo ?? DBNull.Value;
+            cmd.Parameters.Add("@Prioridade", SqlDbType.Int).Value = (object?)prioridade ?? DBNull.Value;
+            cmd.Parameters.Add("@De", SqlDbType.DateTime).Value = (object?)dataInicial?.Date ?? DBNull.Value;
+            cmd.Parameters.Add("@Ate", SqlDbType.DateTime).Value = (object?)dataFinal?.Date.AddDays(1) ?? DBNull.Value;
             using var rd = await cmd.ExecuteReaderAsync();
 
             while (await rd.ReadAsync())

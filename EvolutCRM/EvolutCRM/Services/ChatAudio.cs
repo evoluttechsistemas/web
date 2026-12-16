@@ -12,6 +12,23 @@ public sealed class ChatAudioGravado
 /// Regras do áudio do Chat Interno. O áudio vai como mensagem "FILE" com ArquivoMime audio/*:
 /// quem ainda não tem o player (versão antiga do app) vê um arquivo para baixar.
 /// </summary>
+/// <summary>Vídeo do Chat Interno: gravação de tela (wwwroot/js/screen-recorder.js, a mesma do ticket) ou arquivo de vídeo.</summary>
+public static class ChatVideo
+{
+    public static bool EhVideo(string? mime, string? nome) =>
+        !ChatAudio.EhAudio(mime, nome) &&
+        ((mime ?? "").StartsWith("video/", StringComparison.OrdinalIgnoreCase) ||
+         new[] { ".mp4", ".webm", ".mov", ".m4v" }.Any(e => (nome ?? "").EndsWith(e, StringComparison.OrdinalIgnoreCase)));
+}
+
+/// <summary>Resultado de evolutScreenRecorder.parar (igual ao ticket).</summary>
+public sealed class GravacaoTela
+{
+    public string FileName { get; set; } = "";
+    public string MimeType { get; set; } = "";
+    public string Base64 { get; set; } = "";
+}
+
 public static class ChatAudio
 {
     /// <summary>Gravação para sozinha (e envia) ao chegar nesse tempo.</summary>

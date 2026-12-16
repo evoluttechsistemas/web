@@ -83,7 +83,7 @@ public sealed partial class EvolutVpnService
         try { (a, cifra) = await ResolverQuery(emp, cliente, servidor.Id, usuario, ct); }
         catch (Aviso e) { r.Aviso = e.Message; r.Sefaz = await Sefaz(ufCadastro); return r; }
 
-        await using var db = BancoLoja.Criar(a.Ip, a.Banco, 1433, a.Id, cifra, a.Instancia);
+        await using var db = BancoLoja.Criar(a.Ip, a.Banco, a.Porta, a.Id, cifra, a.Instancia);
         try { await ConectarQuery(db, a, ct); }
         catch (Aviso e) { r.Aviso = e.Message; r.Sefaz = await Sefaz(ufCadastro); return r; }
 
@@ -101,27 +101,16 @@ public sealed partial class EvolutVpnService
             catch (SqlException) when (!ct.IsCancellationRequested) { r.Indisponivel.Add(nome); }
         }
 
-        DateTime? backupParametros = null;
+        // Versão e último backup já aparecem no cabeçalho do ticket: o raio-x lê só validade e bloqueio
         await Parte("sistema", async () =>
         {
             var p = await db.QueryFirstOrDefaultAsync<LinhaParametros>(Cmd("""
-                SELECT TOP 1 Versao, ValidadeSistema, SistemaBloqueado, UltimoBackup FROM dbo.Parametros_tb WITH (NOLOCK);
+                SELECT TOP 1 ValidadeSistema, SistemaBloqueado FROM dbo.Parametros_tb WITH (NOLOCK);
                 """));
             if (p == null) return;
-            r.Versao = p.Versao;
             r.Validade = p.ValidadeSistema;
             r.Bloqueado = string.Equals(p.SistemaBloqueado?.Trim(), "S", StringComparison.OrdinalIgnoreCase);
-            backupParametros = p.UltimoBackup;
         });
-
-        await Parte("backup", async () =>
-        {
-            // o registro do próprio SQL Server é o confiável; a data do sistema fica de reserva
-            r.UltimoBackup = await db.ExecuteScalarAsync<DateTime?>(Cmd("""
-                SELECT MAX(backup_finish_date) FROM msdb.dbo.backupset WHERE database_name=DB_NAME() AND type IN ('D','I');
-                """));
-        });
-        r.UltimoBackup ??= backupParametros;
 
         await Parte("notas pendentes", async () =>
         {

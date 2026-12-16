@@ -53,7 +53,7 @@ public sealed partial class EvolutVpnService
         await AutorizarQuery(emp, usuario, QueryComando.Acao.Consultar, ticket, cliente, ct);
         var (a, cifra) = await ResolverQuery(emp, cliente, id, usuario, ct);
 
-        await using var db = BancoLoja.Criar(a.Ip, a.Banco, 1433, a.Id, cifra, a.Instancia);
+        await using var db = BancoLoja.Criar(a.Ip, a.Banco, a.Porta, a.Id, cifra, a.Instancia);
         await ConectarQuery(db, a, ct);
         LogHelper.Log($"[EVOLUTVPN] Hardware lido por {usuario}: dispositivo {id} · cliente {cliente} · empresa {emp}");
 

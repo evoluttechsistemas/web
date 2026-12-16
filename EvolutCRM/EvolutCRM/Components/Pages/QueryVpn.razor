@@ -27,20 +27,30 @@
                         <h2>Editor SQL</h2>
                         <button @onclick="()=>Editar(string.Empty)" disabled="@ocupado">Limpar editor</button>
                         @if(ocupado){<button @onclick="Cancelar" disabled="@gravando">Cancelar</button>}
-                        else{<button class="qprincipal" @onclick="()=>Executar(false)" disabled="@(string.IsNullOrWhiteSpace(texto))">▶ Executar / revisar</button>}
+                        else{<button class="qprincipal" @onclick="()=>Executar(false)" disabled="@(string.IsNullOrWhiteSpace(texto))" title="Executar (F5 ou Ctrl+E)">▶ Executar / revisar <kbd>F5</kbd></button>}
                     </div>
+                    @if(catalogo.Permissoes.Alterar||catalogo.Permissoes.Excluir){
+                        <div class="qmassa @(massa?"on":"")">
+                            <label title="Deixa UPDATE e DELETE alcançarem vários registros (sem exigir a chave no WHERE)">
+                                <input type="checkbox" role="switch" @bind="massa" @bind:after="LimparResultado" disabled="@ocupado" />
+                                <span class="qmassa-chave" aria-hidden="true"></span>
+                                Alteração em massa <b>@(massa?"ON":"OFF")</b>
+                            </label>
+                            @if(massa){<small>UPDATE e DELETE podem atingir vários registros (até @QueryComando.LimiteMassa.ToString("N0") por vez). A prévia mostra quantos; os valores antigos ficam guardados no log do Help.</small>}
+                        </div>
+                    }
                     <textarea placeholder="SELECT * FROM Empresa" aria-label="Editor SQL" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="6000" rows="6"
                         @ref="editor" @bind="texto" @bind:event="oninput" @bind:after="AposDigitar" disabled="@ocupado"></textarea>
                     @* @bind (e não value + @oninput): o Blazor não devolve um texto velho para o campo enquanto a pessoa digita.
                        Com value + @oninput, digitando rápido o texto voltava atrás e apagava letras. *@
                     <details class="qguia">
-                        <summary>Ajuda · 1 comando por vez · até 200 linhas · conexão 15 s · leitura 8 s</summary>
+                        <summary>Ajuda · F5 executa · 1 comando por vez · até 200 linhas · conexão 15 s · leitura 8 s</summary>
                         <p>Ao digitar, o editor sugere tabelas, colunas e comandos: <b>Tab</b> ou <b>Enter</b> completa, <b>↑ ↓</b> escolhe, <b>Esc</b> fecha e <b>Ctrl+Espaço</b> abre a lista.</p>
                         <p>Use TOP, WHERE, AND, LIKE, IS NULL e ORDER BY. Não são aceitos comentários, junções, funções ou comandos em lote.</p>
                         <code>SELECT TOP 50 Codigo, Nome FROM Cliente WHERE Nome LIKE 'MAR%' ORDER BY Nome</code>
                         @if(catalogo.Permissoes.Alterar){<code>UPDATE Cliente SET Bairro = 'Centro' WHERE Codigo = 123</code>}
                         @if(catalogo.Permissoes.Excluir){<code>DELETE FROM Cliente WHERE Codigo = 123</code>}
-                        <p>Alteração e exclusão exigem igualdade em todas as colunas da chave primária. As permissões são verificadas em cada execução. O registro de auditoria fica no Help.</p>
+                        <p>Alteração e exclusão exigem igualdade em todas as colunas da chave primária. Para vários registros de uma vez, ligue <b>Alteração em massa</b> (sempre começa desligado). As permissões são verificadas em cada execução. O registro de auditoria fica no Help.</p>
                     </details>
                 </section>
                 @if(ocupado){<p role="status">@(gravando?"Confirmando operação…":"Consultando a loja…")</p>}
@@ -52,6 +62,9 @@
                         }
                         </div>
                         <p role="status">@resultado.Mensagem</p>
+                        @if(resultado.DesfazerLog>0){
+                            <div class="qbarra"><button class="qdesfazer" disabled="@ocupado" @onclick="()=>PedirDesfazer(resultado.DesfazerLog)">↶ Desfazer esta alteração</button></div>
+                        }
                         @if(resultado.Dados is {} dados){
                             @if(resultado.Revisao==null){
                                 @if(dados.VolumeAtingido){<p class="qnota">Limite de volume atingido. Use um filtro ou selecione menos colunas.</p>}
@@ -85,6 +98,30 @@
                                     }
                                     </tbody>
                                 </table></div>
+                            }else if(resultado.Revisao.Massa){
+                                var cmd=resultado.Comando;
+                                bool excluir=cmd.Operacao==QueryComando.Acao.Excluir;
+                                <div class="qaviso qaviso-massa">
+                                    <b>@(excluir?"Excluir definitivamente":"Alterar") @resultado.Revisao.Total.ToString("N0") registro(s) · @Servidor.Empresa · @catalogo.Destino.Banco</b>
+                                    @foreach(var m in cmd.Mudancas){<div>@m.Key → <b>@m.Value</b></div>}
+                                    <small>Os valores de antes ficam guardados no log do Help para poder desfazer.</small>
+                                </div>
+                                <details open>
+                                    <summary>@(dados.Linhas.Count<resultado.Revisao.Total?$"Amostra: {dados.Linhas.Count} de {resultado.Revisao.Total:N0} registros como estão hoje":"Registros como estão hoje")</summary>
+                                    <div class="qdados qresultado"><table>
+                                        <thead><tr>@foreach(var c in dados.Colunas){<th>@c</th>}</tr></thead>
+                                        <tbody>@foreach(var l in dados.Linhas){<tr>@foreach(var v in l){<td>@v</td>}</tr>}</tbody>
+                                    </table></div>
+                                </details>
+                                @if(revisaoAlterada){
+                                    <p class="qaviso">O comando foi editado. Execute novamente para revisar antes de confirmar.</p>
+                                }
+                                <label>Motivo ou chamado<input maxlength="200" disabled="@revisaoAlterada" placeholder="Informe o motivo sem incluir senhas" @bind="motivo" @bind:event="oninput" /></label>
+                                <label>Digite @Palavra para confirmar em até 2 minutos<input autocomplete="off" disabled="@revisaoAlterada" @bind="palavra" @bind:event="oninput" /></label>
+                                <div class="qbarra">
+                                    <button disabled="@ocupado" @onclick="LimparResultado">Cancelar</button>
+                                    <button class="qperigo" disabled="@(ocupado||revisaoAlterada||motivo.Trim().Length<5||palavra!=Palavra)" @onclick="()=>Executar(true)">@(excluir?$"Excluir {resultado.Revisao.Total:N0} registros":$"Alterar {resultado.Revisao.Total:N0} registros")</button>
+                                </div>
                             }else{
                                 var cmd=resultado.Comando;
                                 bool excluir=cmd.Operacao==QueryComando.Acao.Excluir;
@@ -116,6 +153,42 @@
                         }
                     </section>
                 }
+            @if(catalogo.Permissoes.Alterar||catalogo.Permissoes.Excluir){
+                <section class="qhistorico" aria-label="Alterações em massa">
+                    <div class="qbarra">
+                        <h2>Alterações em massa</h2>
+                        <button disabled="@ocupado" @onclick="AbrirHistorico">@(verHistorico?"Atualizar":"Ver e desfazer")</button>
+                        @if(verHistorico){<button disabled="@ocupado" @onclick="()=>{verHistorico=false;confirmarDesfazer=null;}">Fechar</button>}
+                    </div>
+                    @if(avisoDesfazer.Length>0){<p role="status" class="qok">@avisoDesfazer</p>}
+                    @if(verHistorico && historico is {} lista){
+                        @if(lista.Count==0){<p class="qnota">Nenhuma alteração em massa neste servidor.</p>}
+                        <ul class="qmassa-lista">
+                        @foreach(var h in lista){
+                            bool exc=h.Operacao==nameof(QueryComando.Acao.Excluir);
+                            <li class="@(h.Desfeito!=null?"desfeita":"")">
+                                <div>
+                                    <b>@(exc?"Exclusão":"Alteração") em @h.Tabela · @h.Linhas.ToString("N0") registro(s)</b>
+                                    <small>Log @h.LogId · @h.Quando.AddHours(-3).ToString("dd/MM HH:mm") · @h.Usuario</small>
+                                    @if(h.Desfeito is {} quando){<small>Desfeita por @h.DesfeitoPor em @quando.AddHours(-3).ToString("dd/MM HH:mm")</small>}
+                                </div>
+                                @if(h.Desfeito==null){
+                                    @if(confirmarDesfazer==h.LogId){
+                                        <div class="qconfirma">
+                                            <span>@(exc?$"Recriar os {h.Linhas:N0} registros excluídos de {h.Tabela}?":$"Voltar {h.Linhas:N0} registros de {h.Tabela} ao valor anterior?")</span>
+                                            <button disabled="@ocupado" @onclick="()=>confirmarDesfazer=null">Cancelar</button>
+                                            <button class="qperigo" disabled="@ocupado" @onclick="()=>Desfazer(h.LogId)">Confirmar desfazer</button>
+                                        </div>
+                                    }else{
+                                        <button class="qdesfazer" disabled="@ocupado" @onclick="()=>PrepararDesfazer(h.LogId)">↶ Desfazer</button>
+                                    }
+                                }
+                            </li>
+                        }
+                        </ul>
+                    }
+                </section>
+            }
             </div>
             <section class="qparam" aria-label="Parâmetros do cliente">
                 <div class="qbarra">
@@ -163,27 +236,14 @@
                     @if(!catalogo.Permissoes.Alterar || item.Valor?.Length>2000){
                         <strong>Valor atual</strong><pre>@(item.Valor??"NULL")</pre>
                         @if(item.Valor?.Length>2000){<p>Valor abreviado. Edição indisponível.</p>}
-                    }else if(revisaoParam is {} rev){
-                        <div class="qaviso">
-                            <b>@(rev.Replicar?"Replicar":"Alterar") · @rev.Linhas.Length empresa(s) · @catalogo.Destino.Banco</b>
-                            <div class="qatuais">
-                                @foreach(var reg in rev.Linhas){<div>Emp. @reg.CodEmp · @(reg.Valor??"NULL")</div>}
-                            </div>
-                            <strong>Novo valor</strong><pre>@(rev.Valor.Length==0?"(vazio)":rev.Valor)</pre>
-                        </div>
-                        <label>Motivo da alteração<input maxlength="200" @bind="motivoParam" @bind:event="oninput" /></label>
-                        <label>Digite ALTERAR para confirmar<input autocomplete="off" @bind="confirmacaoParam" @bind:event="oninput" /></label>
-                        <div class="qbarra">
-                            <button @onclick="CancelarParam">Cancelar</button>
-                            <button class="qprincipal" disabled="@(motivoParam.Trim().Length<5||confirmacaoParam!="ALTERAR")" @onclick="SalvarParam">Confirmar alteração</button>
-                        </div>
                     }else{
-                        <label>Valor<textarea rows="2" maxlength="2000" @bind="valorParam" spellcheck="false"></textarea></label>
+                        <strong>Valor atual</strong><pre>@(item.Valor??"NULL")</pre>
+                        <label>Novo valor<textarea rows="2" maxlength="2000" @bind="valorParam" @bind:event="oninput" spellcheck="false"></textarea></label>
                         <div class="qbarra">
-                            <button class="qprincipal" @onclick="()=>RevisarParam(false)">Alterar empresa @item.CodEmp</button>
-                            <button @onclick="()=>RevisarParam(true)">Replicar para todas</button>
+                            <button class="qprincipal" disabled="@(valorParam==(item.Valor??""))" @onclick="()=>AplicarParam(false)">Alterar empresa @item.CodEmp</button>
+                            <button disabled="@(valorParam==(item.Valor??""))" @onclick="()=>AplicarParam(true)">Replicar para todas</button>
                         </div>
-                        <p class="qnota">Revise antes de confirmar. A replicação afeta as empresas deste banco que já têm esse parâmetro.</p>
+                        <p class="qnota">O valor é gravado na hora (fica registrado no log do HELP). "Replicar" altera todas as empresas deste banco que já têm esse parâmetro.</p>
                     }
                 }
                 @if(avisoParam.Length>0){<p role="status">@avisoParam</p>}
@@ -225,7 +285,32 @@
     }
     void LimparResultado(){celula=null;resultado=null;revisaoAlterada=false;textoExecutado="";erro=motivo=palavra="";}
     void Cancelar(){cancelado=true;prazo?.Cancel();}
-    public void Dispose(){encerrado=true;Cancelar();cancelaSugestoes?.Cancel();_=modulo?.DisposeAsync().AsTask().ContinueWith(_=>{});}
+    public void Dispose(){encerrado=true;Cancelar();cancelaSugestoes?.Cancel();_=modulo?.DisposeAsync().AsTask().ContinueWith(_=>{});refAtalho?.Dispose();}
+    // F5 (ou Ctrl+E), como no Management Studio: o query-vpn.js segura a tecla (não recarrega a página) e chama aqui
+    DotNetObjectReference<QueryVpn>? refAtalho;
+    // Alteração em massa: sempre começa desligada ao abrir a Query
+    bool massa;
+    // Desfazer alterações em massa (valores de antes guardados no Help)
+    List<EvolutVpnService.MassaFeita>? historico;
+    bool verHistorico;
+    long? confirmarDesfazer;
+    string avisoDesfazer="";
+    void PrepararDesfazer(long id){confirmarDesfazer=id;avisoDesfazer="";}
+    Task AbrirHistorico()=>Rodar(async ct=>{historico=await Vpn.ListarMassa(catalogo!,ct);verHistorico=true;});
+    Task PedirDesfazer(long id)=>Rodar(async ct=>{avisoDesfazer="";historico=await Vpn.ListarMassa(catalogo!,ct);verHistorico=true;confirmarDesfazer=id;});
+    Task Desfazer(long id)=>Rodar(async ct=>{
+        confirmarDesfazer=null;avisoDesfazer="";
+        avisoDesfazer=await Vpn.DesfazerMassa(catalogo!,id,ct);
+        LimparResultado();
+        historico=await Vpn.ListarMassa(catalogo!,ct);
+    },true);
+    [JSInvokable] public Task ExecutarAtalho()=>InvokeAsync(async()=>{
+        if(encerrado||ocupado||catalogo==null||string.IsNullOrWhiteSpace(texto))return;
+        var tarefa=Executar(false);
+        StateHasChanged();
+        await tarefa;
+        if(!encerrado)StateHasChanged();
+    });
 
     // ── Sugestões no editor (tabelas, colunas e comandos; tudo no navegador) ──
     ElementReference editor;
@@ -236,11 +321,12 @@
         if(catalogo==null||encerrado||string.IsNullOrEmpty(editor.Id)||editor.Id==sugestoesEm)return;
         sugestoesEm=editor.Id;
         try{
-            modulo??=await JS.InvokeAsync<IJSObjectReference>("import","./js/query-vpn.js?v=2");
+            modulo??=await JS.InvokeAsync<IJSObjectReference>("import","./js/query-vpn.js?v=3");
             var palavras=new List<string>{"SELECT","TOP","FROM","WHERE","AND","LIKE","IS NULL","IS NOT NULL","NULL","ORDER BY","ASC","DESC"};
             if(catalogo.Permissoes.Alterar)palavras.AddRange(["UPDATE","SET"]);
             if(catalogo.Permissoes.Excluir)palavras.Add("DELETE");
             await modulo.InvokeVoidAsync("ativarSugestoes",editor,new{tabelas=EvolutVpnService.TabelasSugeridas,palavras});
+            await modulo.InvokeVoidAsync("atalhoExecutar",editor,refAtalho??=DotNetObjectReference.Create(this));
             _=CarregarColunas(catalogo);
         }
         catch(Exception e) when(e is JSException or JSDisconnectedException or TaskCanceledException or ObjectDisposedException){}
@@ -267,7 +353,7 @@
         var atual=resultado!;
         var bytes=await Vpn.ExcelQuery(catalogo!,atual,textoExecutado,ct);
         using var arquivo=new DotNetStreamReference(new MemoryStream(bytes));
-        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=2");
+        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=3");
         await js.InvokeVoidAsync("baixar",ct,arquivo,$"Query-{Servidor.Codigo}-{atual.Comando.Tabela}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx");
     });
     Task Carregar()=>Rodar(async ct=>{
@@ -280,12 +366,13 @@
         string justificativa=motivo,comando=texto;
         LimparResultado();
         textoExecutado=comando;
-        return Rodar(async ct=>resultado=await Vpn.RodarQuery(catalogo,comando,confirmar?previa:null,justificativa,ct),confirmar);
+        bool emMassa=massa;
+        return Rodar(async ct=>resultado=await Vpn.RodarQuery(catalogo,comando,confirmar?previa:null,justificativa,ct,emMassa),confirmar);
     }
     async Task Rodar(Func<CancellationToken,Task> executar,bool gravar=false){
         if(ocupado||encerrado)return;
         cancelado=false;ocupado=true;gravando=gravar;erro="";
-        using var tempo=new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var tempo=new CancellationTokenSource(TimeSpan.FromSeconds(gravar?90:40));
         prazo=tempo;
         try{await executar(tempo.Token);}
         catch(UnauthorizedAccessException){catalogo=null;VoltarParam();paginaParam=null;gruposParam=[];LimparResultado();erro="Sessão ou permissão insuficiente para esta operação.";}
@@ -329,17 +416,12 @@
         paginaParam=await Vpn.ListarParametros(catalogo!,filtro,grupo,pagina,ct);
         indiceParam=pagina;ultimoFiltro=filtro;ultimoGrupo=grupo;gruposParam=paginaParam.Grupos;
     });
-    Task RevisarParam(bool todas)=>Rodar(async ct=>{
+    // Grava direto ao clicar (sem a tela de motivo/ALTERAR): revisa e grava na mesma ação; o log do HELP registra quem alterou
+    Task AplicarParam(bool todas)=>Rodar(async ct=>{
         if(catalogo?.Permissoes.Alterar!=true||paramSelecionado==null)throw new UnauthorizedAccessException();
         CancelarParam();
-        revisaoParam=await Vpn.RevisarParametro(catalogo,paramSelecionado,valorParam,todas,ct);
-    });
-    Task SalvarParam()=>Rodar(async ct=>{
-        if(catalogo?.Permissoes.Alterar!=true)throw new UnauthorizedAccessException();
-        if(revisaoParam is not {} rev||confirmacaoParam!="ALTERAR"||motivoParam.Trim().Length<5)return;
-        var motivoSalvo=motivoParam;
-        CancelarParam();
-        avisoParam=await Vpn.GravarParametro(catalogo,rev,motivoSalvo,ct);
+        var rev=await Vpn.RevisarParametro(catalogo,paramSelecionado,valorParam,todas,ct);
+        avisoParam=await Vpn.GravarParametro(catalogo,rev,todas?"Parâmetro replicado pela tela de parâmetros":"Parâmetro alterado pela tela de parâmetros",ct);
         VoltarParam();
         paginaParam=null;
         paginaParam=await Vpn.ListarParametros(catalogo,ultimoFiltro,ultimoGrupo,indiceParam,ct);

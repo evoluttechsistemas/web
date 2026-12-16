@@ -35,16 +35,13 @@
     {
         var agora=dados.AgoraLoja ?? DateTime.Now;
 
-        @* Sistema: bloqueio, validade e versão *@
+        @* Sistema: bloqueio e validade (versão e backup já estão no cabeçalho do ticket) *@
         @if(dados.Bloqueado){
-            <div class="rx-item critico"><i></i><div><b>Sistema BLOQUEADO</b><small>@Versao(dados)</small></div></div>
+            <div class="rx-item critico"><i></i><div><b>Sistema BLOQUEADO</b></div></div>
         }else if(dados.Validade is { } v){
             var dias=(v.Date-agora.Date).Days;
             <div class="rx-item @(dias<0?"critico":dias<=7?"atencao":"ok")"><i></i><div>
-                <b>@(dias<0?$"Validade vencida em {v:dd/MM/yyyy}":dias==0?"Validade vence hoje":dias<=7?$"Validade vence em {dias} {(dias==1?"dia":"dias")}":$"Sistema válido até {v:dd/MM/yyyy}")</b>
-                <small>@Versao(dados)</small></div></div>
-        }else if(dados.Versao!=null){
-            <div class="rx-item ok"><i></i><div><b>@Versao(dados)</b></div></div>
+                <b>@(dias<0?$"Validade vencida em {v:dd/MM/yyyy}":dias==0?"Validade vence hoje":dias<=7?$"Validade vence em {dias} {(dias==1?"dia":"dias")}":$"Sistema válido até {v:dd/MM/yyyy}")</b></div></div>
         }
 
         @* Certificado digital (Empresa.TipoCertificado / ValidadeCertificadoPFX) *@
@@ -60,15 +57,6 @@
                     @if(certs.Count>1 || (dc is >=0 and <=30)){<small>@(certs.Count>1?c.Fantasia:"")@(certs.Count>1 && dc is >=0 and <=30?" · ":"")@(dc is >=0 and <=30?$"vence {c.Validade:dd/MM/yyyy}":"")</small>}
                 </div></div>
             }
-        }
-
-        @* Backup *@
-        @if(!dados.Indisponivel.Contains("backup") || dados.UltimoBackup!=null){
-            var b=dados.UltimoBackup;
-            var horas=b is { } bb ? (agora-bb).TotalHours : double.MaxValue;
-            <div class="rx-item @(horas<=26?"ok":horas<=72?"atencao":"critico")"><i></i><div>
-                <b>@(b==null?"Nenhum backup registrado":"Último backup "+Quando(b.Value,agora))</b>
-                @if(b!=null){<small>@b.Value.ToString("dd/MM/yyyy HH:mm")</small>}</div></div>
         }
 
         @* Notas pendentes (VendaC.StatusSAT = 'PENDENTE') *@
@@ -155,7 +143,6 @@
     static string TituloSefaz(SefazDisponibilidade.Status s) =>
         "Portal Nacional da NF-e (disponibilidade)" + (s.Verificacao != null ? " · verificado em " + s.Verificacao : "") + (s.Autorizador.Length > 0 && s.Autorizador != s.Uf ? $" · {s.Uf} autoriza pela {s.Autorizador}" : "");
     static string? Limpo(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-    static string Versao(EvolutVpnService.RaioXCliente d) => d.Versao is { } v ? $"Versão do banco {v}" : "";
     static string Hora(DateTime utc) => "lido às " + utc.AddHours(-3).ToString("HH:mm");
     static string Quando(DateTime quando, DateTime agora)
     {

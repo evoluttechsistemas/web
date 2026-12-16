@@ -177,14 +177,35 @@ public class LigacaoService : BackgroundService
 
         var t = await CarregarTicketAsync(codTicket, codEmp);
         if (t is null) return (false, "Ticket não encontrado.", null, "");
-        var tel = SoDigitos(t.Value.Telefone);
-        if (tel.Length < 10) return (false, "Este ticket não tem telefone de WhatsApp.", null, "");
+        return await LigarNumeroAsync(u, codEmp, t.Value.Telefone, t.Value.CodInstancia, codTicket, 0,
+            t.Value.CodCliente, t.Value.NomeCliente, t.Value.Responsavel, "ticket");
+    }
 
-        if (t.Value.CodInstancia is null or 0)
-            return (false, "Não deu para saber por qual conexão de WhatsApp ligar para este ticket. Mande uma mensagem ao cliente primeiro.", null, "");
-        var motivo = MotivoSemLigacao(t.Value.CodInstancia);
+    /// <summary>Botão Ligar do card do CRM (comercial): mesma ligação do ticket, registrada no histórico do card.</summary>
+    public async Task<(bool Ok, string Erro, LigacaoChamada? Chamada, string Passe)> LigarCardAsync(int codCard, string usuario, int codEmp)
+    {
+        var u = Norm(usuario);
+        if (!ServicoConectado) return (false, "O serviço de ligações está fora do ar.", null, "");
+        if (ChamadaDoUsuario(u) is not null) return (false, "Você já está em uma ligação.", null, "");
+
+        var k = await CarregarCardAsync(codCard, codEmp);
+        if (k is null) return (false, "Card não encontrado.", null, "");
+        return await LigarNumeroAsync(u, codEmp, k.Value.Telefone, k.Value.CodInstancia, 0, codCard,
+            k.Value.CodCliente, k.Value.NomeCliente, k.Value.Responsavel, "card");
+    }
+
+    private async Task<(bool Ok, string Erro, LigacaoChamada? Chamada, string Passe)> LigarNumeroAsync(
+        string u, int codEmp, string telefone, int? codInstancia, int codTicket, int codCard,
+        int codCliente, string nomeCliente, string responsavel, string origem)
+    {
+        var tel = SoDigitos(telefone);
+        if (tel.Length < 10) return (false, $"Este {origem} não tem telefone de WhatsApp.", null, "");
+
+        if (codInstancia is null or 0)
+            return (false, $"Não deu para saber por qual conexão de WhatsApp ligar para este {origem}. Mande uma mensagem ao cliente primeiro.", null, "");
+        var motivo = MotivoSemLigacao(codInstancia);
         if (motivo.Length > 0) return (false, motivo, null, "");
-        var inst = t.Value.CodInstancia!.Value;
+        var inst = codInstancia.Value;
 
         var ocupada = _chamadas.Values.FirstOrDefault(c => c.CodInstancia == inst && c.EmCurso);
         if (ocupada is not null)
@@ -209,9 +230,10 @@ public class LigacaoService : BackgroundService
             Recebida = false,
             Telefone = tel,
             CodTicket = codTicket,
-            CodCliente = t.Value.CodCliente,
-            NomeCliente = t.Value.NomeCliente,
-            Responsavel = t.Value.Responsavel,
+            CodCard = codCard,
+            CodCliente = codCliente,
+            NomeCliente = nomeCliente,
+            Responsavel = responsavel,
             Setor = await NomeDaInstanciaAsync(inst),
             Atendente = u,
             Destinatarios = new() { u },
@@ -220,7 +242,7 @@ public class LigacaoService : BackgroundService
         };
         _chamadas[callId] = c;
         c.Preparacao = RegistrarInicioAsync(c);
-        LogHelper.Log($"[LIGACAO] {u} ligou para {tel} (ticket #{codTicket}, instância {inst}) {callId}");
+        LogHelper.Log($"[LIGACAO] {u} ligou para {tel} ({(codCard > 0 ? $"card #{codCard}" : $"ticket #{codTicket}")}, instância {inst}) {callId}");
 
         if (_orfaos.TryRemove(callId, out var pendentes))
             foreach (var ev in pendentes) Processar(ev);
@@ -811,8 +833,30 @@ WHERE Codigo = @cod;", conn);
     /// <summary>Nota interna no histórico do ticket (mesmo formato da finalização automática: não vai para o WhatsApp).</summary>
     protected virtual async Task InserirNotaNoTicketAsync(LigacaoChamada c)
     {
+        if (c.CodTicket <= 0 && c.CodCard > 0)
+        {
+            await InserirNotaNoCardAsync(c);
+            return;
+        }
         if (c.CodTicket <= 0) return;
         await InserirNotaAsync(c.CodEmp, c.CodTicket, TextoNota(c), string.IsNullOrEmpty(c.Atendente) ? "HELP" : c.Atendente);
+    }
+
+    /// <summary>Nota interna no histórico do card (não vai para o WhatsApp).</summary>
+    protected virtual async Task InserirNotaNoCardAsync(LigacaoChamada c)
+    {
+        await using var conn = new SqlConnection(_conn);
+        await conn.OpenAsync();
+        await using var cmd = new SqlCommand(@"
+INSERT INTO CRMAnotacao
+    (CodCRMC, DataHora, Anotacao, Usuario, EnvioCliente, StatusWhatsApp, WhatsAppEnviado, LidoSuporte, Alterado, MensagemExcluida, CodEmp)
+VALUES
+    (@k, GETDATE(), @nota, @u, 'N', 'interno', 'S', 'S', 'N', 'N', @e);", conn);
+        cmd.Parameters.AddWithValue("@k", c.CodCard);
+        cmd.Parameters.AddWithValue("@e", c.CodEmp);
+        cmd.Parameters.Add("@nota", SqlDbType.NVarChar, -1).Value = TextoNota(c);
+        cmd.Parameters.Add("@u", SqlDbType.VarChar, 50).Value = Corta(string.IsNullOrEmpty(c.Atendente) ? "HELP" : c.Atendente, 50);
+        await cmd.ExecuteNonQueryAsync();
     }
 
     protected virtual async Task InserirNotaAsync(int codEmp, int codTicket, string texto, string usuario)
@@ -1068,6 +1112,33 @@ ORDER BY C.Codigo DESC", conn);
         {
             return null; // cadastro sem essas colunas: segue só com o telefone
         }
+    }
+
+    /// <summary>Telefone e conexão do card: a gravada no card, a da última mensagem do card ou a única conexão Comercial conectada.</summary>
+    protected virtual async Task<(string Telefone, int? CodInstancia, int CodCliente, string NomeCliente, string Responsavel)?> CarregarCardAsync(int codCard, int codEmp)
+    {
+        await using var conn = new SqlConnection(_conn);
+        await conn.OpenAsync();
+        await using var cmd = new SqlCommand(@"
+SELECT COALESCE(NULLIF(LTRIM(RTRIM(K.TelefoneWhatsApp)), ''), NULLIF(LTRIM(RTRIM(K.Celular)), ''), '') AS Telefone,
+       COALESCE(
+           NULLIF(K.CodInstanciaWhatsApp, 0),
+           (SELECT TOP 1 A.CodInstancia FROM CRMAnotacao A WITH (NOLOCK)
+             WHERE A.CodCRMC = K.Codigo AND A.CodEmp = K.CodEmp AND A.CodInstancia IS NOT NULL
+             ORDER BY A.Codigo DESC),
+           (SELECT CASE WHEN COUNT(1) = 1 THEN MIN(I.Codigo) END FROM WhatsAppInstancia I WITH (NOLOCK)
+             WHERE UPPER(I.Nome) LIKE '%COMERCIAL%' AND I.Status = 'conectado' AND I.CodEmp = K.CodEmp)
+       ) AS CodInstancia,
+       ISNULL(K.CodCliente, 0) AS CodCliente, ISNULL(K.UsuarioCard, '') AS Usuario,
+       COALESCE(NULLIF(LTRIM(RTRIM(K.NomeCliente)), ''), NULLIF(LTRIM(RTRIM(K.Descricao)), ''), '') AS NomeCliente
+FROM CRMC K WITH (NOLOCK)
+WHERE K.Codigo = @k AND K.CodEmp = @e", conn);
+        cmd.Parameters.AddWithValue("@k", codCard);
+        cmd.Parameters.AddWithValue("@e", codEmp);
+        await using var r = await cmd.ExecuteReaderAsync();
+        if (!await r.ReadAsync()) return null;
+        int? inst = r["CodInstancia"] is DBNull ? null : Convert.ToInt32(r["CodInstancia"]);
+        return (r["Telefone"]?.ToString() ?? "", inst, Convert.ToInt32(r["CodCliente"]), r["NomeCliente"]?.ToString() ?? "", Norm((r["Usuario"]?.ToString() ?? "").Trim()));
     }
 
     protected virtual async Task<(string Telefone, int? CodInstancia, int CodCliente, string NomeCliente, string Responsavel)?> CarregarTicketAsync(int codTicket, int codEmp)
