@@ -116,11 +116,10 @@
                                 @if(revisaoAlterada){
                                     <p class="qaviso">O comando foi editado. Execute novamente para revisar antes de confirmar.</p>
                                 }
-                                <label>Motivo ou chamado<input maxlength="200" disabled="@revisaoAlterada" placeholder="Informe o motivo sem incluir senhas" @bind="motivo" @bind:event="oninput" /></label>
-                                <label>Digite @Palavra para confirmar em até 2 minutos<input autocomplete="off" disabled="@revisaoAlterada" @bind="palavra" @bind:event="oninput" /></label>
+                                <p class="qnota">Confira a quantidade e a amostra. A prévia vale por 2 minutos.</p>
                                 <div class="qbarra">
                                     <button disabled="@ocupado" @onclick="LimparResultado">Cancelar</button>
-                                    <button class="qperigo" disabled="@(ocupado||revisaoAlterada||motivo.Trim().Length<5||palavra!=Palavra)" @onclick="()=>Executar(true)">@(excluir?$"Excluir {resultado.Revisao.Total:N0} registros":$"Alterar {resultado.Revisao.Total:N0} registros")</button>
+                                    <button class="qperigo" disabled="@(ocupado||revisaoAlterada)" @onclick="()=>Executar(true)">@(excluir?$"Confirmar exclusão de {resultado.Revisao.Total:N0} registros":$"Confirmar alteração de {resultado.Revisao.Total:N0} registros")</button>
                                 </div>
                             }else{
                                 var cmd=resultado.Comando;
@@ -321,7 +320,7 @@
         if(catalogo==null||encerrado||string.IsNullOrEmpty(editor.Id)||editor.Id==sugestoesEm)return;
         sugestoesEm=editor.Id;
         try{
-            modulo??=await JS.InvokeAsync<IJSObjectReference>("import","./js/query-vpn.js?v=3");
+            modulo??=await JS.InvokeAsync<IJSObjectReference>("import","./js/query-vpn.js?v=5");
             var palavras=new List<string>{"SELECT","TOP","FROM","WHERE","AND","LIKE","IS NULL","IS NOT NULL","NULL","ORDER BY","ASC","DESC"};
             if(catalogo.Permissoes.Alterar)palavras.AddRange(["UPDATE","SET"]);
             if(catalogo.Permissoes.Excluir)palavras.Add("DELETE");
@@ -334,7 +333,7 @@
     // Colunas da loja em segundo plano: o editor já funciona antes (sugere tabelas e comandos)
     async Task CarregarColunas(EvolutVpnService.Catalogo cat){
         cancelaSugestoes?.Cancel();
-        var cts=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cts=new CancellationTokenSource(TimeSpan.FromSeconds(45));
         cancelaSugestoes=cts;
         try{
             var colunas=await Vpn.SugestoesQuery(cat,cts.Token);
@@ -353,7 +352,7 @@
         var atual=resultado!;
         var bytes=await Vpn.ExcelQuery(catalogo!,atual,textoExecutado,ct);
         using var arquivo=new DotNetStreamReference(new MemoryStream(bytes));
-        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=3");
+        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=5");
         await js.InvokeVoidAsync("baixar",ct,arquivo,$"Query-{Servidor.Codigo}-{atual.Comando.Tabela}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx");
     });
     Task Carregar()=>Rodar(async ct=>{
@@ -362,8 +361,11 @@
     Task Executar(bool confirmar){
         if(ocupado||catalogo==null)return Task.CompletedTask;
         var previa=resultado?.Revisao;
-        if(confirmar&&(revisaoAlterada||previa==null||previa.Texto!=texto||palavra!=Palavra||motivo.Trim().Length<5))return Task.CompletedTask;
-        string justificativa=motivo,comando=texto;
+        bool confirmaMassa=confirmar&&previa?.Massa==true;
+        if(confirmar&&(revisaoAlterada||previa==null||previa.Texto!=texto||
+            (!confirmaMassa&&(palavra!=Palavra||motivo.Trim().Length<5))))return Task.CompletedTask;
+        // Em massa: confirma só com o botão; o log do Help registra quem confirmou
+        string justificativa=confirmaMassa?"Alteração em massa confirmada na Query":motivo,comando=texto;
         LimparResultado();
         textoExecutado=comando;
         bool emMassa=massa;
