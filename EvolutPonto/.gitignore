@@ -1,0 +1,7 @@
+bin/
+obj/
+.vs/
+App_Data/
+*.user
+*.zip
+EvolutPonto/appsettings*.json

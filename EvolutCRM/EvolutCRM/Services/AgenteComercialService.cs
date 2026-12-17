@@ -86,6 +86,9 @@ public sealed class AgenteComercialService(
     public const string MensagemEspecialista = "Vou encaminhar sua dúvida para um especialista da EvolutTech, que vai continuar seu atendimento por aqui.";
     private const string Especializacao = "A EvolutTech desenvolve *sistemas especialistas por segmento*, com funções pensadas para a rotina de cada negócio.";
     private const string TesteGratis = "Você tem *10 dias de teste grátis*, com *implantação e suporte gratuitos* durante esse período.";
+    private const string FuncionamentoLocal = "O sistema é *instalado no computador do estabelecimento* e *funciona sem internet* no local. " +
+        "Isso dá segurança à operação do seu segmento, que continua funcionando mesmo se a conexão cair. " +
+        "Fora do estabelecimento, você pode *acessar o sistema pela internet*.";
     private const string CobrancaMensal = "Sim, o valor é mensal. Na contratação direta, a primeira mensalidade é cobrada no ato da implantação e as demais, nos meses seguintes. Com os *10 dias de teste grátis*, a primeira mensalidade só é gerada depois do teste, se você decidir continuar.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly CultureInfo Brasil = CultureInfo.GetCultureInfo("pt-BR");
@@ -174,6 +177,11 @@ public sealed class AgenteComercialService(
 
         var perguntouPreco = PerguntouPrecoDoSistema(conversa[^1].Texto);
         var pediuTeste = PediuTesteOuInstalacao(conversa[^1].Texto);
+        var perguntouFuncionamentoLocal = PerguntouSobreFuncionamentoLocal(conversa[^1].Texto);
+        if (perguntouFuncionamentoLocal && !perguntouPreco && !pediuTeste && !pediuDemo && !pediuVideo)
+            return new(conversa.Count == 1 ? $"Oi! Tudo bem?\n\n{FuncionamentoLocal}" : FuncionamentoLocal,
+                "Funcionamento local e acesso externo", "", "", "", "", "",
+                "Aguardar a próxima dúvida do cliente.", "", false);
         if (pediuVideo && !pediuDemo && !perguntouPreco && !pediuTeste && Regex.IsMatch(conversa[^1].Texto.Trim(),
             @"^(?:(?:voc[eê]s?\s+)?(?:tem|t[eê]m|teria)(?:\s+(?:algum|um))?|(?:me\s+)?(?:pode\s+)?(?:mandar|enviar|manda|envia)(?:\s+me)?\s+(?:o|um|algum)|(?:eu\s+)?(?:quero|queria|gostaria de ver)(?:\s+(?:o|um|algum))?)\s+v[ií]deo(?:\s+(?:demonstrativo|d[eo] (?:sistema|demonstra[çc][aã]o)))?[\s?!.]*$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
@@ -228,6 +236,8 @@ public sealed class AgenteComercialService(
             Se indicar só a data, use 00:00. Se indicar só o período, use o início do período, quando souber a data; senão, deixe vazio.
             Se já for cliente com problema técnico, encaminhe ao suporte com o relato.
             Ao apresentar o sistema ou um plano, reforce a especialização da EvolutTech no segmento.
+            O sistema comercial é instalado localmente no computador do estabelecimento. A operação local não depende de internet, para manter a rotina do segmento segura e funcionando mesmo em caso de queda da conexão. O cliente pode acessar o sistema pela internet quando estiver fora do estabelecimento.
+            Diferencie a operação local do acesso externo, que precisa de internet. Não descreva o sistema como hospedado na nuvem. Não afirme que serviços específicos de terceiros operam sem internet sem confirmação na documentação.
             Se já souber o ramo, associe uma função disponível à rotina do cliente. O Help reforça o teste grátis nas apresentações e cotações.
             Não prometa resultados, descontos, horários de retorno ou funções que não estejam confirmadas.
             Se houver trechos da documentação publicada, use-os apenas como referências sobre funções e como elas operam.
@@ -298,7 +308,7 @@ public sealed class AgenteComercialService(
             ?? throw new InvalidOperationException("A OpenAI retornou uma resposta vazia.");
         var agendamento = await TratarAgendamentoAsync(perfil, decisao, horario, ofertaAgendamento,
             ofertaInstalacao, pediuDemo, pediuVideo, pediuTeste, ct);
-        return MontarResposta(perfil, decisao, conversa, perguntouPreco, pediuVideo, perguntas, agendamento) with
+        return MontarResposta(perfil, decisao, conversa, perguntouPreco, pediuVideo, perguntas, agendamento, perguntouFuncionamentoLocal) with
         {
             DocumentosConsultados = referencias.Select(x => x.Titulo).ToArray()
         };
@@ -413,7 +423,7 @@ public sealed class AgenteComercialService(
 
     private static AgenteComercialResposta MontarResposta(
         AgenteComercialConfiguracao perfil, Decisao decisao, IReadOnlyList<AgenteComercialMensagem> conversa,
-        bool perguntouPreco, bool pediuVideo, int perguntas, Agendamento? agendamento)
+        bool perguntouPreco, bool pediuVideo, int perguntas, Agendamento? agendamento, bool perguntouFuncionamentoLocal = false)
     {
         var essencial = $"Essencial — {perfil.Essencial.ToString("C", Brasil)} por mês";
         var completo = $"Completo — {perfil.Completo.ToString("C", Brasil)} por mês";
@@ -461,8 +471,9 @@ public sealed class AgenteComercialService(
             : precisaEspecialista ? MensagemEspecialista : textoAgente;
         var partes = new[]
         {
+            perguntouFuncionamentoLocal ? FuncionamentoLocal : null,
             proposta,
-            agendamento?.Mensagem ?? textoComercial,
+            agendamento?.Mensagem ?? (perguntouFuncionamentoLocal && !querContratar && !precisaEspecialista ? "" : textoComercial),
             ofertaComercial,
             ContatosSolicitados(conversa[^1].Texto, pediuVideo),
             pediuVideo ? VideoOficial(perfil) : null,
@@ -556,6 +567,16 @@ public sealed class AgenteComercialService(
 
     private static bool PerguntouSobreRegime(string texto) => Regex.IsMatch(texto,
         @"\b(?:o que\s+(?:[ée]|significa|quer dizer)|(?:n[aã]o sei|n[aã]o entendi)\s+(?:o que\s+[ée]|qual\s+[ée])|pode\s+(?:me\s+)?explicar)\s+(?:um\s+|o\s+|meu\s+)?regime\s+(?:tribut[aá]rio|fiscal)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static bool PerguntouSobreFuncionamentoLocal(string texto) => Regex.IsMatch(texto,
+        @"\b(?:[ée]|fica|funciona|roda)\s+(?:um\s+sistema\s+)?(?:(?:100%|totalmente|s[oó])\s+)?(?:on[ -]?line|oline|off[ -]?line|na nuvem|em nuvem)\b|" +
+        @"(?:^\s*|\b(?:sistema|pdv|programa)\s+)(?:on[ -]?line|oline|off[ -]?line|na nuvem|local)\s*[?!.]*\s*$|" +
+        @"\b(?:funciona|roda|trabalha|opera)\s+(?:mesmo\s+)?sem\s+(?:a\s+)?internet\b|" +
+        @"\b(?:precisa|depende)\s+d[ae]\s+internet(?:\s+(?:para|pra)\s+(?:funcionar|rodar|operar)\b|\s*\?)|" +
+        @"^\s*(?:e\s+)?se\s+(?:(?:a\s+)?internet\s+(?:cair|acabar|faltar)|(?:cair|acabar|faltar)\s+(?:a\s+)?internet)\s*[?!.]*\s*$|" +
+        @"\b[ée]\s+instalad[oa]\s+(?:localmente|n[oa]\s+(?:computador|m[aá]quina))\b|" +
+        @"\b(?:acesso\s+(?:externo|remoto)|acessar(?:\s+(?:(?:o|meu)\s+)?sistema)?\s+(?:de casa|(?:de\s+)?fora|remotamente|externamente))\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static bool PerguntouPrecoDoSistema(string texto)
