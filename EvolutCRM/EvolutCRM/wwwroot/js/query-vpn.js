@@ -72,36 +72,41 @@ function contexto(el) {
     return { parcial, inicio, fim, anterior, tabela, dentroDeTexto };
 }
 
+// pri: ordem de importância na lista (com todas as tabelas da loja liberadas, as colunas são milhares:
+// sem isso os comandos e as tabelas ficavam de fora do limite da lista). 0 = comando SQL, 1 = tabela ou
+// coluna da tabela do comando, 2 = colunas das outras tabelas.
 function candidatos(d, ctx) {
     const lista = [];
     const tabelas = d.colunas && Object.keys(d.colunas).length ? Object.keys(d.colunas) : d.tabelas;
     if (ANTES_DE_TABELA.test(ctx.anterior)) {
-        for (const t of tabelas) lista.push({ texto: t, tipo: 't' });
+        for (const t of tabelas) lista.push({ texto: t, tipo: 't', pri: 1 });
         return lista;
     }
+    for (const p of d.palavras) lista.push({ texto: p, tipo: 'p', pri: 0 });
     const chaveTabela = ctx.tabela && d.colunas ? Object.keys(d.colunas).find(t => t.toLowerCase() === ctx.tabela.toLowerCase()) : null;
-    if (chaveTabela) for (const c of d.colunas[chaveTabela]) lista.push({ texto: c, tipo: 'c' });
+    if (chaveTabela) for (const c of d.colunas[chaveTabela]) lista.push({ texto: c, tipo: 'c', pri: 1 });
     else if (!ctx.tabela && d.colunas) {
-        // ainda sem FROM/UPDATE (ex.: "SELECT Cod"): colunas de todas as tabelas liberadas, sem repetir
+        // ainda sem FROM/UPDATE (ex.: "SELECT Cod"): colunas de todas as tabelas, sem repetir
         const vistas = new Set();
         for (const cols of Object.values(d.colunas))
-            for (const c of cols) if (!vistas.has(c.toLowerCase())) { vistas.add(c.toLowerCase()); lista.push({ texto: c, tipo: 'c' }); }
+            for (const c of cols) if (!vistas.has(c.toLowerCase())) { vistas.add(c.toLowerCase()); lista.push({ texto: c, tipo: 'c', pri: 2 }); }
     }
-    for (const p of d.palavras) lista.push({ texto: p, tipo: 'p' });
-    if (!ctx.tabela) for (const t of tabelas) lista.push({ texto: t, tipo: 't' });
+    if (!ctx.tabela) for (const t of tabelas) lista.push({ texto: t, tipo: 't', pri: 1 });
     return lista;
 }
 
+function ordenar(a, b) { return a.pri - b.pri || a.texto.length - b.texto.length || a.texto.localeCompare(b.texto); }
+
 function filtrar(lista, parcial, forcado) {
     const p = parcial.toLowerCase();
-    if (!p) return forcado ? lista.slice(0, 60) : [];
+    if (!p) return forcado ? lista.slice().sort(ordenar).slice(0, 80) : [];
     const comeca = [], contem = [];
     for (const i of lista) {
         const t = i.texto.toLowerCase();
         if (t === p) continue; // já está escrito inteiro
         if (t.startsWith(p)) comeca.push(i); else if (t.includes(p)) contem.push(i);
     }
-    return comeca.concat(contem).slice(0, 60);
+    return comeca.sort(ordenar).concat(contem.sort(ordenar)).slice(0, 80);
 }
 
 export function ativarSugestoes(el, dados) {
@@ -117,7 +122,9 @@ export function ativarSugestoes(el, dados) {
     caixa.className = 'qvpn-sug';
     caixa.hidden = true;
     caixa.setAttribute('role', 'listbox');
-    document.body.appendChild(caixa);
+    // Dentro do ticket a Query abre num <dialog> modal (camada do topo): a lista precisa ficar dentro dele,
+    // senão fica escondida atrás da janela e parece que nada é sugerido
+    (el.closest('dialog') || document.body).appendChild(caixa);
 
     const st = { dados: { tabelas: [], colunas: null, palavras: PALAVRAS_BASE, ...dados }, itens: [], ativo: 0, ctx: null };
     el._qvpn = st;
