@@ -39,6 +39,9 @@ builder.WebHost.ConfigureKestrel(options =>
 
 // CRM services
 builder.Services.AddScoped<UserState>();
+// Pausa os laços de atualização enquanto o navegador está desconectado
+builder.Services.AddScoped<CircuitoEstado>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler>(sp => sp.GetRequiredService<CircuitoEstado>());
 builder.Services.AddScoped<FotoPerfilUsuarioService>();
 builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<CardService>();
@@ -106,7 +109,6 @@ builder.Services.AddScoped<AgenteComercialWhatsAppService>();
 builder.Services.AddHostedService<AgenteComercialWhatsAppWorker>();
 builder.Services.AddHttpClient<KHelpDeskApiService>();
 builder.Services.AddScoped<DocumentacaoService>();
-builder.Services.AddScoped<EvolutCRM.Services.MapaMenuErpService>();
 // Imagens de documentações e blog em arquivo (/uploads); no banco só o caminho
 builder.Services.AddSingleton<ImagemArmazenamentoService>();
 builder.Services.AddHostedService<MigracaoImagensService>(); // converte o que ainda está no banco (só em produção)
@@ -374,7 +376,7 @@ builder.Services.AddServerSideBlazor()
     .AddCircuitOptions(options =>
     {
         options.DetailedErrors = true;
-        options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(5); // mantém circuit por 5min
+        options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(3); // mantém a sessão por 3 min esperando reconectar (os laços ficam pausados)
         options.DisconnectedCircuitMaxRetained = 100;
         options.JSInteropDefaultCallTimeout = TimeSpan.FromMinutes(3); // timeout JS Interop
     })

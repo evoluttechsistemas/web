@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject IJSRuntime JS
 @inject EvolutCRM.Services.UserState UserState
+@inject EvolutCRM.Services.CircuitoEstado Circuito
 @inject EvolutCRM.Services.TicketService TicketService
 @inject TicketNotificationState TicketNotify
 @inject EvolutCRM.Services.CardService CardService
@@ -836,6 +837,7 @@ else if (_perguntasFinalizacao.Count > 0)
                 {
                     if (_disposed) break;
                     if (_atualizandoTickets) continue;
+                    if (!Circuito.Conectado) continue; // navegador desconectado: espera voltar
 
                     _atualizandoTickets = true;
                     try
@@ -894,6 +896,7 @@ else if (_perguntasFinalizacao.Count > 0)
                 {
                     if (_disposed) break;
                     if (_atualizandoCards) continue;
+                    if (!Circuito.Conectado) continue;
 
                     _atualizandoCards = true;
                     try
@@ -931,6 +934,7 @@ else if (_perguntasFinalizacao.Count > 0)
                 {
                     if (_disposed) break;
                     if (_atualizandoOutros) continue;
+                    if (!Circuito.Conectado) continue;
 
                     _atualizandoOutros = true;
                     try
@@ -1312,6 +1316,7 @@ else if (_perguntasFinalizacao.Count > 0)
         try
         {
             var antes = _perguntasFinalizacao.Select(p => p.Ticket).ToHashSet();
+            var telaAntes = System.Text.Json.JsonSerializer.Serialize(_perguntasFinalizacao) + "|" + _erroFinalizacao;
             var agora = await FinalizacaoConfirmacao.ListarMinhasAsync();
             var temNovo = agora.Any(p => !antes.Contains(p.Ticket));
 
@@ -1330,7 +1335,10 @@ else if (_perguntasFinalizacao.Count > 0)
             _perguntasFinalizacao = agora;
             if (temNovo)
                 await SafeJs("crmBeep", 400);
-            StateHasChanged();
+            // Só redesenha se o aviso mudou (antes redesenhava a tela toda a cada 30 s)
+            var telaDepois = System.Text.Json.JsonSerializer.Serialize(_perguntasFinalizacao) + "|" + _erroFinalizacao;
+            if (telaDepois != telaAntes)
+                StateHasChanged();
         }
         catch (Exception ex)
         {

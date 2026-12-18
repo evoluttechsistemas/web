@@ -2,6 +2,7 @@
 @inject NavigationManager Nav
 @implements IDisposable
 @inject EvolutCRM.Services.UserState UserState
+@inject EvolutCRM.Services.CircuitoEstado Circuito
 @using EvolutCRM.Models
 @inject TicketNotificationState TicketNotify
 @inject AdminService AdminService
@@ -2016,7 +2017,7 @@
             try
             {
                 while (await _timerUsuarios.WaitForNextTickAsync(_timerUsuariosCts.Token))
-                    if (mostrarUsuariosOnline)
+                    if (mostrarUsuariosOnline && Circuito.Conectado)
                         await Equipe.RecarregarAsync(incluirCadastro: false);
             }
             catch (OperationCanceledException) { }
@@ -2035,7 +2036,7 @@
             {
                 while (await _timerPermissoes.WaitForNextTickAsync(_timerPermissoesCts.Token))
                 {
-                    if (!UserState.IsReady || string.IsNullOrWhiteSpace(UserState.CurrentUser))
+                    if (!UserState.IsReady || string.IsNullOrWhiteSpace(UserState.CurrentUser) || !Circuito.Conectado)
                         continue;
                     try { await InvokeAsync(CarregarPermissoesMenuAsync); }
                     catch { }
@@ -2052,7 +2053,7 @@
             {
                 while (await _timerBadgeComercial.WaitForNextTickAsync(_timerBadgeComercialCts.Token))
                 {
-                    if (!UserState.IsReady || string.IsNullOrWhiteSpace(UserState.CurrentUser))
+                    if (!UserState.IsReady || string.IsNullOrWhiteSpace(UserState.CurrentUser) || !Circuito.Conectado)
                         continue;
                     // Um erro (banco/queda de conexão) não pode encerrar o loop do badge
                     try { await InvokeAsync(CarregarBadgeComercialAsync); }
@@ -2065,23 +2066,32 @@
 
     private async void OnUserStateChangedMenu()
     {
-        await Task.Delay(300);
-        await InvokeAsync(CarregarBadgeComercialAsync);
+        // async void: um erro aqui sem try derrubava a conexão da pessoa
+        try
+        {
+            await Task.Delay(300);
+            await InvokeAsync(CarregarBadgeComercialAsync);
+        }
+        catch { }
     }
 
     private async void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
         currentUri = e.Location;
 
-        // Permissões não mudam durante a sessão — carrega uma vez só.
-        // Evita 1 query (13 antes) a cada troca de rota / clique de menu.
-        if (!_permissoesCarregadas)
+        try
         {
-            await CarregarPermissoesMenuAsync();
-            _permissoesCarregadas = true;
-        }
+            // Permissões não mudam durante a sessão — carrega uma vez só.
+            // Evita 1 query (13 antes) a cada troca de rota / clique de menu.
+            if (!_permissoesCarregadas)
+            {
+                await InvokeAsync(CarregarPermissoesMenuAsync);
+                _permissoesCarregadas = true;
+            }
 
-        await InvokeAsync(StateHasChanged);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch { }
     }
 
     private async Task LimparNotificacoes()

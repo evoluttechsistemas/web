@@ -3,6 +3,7 @@
 @inject EvolutCRM.Services.TicketService TicketService
 @inject EvolutCRM.Services.NotificacaoVistaNotifier VistaNotifier
 @inject EvolutCRM.Services.UserState UserState
+@inject EvolutCRM.Services.CircuitoEstado Circuito
 @inject EvolutCRM.Services.DocumentacaoService DocumentacaoSvc
 @inject NavigationManager Nav
 @inject TicketNotificationState TicketNotify
@@ -3451,7 +3452,7 @@ else
                                     <div class="edit-msg-actions">
                                         <button type="button" class="btn-salvar-edit-msg" @onclick="SalvarEdicaoMensagem">💾 Salvar</button>
                                         <button type="button" class="btn-cancelar-edit-msg" @onclick="CancelarEdicaoMensagem">Cancelar</button>
-                                        <button type="button" class="btn-msg-action" @onclick="() => IniciarResposta(h)">↩ Responder</button>
+                                        <button type="button" class="btn-msg-action" @onclick='AcaoHistorico(h, "responder")'>↩ Responder</button>
                                     </div>
                                 }
                                 else
@@ -3516,24 +3517,24 @@ else
                                         @if (podeEditarMensagem && !editandoEstaMensagem)
                                         {
                                             <button type="button" class="btn-msg-action" title="Editar" aria-label="Editar"
-                                                    @onclick="() => IniciarEdicaoMensagem(h.Codigo, h.Anotacao)">
+                                                    @onclick='AcaoHistorico(h, "editar")'>
                                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>
                                             </button>
                                         }
                                         @if (podeExcluirMensagem)
                                         {
                                             <button type="button" class="btn-msg-action excluir" title="Excluir" aria-label="Excluir"
-                                                    @onclick="() => ExcluirMensagem(h.Codigo)">
+                                                    @onclick='AcaoHistorico(h, "excluir")'>
                                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
                                             </button>
                                         }
-                                        <button type="button" class="btn-msg-action" title="Responder" aria-label="Responder" @onclick="() => IniciarResposta(h)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg></button>
+                                        <button type="button" class="btn-msg-action" title="Responder" aria-label="Responder" @onclick='AcaoHistorico(h, "responder")'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg></button>
                                     </div>
                                 }
                                 else
                                 {
                                     <div class="msg-actions">
-                                        <button type="button" class="btn-msg-action" title="Responder" aria-label="Responder" @onclick="() => IniciarResposta(h)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg></button>
+                                        <button type="button" class="btn-msg-action" title="Responder" aria-label="Responder" @onclick='AcaoHistorico(h, "responder")'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg></button>
                                     </div>
                                 }
                             }
@@ -3585,7 +3586,7 @@ else
                                                  style="width:auto; max-width:220px; max-height:220px; object-fit:cover;
                                             background:#f8fafc; cursor:zoom-in; display:block; margin:auto;
                                             border-radius:10px; border:2px solid #90caf9;"
-                                                 @onclick="() => AbrirImagem(h.CaminhoImagem)" />
+                                                 @onclick='AcaoHistorico(h, "imagem")' />
                                             <a href="@h.CaminhoImagem"
                                                target="_blank"
                                                download="@(h.NomeImagem ?? "imagem-whatsapp.jpg")"
@@ -6601,7 +6602,7 @@ private bool _finalizandoViaF2ComInsight = false;
             {
                 // Aba escondida (outro ticket/tela na frente): não consulta nada.
                 // Avisos de mensagem nova continuam vindo do MainLayout; ao voltar, atualiza em até 3s.
-                if (!AbaAtiva)
+                if (!AbaAtiva || !Circuito.Conectado)
                     continue;
 
                 if (_atualizando)
@@ -7261,8 +7262,7 @@ private bool _finalizandoViaF2ComInsight = false;
 
         try
         {
-            var http = new HttpClient();
-            http.BaseAddress = new Uri(Nav.BaseUri);
+            using var http = new HttpClient { BaseAddress = new Uri(Nav.BaseUri) };
 
             var response = await http.PostAsJsonAsync("/api/help/chat",
                 new { message = NovaAnotacao });
@@ -8029,6 +8029,7 @@ CodTipo == 5 ? NomeWhatsApp : null
     {
         while (await _timerAgenda.WaitForNextTickAsync(_ctsAgenda.Token))
         {
+            if (!Circuito.Conectado) continue; // navegador desconectado: espera voltar
             await VerificarAgendasVencidas();
         }
     }
@@ -8042,6 +8043,36 @@ CodTipo == 5 ? NomeWhatsApp : null
     }
 
     // Compara tudo o que a tela mostra de cada mensagem (mesma ordem, mesmos valores)
+    // Um clique fixo por mensagem/ação: redesenhar o ticket não recria centenas de cliques
+    // (ticket longo = muito tráfego a cada atualização; mesmo ajuste feito no Chat Interno)
+    private readonly Dictionary<string, Func<Task>> _acoesHistorico = new();
+
+    private Func<Task> AcaoHistorico(TicketChamadoDModel h, string tipo)
+    {
+        if (h.Codigo <= 0) return () => ExecutarAcaoHistorico(h, tipo);
+        var chave = h.Codigo + "|" + tipo;
+        if (!_acoesHistorico.TryGetValue(chave, out var f))
+        {
+            int cod = h.Codigo;
+            f = () => ExecutarAcaoHistorico(Historico.FirstOrDefault(x => x.Codigo == cod) ?? h, tipo);
+            _acoesHistorico[chave] = f;
+        }
+        return f;
+    }
+
+    private async Task ExecutarAcaoHistorico(TicketChamadoDModel m, string tipo)
+    {
+        switch (tipo)
+        {
+            case "responder": IniciarResposta(m); break;
+            case "editar": IniciarEdicaoMensagem(m.Codigo, m.Anotacao); break;
+            case "excluir": await ExcluirMensagem(m.Codigo); break;
+            case "imagem": AbrirImagem(m.CaminhoImagem); break;
+        }
+    }
+
+    private string _assinaturaHistorico = "";
+
     private static bool MesmoHistorico(List<TicketChamadoDModel> atual, List<TicketChamadoDModel> novo)
     {
         if (atual.Count != novo.Count) return false;
@@ -8063,6 +8094,13 @@ CodTipo == 5 ? NomeWhatsApp : null
             await InvokeAsync(async () =>
             {
                 if (TicketAtual == null) return;
+
+                // Confere só a "impressão digital" do histórico; recarrega tudo apenas se mudou
+                // (antes trazia o histórico inteiro a cada 30 s, até 650 mensagens)
+                var assinatura = await TicketService.AssinaturaHistoricoAsync(TicketAtual.Codigo);
+                if (assinatura.Length > 0 && assinatura == _assinaturaHistorico)
+                    return;
+                _assinaturaHistorico = assinatura;
 
                 var recarregado = await TicketService.BuscarHistoricoAsync(TicketAtual.Codigo);
 
@@ -8403,6 +8441,8 @@ CodTipo == 5 ? NomeWhatsApp : null
 
         while (await _timerVisualizacao.WaitForNextTickAsync(_ctsVisualizacao.Token))
         {
+            // Desconectado não conta como "vendo o ticket"
+            if (!Circuito.Conectado) continue;
             await RegistrarVisualizacaoAtualAsync();
         }
     }
@@ -8711,7 +8751,7 @@ CodTipo == 5 ? NomeWhatsApp : null
             BuscandoDocs = true;
             StateHasChanged(); // ← mostra "Buscando documentações..."
 
-            var http = new HttpClient { BaseAddress = new Uri(Nav.BaseUri) };
+            using var http = new HttpClient { BaseAddress = new Uri(Nav.BaseUri) };
 
             var result = await http.GetFromJsonAsync<List<DocSearchItem>>(
                 $"/api/docs/search?q={Uri.EscapeDataString(BuscaDoc.Trim())}");

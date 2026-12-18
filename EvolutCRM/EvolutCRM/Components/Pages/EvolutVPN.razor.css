@@ -110,3 +110,19 @@ code{color:#055a66;white-space:nowrap;font-size:12px}
 /* Lista de clientes cadastrados: vazia até buscar (cores EvolutTech) */
 .vazio{margin:6px 0 2px;padding:14px 16px;border:1px dashed #9fd6dc;border-radius:10px;background:#F0FEFD;color:#156494;font-size:13px}
 .empresa small+small{margin-top:1px}
+
+/* Modal do código de instalação (com botão Copiar) */
+.codigo-fundo{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:#092e46a6}
+.codigo-modal{width:min(560px,100%);background:white;border-radius:16px;overflow:hidden;box-shadow:0 18px 64px #082f4760}
+.codigo-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px;background:linear-gradient(105deg,#156494,#0196AA);color:white}
+.codigo-topo small{font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#ddf9fc}
+.codigo-topo h2{margin:4px 0 0;font-size:17px;line-height:1.3;color:white;overflow-wrap:anywhere}
+.codigo-fechar{border:0;background:#ffffff26;color:white;width:32px;height:32px;border-radius:8px;font-size:20px;line-height:1;cursor:pointer}
+.codigo-fechar:hover{background:#ffffff40}
+.codigo-corpo{padding:20px;display:flex;flex-direction:column;gap:14px}
+.codigo-valor{display:block;padding:14px;border:1px solid #b9dfe3;border-radius:10px;background:#F0FEFD;color:#153850;font:600 15px/1.5 Consolas,"Cascadia Mono",monospace;word-break:break-all;overflow-wrap:anywhere;white-space:normal;max-width:100%;box-sizing:border-box;user-select:all}
+.codigo-copiar{align-self:stretch;padding:12px;border:0;border-radius:10px;background:#0196AA;color:white;font-weight:700;font-size:15px;cursor:pointer}
+.codigo-copiar:hover{background:#156494}
+.codigo-copiar.ok{background:#1f9d55}
+.codigo-corpo p{margin:0;font-size:12.5px;color:#5d7a88}
+.codigo-rodape{display:flex;justify-content:flex-end;padding:12px 20px;border-top:1px solid #dcecef;background:#F0FEFD}

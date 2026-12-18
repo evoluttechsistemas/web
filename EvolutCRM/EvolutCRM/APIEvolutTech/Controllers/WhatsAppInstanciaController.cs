@@ -78,6 +78,9 @@ namespace EvolutCRM.APIEvolutTech.Controllers
         private readonly IConfiguration _config;
         private readonly ILogger<WhatsAppInstanciaController> _logger;
         private readonly HttpClient _httpClient;
+        // Um cliente HTTP para todas as chamadas ao BaileysHelp (antes era um novo a cada requisição,
+        // o que deixa conexões presas no Windows até esgotar)
+        private static readonly HttpClient _httpCompartilhado = new();
         private readonly HealthMonitorService _monitor;
         private readonly UserState _userState;
         private readonly TicketService _ticketService;
@@ -96,7 +99,7 @@ namespace EvolutCRM.APIEvolutTech.Controllers
             _monitor = monitor;  // ← ADD
             _userState = userState;
             _ticketService = ticketService;
-            _httpClient = new HttpClient();
+            _httpClient = _httpCompartilhado;
         }
 
         private SqlConnection GetConn() =>
@@ -358,7 +361,7 @@ connected: false);
 
 
         [HttpPost("servico/iniciar")]
-        public IActionResult IniciarServico()
+        public async Task<IActionResult> IniciarServico()
         {
             try
             {
@@ -372,7 +375,7 @@ connected: false);
 
                 for (int i = 0; i < 15; i++)
                 {
-                    System.Threading.Thread.Sleep(1000);
+                    await Task.Delay(1000); // não prende a thread do servidor esperando
                     if (VerificarPortaAtiva())
                     {
                         _monitor.LogBaileysStatus("BaileysHelp", "Serviço iniciado com sucesso", connected: true);
@@ -434,7 +437,7 @@ connected: false);
         }
 
         [HttpPost("servico/parar")]
-        public IActionResult PararServico()
+        public async Task<IActionResult> PararServico()
         {
             try
             {
@@ -442,7 +445,7 @@ connected: false);
 
                 for (int i = 0; i < 15; i++)
                 {
-                    System.Threading.Thread.Sleep(1000);
+                    await Task.Delay(1000); // não prende a thread do servidor esperando
                     if (!VerificarPortaAtiva())
                     {
                         _monitor.LogBaileysStatus("BaileysHelp", "Serviço parado com sucesso", connected: false);

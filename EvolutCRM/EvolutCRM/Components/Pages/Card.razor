@@ -7,6 +7,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @inject EvolutCRM.Services.CardService CardService
 @inject EvolutCRM.Services.UserState UserState
+@inject EvolutCRM.Services.CircuitoEstado Circuito
 @inject AdminService AdminService
 @inject NavigationManager Nav
 @inject EvolutCRM.Services.AiService AiSvc
@@ -2975,18 +2976,18 @@ textarea[id^="obsAnotacao_"] {
                                     @if (podeEditarMensagem)
                                     {
                                         <button type="button" class="btn-msg-action" title="Editar" aria-label="Editar"
-                                                @onclick="() => IniciarEdicaoMensagem(anot)">
+                                                @onclick='AcaoAnotacao(anot, "editar")'>
                                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>
                                         </button>
                                     }
                                     @if (podeExcluirMensagem)
                                     {
                                         <button type="button" class="btn-msg-action excluir" title="Excluir" aria-label="Excluir"
-                                                @onclick="() => ExcluirMensagem(anot)">
+                                                @onclick='AcaoAnotacao(anot, "excluir")'>
                                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
                                         </button>
                                     }
-                                    <button type="button" class="btn-msg-action" title="Responder" aria-label="Responder" @onclick="() => IniciarResposta(anot)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg></button>
+                                    <button type="button" class="btn-msg-action" title="Responder" aria-label="Responder" @onclick='AcaoAnotacao(anot, "responder")'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg></button>
                                 </div>
                             }
                         }
@@ -4118,13 +4119,14 @@ textarea[id^="obsAnotacao_"] {
         {
             while (await _timerCard.WaitForNextTickAsync())
             {
-                if (_atualizandoCard || enviandoAnotacao || cardModel.Codigo <= 0)
+                if (_atualizandoCard || enviandoAnotacao || cardModel.Codigo <= 0 || !Circuito.Conectado)
                     continue;
 
                 // Outra tela na frente (tickets, CRM, chat...): não consulta nada.
                 // Ao voltar para o card, a conversa atualiza em até 5s.
+                // Só a aba deste card (antes todas as abas de card consultavam quando qualquer card estava na frente)
                 var rotaAtivaCard = Abas.RotaAtiva ?? "";
-                if (rotaAtivaCard.Length > 0 && !rotaAtivaCard.StartsWith("card", StringComparison.OrdinalIgnoreCase))
+                if (rotaAtivaCard.Length > 0 && !EhAbaDesteCard(rotaAtivaCard))
                     continue;
 
                 _atualizandoCard = true;
@@ -4863,6 +4865,42 @@ textarea[id^="obsAnotacao_"] {
     // =====================================================================
     // RESPONDER / EDITAR / EXCLUIR MENSAGEM
     // =====================================================================
+    private bool EhAbaDesteCard(string rota)
+    {
+        if (!rota.StartsWith("card", StringComparison.OrdinalIgnoreCase)) return false;
+        var resto = rota.Length > 4 ? rota[4..].TrimStart('/') : "";
+        var fim = resto.IndexOfAny(new[] { '?', '/', '#' });
+        if (fim >= 0) resto = resto[..fim];
+        if (resto.Length == 0) return true; // rota sem número: mantém como antes
+        return int.TryParse(resto, out var cod) && (cod == cardModel.Codigo || cod == (id ?? 0));
+    }
+
+    // Um clique fixo por mensagem/ação: redesenhar o card não recria centenas de cliques
+    private readonly Dictionary<string, Func<Task>> _acoesAnotacao = new();
+
+    private Func<Task> AcaoAnotacao(AnotacaoModel anot, string tipo)
+    {
+        if (anot.Codigo <= 0) return () => ExecutarAcaoAnotacao(anot, tipo);
+        var chave = anot.Codigo + "|" + tipo;
+        if (!_acoesAnotacao.TryGetValue(chave, out var f))
+        {
+            int cod = anot.Codigo;
+            f = () => ExecutarAcaoAnotacao(cardModel.Anotacoes?.FirstOrDefault(x => x.Codigo == cod) ?? anot, tipo);
+            _acoesAnotacao[chave] = f;
+        }
+        return f;
+    }
+
+    private async Task ExecutarAcaoAnotacao(AnotacaoModel a, string tipo)
+    {
+        switch (tipo)
+        {
+            case "responder": await IniciarResposta(a); break;
+            case "editar": IniciarEdicaoMensagem(a); break;
+            case "excluir": await ExcluirMensagem(a); break;
+        }
+    }
+
     private async Task IniciarResposta(AnotacaoModel anot)
     {
         MensagemRespondida = anot;

@@ -205,18 +205,12 @@
         <div class="docs-actions">
             @if (_podeEditar)
             {
-            <button class="docs-btn" @onclick="() => mostrarMapa = !mostrarMapa">@(mostrarMapa ? "Fechar mapa" : "Mapa do Menu ERP")</button>
             <button class="docs-btn" @onclick="NovaInterna"
                     title="Registrar como um problema foi resolvido: só a equipe e a IA veem">🔒 Nova interna</button>
             <button class="docs-btn primary" @onclick="NovaDocumentacao">Nova documentação</button>
             }
         </div>
     </div>
-
-    @if (_podeEditar && mostrarMapa)
-    {
-        <MapaMenuErp Documentos="documentacoes" @key="UserState.CurrentCompanyId" />
-    }
 
     <div class="docs-toolbar" style="grid-template-columns: minmax(220px, 1fr) 160px 160px 170px;">
         <input class="docs-input" placeholder="Buscar por título, descrição ou categoria"
@@ -466,7 +460,6 @@
     private bool _abaAtiva = true;
 
     // Ver a lista é livre para a equipe; criar, editar e excluir exige DOCUMENTACOES_EDITAR
-    private bool mostrarMapa;
     private bool _podeEditar;
 
     protected override async Task OnInitializedAsync()

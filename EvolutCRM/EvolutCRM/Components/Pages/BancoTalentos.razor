@@ -660,7 +660,9 @@
     {
         Console.WriteLine($"[BT] OnUserStateChanged | IsReady={UserState.IsReady} | CodEmp={UserState.CurrentCompanyId}");
         if (!UserState.IsReady) return;
-        await CarregarAsync();
+        // async void: sem o try, um erro aqui derrubava a conexão da pessoa
+        try { await InvokeAsync(CarregarAsync); }
+        catch { }
     }
 
     public void Dispose()

@@ -1486,7 +1486,7 @@
         UserState.OnChange += OnUserStateChanged;
         if (UserState.IsReady && !string.IsNullOrWhiteSpace(UserState.CurrentUser))
             _ = InitializeFromUserState();
-        _refreshTimer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        _refreshTimer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         _ = AutoRefreshLoop();
     }
 
@@ -1643,9 +1643,14 @@
 
     private async void OnUserStateChanged()
     {
-        await Task.Delay(300); // aguarda UserState estabilizar
-        if (!UserState.IsReady) return;
-        await InitializeFromUserState();
+        // async void: sem o try, um erro aqui derrubava a conexão da pessoa
+        try
+        {
+            await Task.Delay(300); // aguarda UserState estabilizar
+            if (!UserState.IsReady) return;
+            await InvokeAsync(InitializeFromUserState);
+        }
+        catch { }
     }
 
     private async Task InitializeFromUserState()
@@ -1672,12 +1677,32 @@
                 {
                     if (!isActivePage) return;
                     await RefreshAll();
-                    StateHasChanged();
+                    // Só redesenha o quadro quando algo mudou (antes redesenhava tudo a cada 3 s);
+                    // a cada 1 min redesenha mesmo assim, para atualizar os "há X min".
+                    var assinatura = AssinaturaQuadro();
+                    if (assinatura != _assinaturaQuadro || DateTime.UtcNow - _ultimoDesenhoQuadro > TimeSpan.FromMinutes(1))
+                    {
+                        _assinaturaQuadro = assinatura;
+                        _ultimoDesenhoQuadro = DateTime.UtcNow;
+                        StateHasChanged();
+                    }
                 });
             }
         }
         catch (OperationCanceledException) { }
         catch (ObjectDisposedException) { }
+    }
+
+    private string _assinaturaQuadro = "";
+    private DateTime _ultimoDesenhoQuadro;
+
+    private string AssinaturaQuadro()
+    {
+        try
+        {
+            return System.Text.Json.JsonSerializer.Serialize(new { funnelColumns, implantacao, agenda, countImplantacao, totalProducts, totalServices, totalGeneral });
+        }
+        catch { return Guid.NewGuid().ToString(); } // sem assinatura: redesenha como antes
     }
 
     private bool TemNovoNoFunil(string funil)

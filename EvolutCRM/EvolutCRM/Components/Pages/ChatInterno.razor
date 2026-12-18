@@ -8,6 +8,7 @@
 @using System.Text.Json
 @inject ChatInternoService ChatService
 @inject UserState UserState
+@inject EvolutCRM.Services.CircuitoEstado Circuito
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -1201,6 +1202,9 @@
 
     /* Áudio */
     .ct-msg-audio { display: block; width: 260px; max-width: 100%; height: 40px; margin: 2px 0; }
+    .ct-anteriores { display: block; margin: 4px auto 12px; padding: 6px 16px; border: 1px solid #b9dfe3; border-radius: 999px;
+        background: #F0FEFD; color: #156494; font-size: .75rem; font-weight: 700; cursor: pointer; }
+    .ct-anteriores:hover:not(:disabled) { background: #0196AA; color: #fff; }
     /* Vídeo (gravação de tela, igual ao ticket) */
     .ct-msg-video { display: block; width: 340px; max-width: 100%; max-height: 300px; margin: 2px 0; border-radius: 10px; background: #000; }
     .ct-tela-parar { background: #dc2626 !important; border-color: #dc2626 !important; color: #fff !important; animation: ct-grav-pisca 1.2s infinite; }
@@ -1774,14 +1778,21 @@
 
                     @{
                         var listaMsgs = mostrarBuscaMsgs && resultadosBusca.Any() ? resultadosBusca : mensagens;
+                        DateTime? diaAnteriorMsg = null;
+                    }
+
+                    @if (temAnteriores && !(mostrarBuscaMsgs && resultadosBusca.Any()))
+                    {
+                        <button type="button" class="ct-anteriores" disabled="@carregandoAnteriores" @onclick="CarregarAnteriores">
+                            @(carregandoAnteriores ? "Carregando..." : "Carregar mensagens anteriores")
+                        </button>
                     }
 
                     @foreach (var msg in listaMsgs)
                     {
                         string dataStr = msg.DataHora.ToString("dd/MM/yyyy");
-                        int idx = listaMsgs.IndexOf(msg);
-                        bool mostrarSep = idx == 0 ||
-                        listaMsgs[idx - 1].DataHora.ToString("dd/MM/yyyy") != dataStr;
+                        bool mostrarSep = diaAnteriorMsg != msg.DataHora.Date;
+                        diaAnteriorMsg = msg.DataHora.Date;
 
                         @if (mostrarSep)
                         {
@@ -1800,18 +1811,18 @@
                                 <div class="ct-emoji-bar">
                                     @foreach (var em in new[] { "👍", "❤️", "😂", "😮", "👏" })
                                     {
-                                        <button class="ct-emoji-pick" @onclick="() => Reagir(msg, em)">@em</button>
+                                        <button class="ct-emoji-pick" @onclick='Acao(msg, "reagir", em)'>@em</button>
                                     }
                                 </div>
-                                <button class="ct-hover-btn" title="Responder" @onclick="() => IniciarResposta(msg)">
+                                <button class="ct-hover-btn" title="Responder" @onclick='Acao(msg, "responder")'>
                                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></svg>
                                 </button>
-                                <button class="ct-hover-btn" title="Copiar" @onclick="() => CopiarTexto(msg.Texto)">
+                                <button class="ct-hover-btn" title="Copiar" @onclick='Acao(msg, "copiar")'>
                                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                                 </button>
                                 @if (msg.MinhaMensagem)
                                 {
-                                    <button class="ct-hover-btn danger" title="Excluir" @onclick="() => ExcluirMensagem(msg)">
+                                    <button class="ct-hover-btn danger" title="Excluir" @onclick='Acao(msg, "excluir")'>
                                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
                                     </button>
                                 }
@@ -1836,7 +1847,7 @@
                                 @if (msg.Tipo == "IMAGE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl))
                                 {
                                     <img class="ct-msg-img" src="@msg.ArquivoUrl" alt="@msg.ArquivoNome"
-                                         @onclick="() => AbrirLightbox(msg.ArquivoUrl!)"
+                                         @onclick='Acao(msg, "imagem")'
                                          @onclick:stopPropagation="true" />
                                 }
                                 else if (msg.Tipo == "FILE" && !string.IsNullOrWhiteSpace(msg.ArquivoUrl) && ChatAudio.EhAudio(msg.ArquivoMime, msg.ArquivoNome))
@@ -1889,7 +1900,7 @@
                                         {
                                             bool euReagi = kv.Value.Contains(UserState.CurrentUser ?? "", StringComparer.OrdinalIgnoreCase);
                                             <button class="@("ct-reaction " + (euReagi ? "mine" : ""))"
-                                                    @onclick="() => Reagir(msg, kv.Key)"
+                                                    @onclick='Acao(msg, "reagir", kv.Key)'
                                                     title="@string.Join(", ", kv.Value)">
                                                 @kv.Key <span>@kv.Value.Count</span>
                                             </button>
@@ -1984,8 +1995,8 @@
                         <textarea class="ct-input"
                                   rows="1"
                                   placeholder="Digite uma mensagem…"
-                                  @onkeydown="OnKeyDown"
-                                  @oninput="OnInput"
+                                  @onkeydown="_aoTeclar"
+                                  @oninput="_aoDigitar"
                                   id="ct-textarea"></textarea>
                     </div>
 
@@ -2069,6 +2080,41 @@
 @code {
     [Parameter] public bool IsVisible { get; set; } = true;
     private int _ultimoCodigoMensagem = 0;
+    // Desempenho: só as últimas mensagens na tela; o resto sob demanda ("Carregar mensagens anteriores")
+    private const int PaginaMsgs = 100;
+    private bool temAnteriores;
+    private bool carregandoAnteriores;
+    private (int Total, int UltimoCodigo) _resumoAtual;
+    private int _colarLigadoConversa;
+    private bool _visivelAntes;
+    private Func<ChangeEventArgs, Task> _aoDigitar = default!;
+    private Func<KeyboardEventArgs, Task> _aoTeclar = default!;
+    // Um clique fixo por mensagem/ação: o desenho não recria milhares de cliques a cada atualização
+    private readonly Dictionary<string, Func<Task>> _acoes = new();
+
+    private Func<Task> Acao(ChatInternoMensagemModel msg, string tipo, string extra = "")
+    {
+        var chave = msg.Codigo + "|" + tipo + "|" + extra;
+        if (!_acoes.TryGetValue(chave, out var f))
+        {
+            int cod = msg.Codigo;
+            f = async () =>
+            {
+                var m = mensagens.FirstOrDefault(x => x.Codigo == cod) ?? resultadosBusca.FirstOrDefault(x => x.Codigo == cod);
+                if (m == null) return;
+                switch (tipo)
+                {
+                    case "reagir": await Reagir(m, extra); break;
+                    case "responder": IniciarResposta(m); break;
+                    case "copiar": await CopiarTexto(m.Texto); break;
+                    case "excluir": await ExcluirMensagem(m); break;
+                    case "imagem": if (!string.IsNullOrWhiteSpace(m.ArquivoUrl)) AbrirLightbox(m.ArquivoUrl); break;
+                }
+            };
+            _acoes[chave] = f;
+        }
+        return f;
+    }
     // ── State ──────────────────────────────────────
     private HashSet<int> codigosJaNotificados = new();
     private List<ChatInternoUsuarioModel> usuarios = new();
@@ -2205,6 +2251,10 @@
     // ── Lifecycle ──────────────────────────────────
     protected override async Task OnInitializedAsync()
     {
+        // Digitar não redesenha a página (antes cada letra redesenhava todas as mensagens)
+        _aoDigitar = EventUtil.AsNonRenderingEventHandler<ChangeEventArgs>(OnInput);
+        _aoTeclar = EventUtil.AsNonRenderingEventHandler<KeyboardEventArgs>(OnKeyDown);
+        _visivelAntes = IsVisible;
         await CarregarTudo();
 
         cts = new CancellationTokenSource();
@@ -2218,10 +2268,12 @@
                 int ciclo = 0;
                 while (await pollingTimer.WaitForNextTickAsync(cts.Token))
                 {
+                    if (!Circuito.Conectado) continue; // navegador desconectado: espera voltar
                     await InvokeAsync(async () =>
                     {
                         ciclo++;
-                        await ChatService.AtualizarPresencaAsync(UserState.CurrentUser ?? "", CodEmp);
+                        // Presença: já atualizada pelo MainLayout a cada 5 s (e lá respeita quem escolheu
+                        // ficar Offline; aqui forçava Online de novo a cada 4 s)
 
                         bool houveMudanca = false;
 
@@ -2248,7 +2300,9 @@
                             // resumo leve primeiro — igual ao Ticket
                             var resumo = await ChatService.ResumoMensagensAsync(conversaSelecionada.Codigo, CodEmp);
 
-                            if (resumo.Total != mensagens.Count || resumo.UltimoCodigo != _ultimoCodigoMensagem)
+                            // Antes comparava com o total da tela e com um código que só era atualizado quando chegava
+                            // mensagem de outra pessoa: recarregava a conversa inteira a cada 4 s, sem parar.
+                            if (resumo != _resumoAtual)
                             {
                                 var antes = mensagens.Select(m => m.Codigo).ToHashSet();
                                 await CarregarMensagens(false);
@@ -2276,12 +2330,16 @@
                                         await CarregarTudo(false);
                                     }
                                 }
-                                else if (resumo.Total != mensagens.Count)
+                                else
                                 {
                                     // houve exclusão ou atualização de reação
                                     houveMudanca = true;
-                                    _ultimoCodigoMensagem = resumo.UltimoCodigo;
                                 }
+                            }
+                            // minha última mensagem ainda sem ✓✓ azul: confere a leitura a cada 8 s
+                            else if (ciclo % 2 == 0 && mensagens.LastOrDefault(m => m.MinhaMensagem) is { Lida: false })
+                            {
+                                await CarregarMensagens(false);
                             }
 
                             var digitandoAntes = quemEstaDigitando.ToList();
@@ -2399,7 +2457,17 @@
 
         var usuarioAtual = UserState.CurrentUser?.Trim() ?? "";
         var antes = mensagens.ToList();
-        mensagens = await ChatService.ObterMensagensAsync(conversaSelecionada.Codigo, usuarioAtual, CodEmp);
+        var codConversa = conversaSelecionada.Codigo;
+        // Só as últimas mensagens (antes vinha a conversa inteira). Com mensagens na tela,
+        // atualiza da mais antiga mostrada em diante: novas, leitura, reações e exclusões.
+        var lista = antes.Count > 0
+            ? await ChatService.ObterMensagensFaixaAsync(codConversa, usuarioAtual, CodEmp, null, antes.Min(m => m.Codigo), 500, false)
+            : await ChatService.ObterMensagensFaixaAsync(codConversa, usuarioAtual, CodEmp, null, null, PaginaMsgs, false);
+        if (conversaSelecionada?.Codigo != codConversa) return; // trocou de conversa no meio do caminho
+        mensagens = lista;
+        _resumoAtual = await ChatService.ResumoMensagensAsync(codConversa, CodEmp);
+        _ultimoCodigoMensagem = _resumoAtual.UltimoCodigo;
+        temAnteriores = _resumoAtual.Total > mensagens.Count;
 
         // notificações apenas por mensagens novas (não na primeira carga)
         if (antes.Any())
@@ -2459,6 +2527,9 @@
         codigosJaNotificados.Clear();
         resultadosBusca.Clear();
         mensagens.Clear();
+        _acoes.Clear();
+        temAnteriores = false;
+        _resumoAtual = default;
         _ultimoCodigoMensagem = 0;
 
         await ChatService.MarcarConversaComoLidaAsync(conv.Codigo, UserState.CurrentUser ?? "", CodEmp);
@@ -2592,22 +2663,95 @@
 
         var texto = mensagem.Trim();
         mensagem = "";
+        var resposta = mensagemRespondendo;
+        mensagemRespondendo = null;
+
+        // limpa o campo na hora (o envio segue em seguida)
+        try { await JS.InvokeVoidAsync("eval", "var t=document.getElementById('ct-textarea');if(t)t.value='';"); } catch { }
 
         await ChatService.EnviarMensagemAsync(
             conversaSelecionada.Codigo,
             UserState.CurrentUser ?? "",
             texto, CodEmp,
-            respostaCodigo: mensagemRespondendo?.Codigo,
-            respostaUsuario: mensagemRespondendo?.Usuario,
-            respostaTexto: mensagemRespondendo?.Texto);
+            respostaCodigo: resposta?.Codigo,
+            respostaUsuario: resposta?.Usuario,
+            respostaTexto: resposta?.Texto);
 
-        mensagemRespondendo = null;
-        await PararDigitando();
+        // mostra a mensagem: busca só o que entrou depois da última da tela
+        await AnexarNovasAsync();
+        // o resto não segura a mensagem na tela
+        _ = PararDigitandoSeguroAsync();
+        _ = AtualizarListasAsync();
+    }
 
-        await JS.InvokeVoidAsync("eval",
-        "var t=document.getElementById('ct-textarea');if(t)t.value='';");
-        await CarregarMensagens();
-        await CarregarTudo(false);
+    private async Task PararDigitandoSeguroAsync()
+    {
+        try { await PararDigitando(); } catch { }
+    }
+
+    private Task AtualizarListasAsync() => InvokeAsync(async () =>
+    {
+        try { await CarregarTudo(false); StateHasChanged(); } catch { }
+    });
+
+    /// <summary>Busca só as mensagens depois da última da tela (envio sem recarregar a conversa toda).</summary>
+    private async Task AnexarNovasAsync()
+    {
+        if (conversaSelecionada == null) return;
+        var cod = conversaSelecionada.Codigo;
+        try
+        {
+            var ultimo = mensagens.Count > 0 ? mensagens.Max(m => m.Codigo) : 0;
+            var novas = await ChatService.ObterMensagensFaixaAsync(cod, UserState.CurrentUser?.Trim() ?? "", CodEmp, null, ultimo + 1, 50, false);
+            if (conversaSelecionada?.Codigo != cod) return;
+            if (novas.Count > 0)
+            {
+                var vistos = mensagens.Select(m => m.Codigo).ToHashSet();
+                mensagens = mensagens.Concat(novas.Where(n => !vistos.Contains(n.Codigo))).ToList();
+            }
+            _resumoAtual = await ChatService.ResumoMensagensAsync(cod, CodEmp);
+            _ultimoCodigoMensagem = _resumoAtual.UltimoCodigo;
+        }
+        catch
+        {
+            await CarregarMensagens();
+            return;
+        }
+        StateHasChanged();
+        if (!mostrarBuscaMsgs)
+        {
+            await Task.Delay(60);
+            await ScrollParaFinalAsync();
+        }
+    }
+
+    private async Task CarregarAnteriores()
+    {
+        if (conversaSelecionada == null || carregandoAnteriores || mensagens.Count == 0) return;
+        var cod = conversaSelecionada.Codigo;
+        carregandoAnteriores = true;
+        try
+        {
+            var posicao = await JS.InvokeAsync<double[]>("eval",
+                "(function(){var e=document.querySelector('.ct-msgs');return e?[e.scrollTop,e.scrollHeight]:[0,0];})()");
+            var antigas = await ChatService.ObterMensagensFaixaAsync(cod, UserState.CurrentUser?.Trim() ?? "", CodEmp,
+                mensagens.Min(m => m.Codigo), null, PaginaMsgs, false);
+            if (conversaSelecionada?.Codigo != cod) return;
+            mensagens = antigas.Concat(mensagens).ToList();
+            temAnteriores = _resumoAtual.Total > mensagens.Count && antigas.Count > 0;
+            carregandoAnteriores = false;
+            StateHasChanged();
+            await Task.Delay(30);
+            // mantém na tela a mesma mensagem que estava (não pula para o topo)
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            await JS.InvokeVoidAsync("eval",
+                $"(function(){{var e=document.querySelector('.ct-msgs');if(e)e.scrollTop={posicao[0].ToString(ci)}+(e.scrollHeight-{posicao[1].ToString(ci)});}})()");
+        }
+        catch (Exception ex)
+        {
+            try { await JS.InvokeVoidAsync("crmToast", "Não foi possível carregar as anteriores: " + ex.Message, "danger"); } catch { }
+        }
+        finally { carregandoAnteriores = false; }
     }
 
     private async Task ExcluirMensagem(ChatInternoMensagemModel msg)
@@ -2662,10 +2806,14 @@
     }
 
     // ── Keyboard ───────────────────────────────────
+    // Tecla no campo (não redesenha sozinho): só o Enter muda a tela
     private async Task OnKeyDown(KeyboardEventArgs e)
     {
         if (e.Key == "Enter" && !e.ShiftKey)
+        {
             await EnviarMensagem();
+            StateHasChanged();
+        }
     }
 
     // ── Upload / Paste ─────────────────────────────
@@ -2771,7 +2919,7 @@
                 arquivoTamanho: tamanho);
 
             uploadPct = 100; StateHasChanged();
-            await CarregarMensagens();
+            await AnexarNovasAsync();
         }
         catch (Exception ex)
         {
@@ -2921,17 +3069,19 @@
             _dotNetRef = DotNetObjectReference.Create(this);
         }
 
-        if (conversaSelecionada != null)
+        // Liga o colar print uma vez por conversa aberta (antes era a cada desenho = uma ida ao navegador por tecla)
+        if (conversaSelecionada != null && _colarLigadoConversa != conversaSelecionada.Codigo)
         {
             try
             {
                 // Função em wwwroot/js/paste-image.js (carregado em todas as páginas)
-                await JS.InvokeAsync<bool>(
+                if (await JS.InvokeAsync<bool>(
                     "ligarColarImagemChat",
                     "ct-textarea",
                     _dotNetRef,
                     nameof(ReceberImagemColada)
-                );
+                ))
+                    _colarLigadoConversa = conversaSelecionada.Codigo;
             }
             catch (Exception ex)
             {
@@ -2944,7 +3094,10 @@
     protected override async Task OnParametersSetAsync()
     {
         // Quando a aba se torna visível, marca a conversa aberta como lida imediatamente
-        if (IsVisible && conversaSelecionada != null)
+        // (só na troca de escondida → visível; antes rodava a cada desenho da tela de abas)
+        bool ficouVisivel = IsVisible && !_visivelAntes;
+        _visivelAntes = IsVisible;
+        if (ficouVisivel && conversaSelecionada != null)
         {
             await ChatService.MarcarConversaComoLidaAsync(
                 conversaSelecionada.Codigo, UserState.CurrentUser ?? "", CodEmp);

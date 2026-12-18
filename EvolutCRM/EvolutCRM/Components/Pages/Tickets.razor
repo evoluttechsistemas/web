@@ -10,6 +10,7 @@
 @inject EvolutCRM.Services.TicketService TicketService
 @inject EvolutCRM.Services.TicketClassificacaoService TicketClassificacaoService
 @inject EvolutCRM.Services.UserState UserState
+@inject EvolutCRM.Services.CircuitoEstado Circuito
 @inject EvolutCRM.Services.AdminService AdminService
 @inject NavigationManager Nav
 @inject TicketNotificationState TicketNotify
@@ -2726,7 +2727,7 @@
             while (_refreshTimer != null && await _refreshTimer.WaitForNextTickAsync())
             {
 
-                if (!_paginaVisivel || Abas.RotaAtiva != "tickets") continue;
+                if (!_paginaVisivel || Abas.RotaAtiva != "tickets" || !Circuito.Conectado) continue;
 
                 await InvokeAsync(async () =>
                 {

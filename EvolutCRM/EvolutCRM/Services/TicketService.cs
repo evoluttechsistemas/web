@@ -293,7 +293,30 @@ ORDER BY
         /// só traz os tickets que podem gerar aviso (novos ou aguardando resposta do atendente)
         /// e sem as colunas que só a tela de Tickets usa (aprovação e foto do cliente).
         /// </summary>
+        // Desempenho: a lista de notificação é igual para todos os usuários da empresa.
+        // Antes cada pessoa logada rodava esta consulta pesada a cada 5 s; agora roda no máximo
+        // uma vez a cada 4 s por empresa e todos recebem uma cópia.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTime Quando, Task<List<TicketChamadoCModel>> Tarefa)> _cacheNotificacao = new();
+        private static readonly Func<object, object> _clonar =
+            (Func<object, object>)Delegate.CreateDelegate(typeof(Func<object, object>),
+                typeof(object).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!);
+
         public async Task<List<TicketChamadoCModel>> ListarChamadosParaNotificacaoAsync()
+        {
+            var emp = CodEmpAtual;
+            var agora = DateTime.UtcNow;
+            if (!_cacheNotificacao.TryGetValue(emp, out var item) || agora - item.Quando > TimeSpan.FromSeconds(4) || item.Tarefa.IsFaulted || item.Tarefa.IsCanceled)
+            {
+                var nova = (agora, ConsultarChamadosParaNotificacaoAsync(emp));
+                item = _cacheNotificacao.AddOrUpdate(emp, nova, (_, velho) =>
+                    agora - velho.Quando > TimeSpan.FromSeconds(4) || velho.Tarefa.IsFaulted || velho.Tarefa.IsCanceled ? nova : velho);
+            }
+            var compartilhada = await item.Tarefa;
+            // cópia para cada tela (quem mexer num item não altera a lista dos outros)
+            return compartilhada.Select(t => (TicketChamadoCModel)_clonar(t)).ToList();
+        }
+
+        private async Task<List<TicketChamadoCModel>> ConsultarChamadosParaNotificacaoAsync(int codEmp)
         {
             var lista = new List<TicketChamadoCModel>();
 
@@ -368,7 +391,7 @@ ORDER BY
     ISNULL(T.DataHoraUltimaGravacao, T.DataHoraAbertura) DESC";
 
             using var cmd = new SqlCommand(sql, con);
-            AddCodEmp(cmd);
+            AddCodEmp(cmd, codEmp);
             using var rd = await cmd.ExecuteReaderAsync();
 
             while (await rd.ReadAsync())
@@ -1534,6 +1557,27 @@ WHERE T.Codigo = @Id AND T.CodEmp = @CodEmp
             cmd.Parameters.AddWithValue("@Cod", codCliente);
             var result = await cmd.ExecuteScalarAsync();
             return result?.ToString() ?? "Cliente não encontrado";
+        }
+
+        /// <summary>
+        /// "Impressão digital" do histórico (quantidade + soma de verificação de texto, status ✓✓,
+        /// edição, exclusão, agenda e transcrição), sem trazer as mensagens. O ticket aberto usa para
+        /// saber se precisa recarregar o histórico (antes recarregava tudo a cada 30 s).
+        /// </summary>
+        public async Task<string> AssinaturaHistoricoAsync(int codTicket)
+        {
+            using var con = new SqlConnection(_conn);
+            await con.OpenAsync();
+            using var cmd = new SqlCommand(@"
+SELECT CONVERT(varchar(20), COUNT(1)) + ':' + CONVERT(varchar(20), ISNULL(CHECKSUM_AGG(CHECKSUM(
+       Codigo, Anotacao, CaminhoImagem, NovaAgenda, DataHoraAgenda, AgendaResolvida, UltimaNotificacaoAgenda,
+       NotificarAgenda, StatusWhatsApp, Alterado, MensagemExcluida, TranscricaoAudio, AudioTranscrito, Interno)), 0))
+FROM TicketChamadoD
+WHERE CodTicketChamadoC = @Id AND CodEmp = @CodEmp
+  AND ISNULL(StatusWhatsApp, '') <> 'ia_processing'", con);
+            cmd.Parameters.AddWithValue("@Id", codTicket);
+            AddCodEmp(cmd);
+            return (await cmd.ExecuteScalarAsync())?.ToString() ?? "";
         }
 
         public async Task<List<TicketChamadoDModel>> BuscarHistoricoAsync(int id)

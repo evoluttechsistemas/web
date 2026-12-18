@@ -3,6 +3,8 @@
 @inject IJSRuntime JS
 @inject EvolutCRM.Services.UserState UserState
 @inject EvolutCRM.Services.LigacaoService Ligacao
+@inject EvolutCRM.Abas.AbaService Abas
+@implements IDisposable
 @using System.Net.Http.Json
 @using System.Text.Json
 
@@ -666,9 +668,12 @@
     private int CodEmpAtual => UserState.CurrentCompanyId > 0 ? UserState.CurrentCompanyId : 2;
 
     // No WhatsAppConexoes.razor — linha do Http:
-    private HttpClient Http => new HttpClient { BaseAddress = new Uri(Nav.BaseUri) };
+    // Um cliente só para a tela (antes criava 2 novos a cada 3 s)
+    private HttpClient? _http;
+    private HttpClient Http => _http ??= new HttpClient { BaseAddress = new Uri(Nav.BaseUri) };
 
     private System.Threading.Timer? _timerPolling;
+    private volatile bool _atualizandoTela;
 
     // ── Ciclo de vida ──────────────────────────────────────
     protected override async Task OnInitializedAsync()
@@ -679,12 +684,23 @@
         // Polling a cada 3s para atualizar QR e status em tempo real
         _timerPolling = new System.Threading.Timer(async _ =>
         {
-            await InvokeAsync(async () =>
+            if (_atualizandoTela) return;
+            // Outra aba na frente: não consulta (volta a atualizar em até 3 s ao abrir esta tela)
+            var rota = Abas.RotaAtiva ?? "";
+            if (rota.Length > 0 && !rota.StartsWith("whatsapp-conexoes", StringComparison.OrdinalIgnoreCase))
+                return;
+            _atualizandoTela = true;
+            try
             {
-                await AtualizarInstanciasComQr();
-                await VerificarStatusServico(); // dentro do InvokeAsync para atualizar a UI
-                StateHasChanged();
-            });
+                await InvokeAsync(async () =>
+                {
+                    await AtualizarInstanciasComQr();
+                    await VerificarStatusServico(); // dentro do InvokeAsync para atualizar a UI
+                    StateHasChanged();
+                });
+            }
+            catch { }
+            finally { _atualizandoTela = false; }
         }, null, 3000, 3000);
     }
 
@@ -1069,9 +1085,13 @@
         _ => "○ Desconectado"
     };
 
+    // Antes faltava o @implements IDisposable: o Dispose nunca rodava e o timer seguia
+    // consultando a cada 3 s mesmo depois de fechar a aba
     public void Dispose()
     {
         _timerPolling?.Dispose();
+        _timerPolling = null;
+        _http?.Dispose();
     }
 
     private async Task VerificarStatusServico()

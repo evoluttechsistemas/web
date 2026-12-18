@@ -34,7 +34,8 @@ public sealed partial class EvolutVpnService
         SET @obj=OBJECT_ID(N'dbo.'+QUOTENAME(@Tabela),N'U');
         SELECT t.name Tabela,c.name Nome,ty.name Tipo,
           CONVERT(bit,CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END) Chave,
-          CONVERT(bit,CASE WHEN c.is_identity=0 AND c.is_computed=0 AND c.system_type_id<>189 THEN 1 ELSE 0 END) Editavel,CONVERT(int,c.max_length) Bytes
+          CONVERT(bit,CASE WHEN c.is_identity=0 AND c.is_computed=0 AND c.system_type_id<>189 THEN 1 ELSE 0 END) Editavel,CONVERT(int,c.max_length) Bytes,
+          CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM sys.foreign_key_columns f WHERE f.parent_object_id=c.object_id AND f.parent_column_id=c.column_id) THEN 1 ELSE 0 END) Vinculo
         FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id
         JOIN sys.columns c ON c.object_id=t.object_id
         JOIN sys.types ty ON ty.user_type_id=c.user_type_id

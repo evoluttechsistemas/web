@@ -3,6 +3,7 @@
 @inject EvolutVpnService Vpn
 @inject UserState Estado
 @inject ILogger<EvolutVPN> Logger
+@inject IJSRuntime JS
 
 <PageTitle>EvolutVPN | Help</PageTitle>
 @if(consulta is not null && painel?.Query==true && painel.Itens.Any(i=>i.Id==consulta.Id && i.Codigo==consulta.Codigo && i.Registrado && !i.Bloqueio)){
@@ -67,12 +68,27 @@
         <p role="status">@mensagem</p>
         @if (instalacao.Length > 0 && painel.Editar)
         {
-            <section class="aviso">
-                <strong>Código de instalação · @alvo</strong>
-                <p>Uso único em até 10 minutos. Envie por canal seguro. Gerar outro código invalida o anterior.</p>
-                <input style="width:100%;font-family:monospace" aria-label="Código de instalação" readonly value="@instalacao" />
-                <button @onclick="Ocultar">Ocultar código</button>
-            </section>
+            <div class="codigo-fundo" @onclick="Ocultar" @onkeydown="TeclaCodigo" tabindex="-1">
+                <div class="codigo-modal" role="dialog" aria-modal="true" aria-labelledby="codigo-titulo" @onclick:stopPropagation="true">
+                    <div class="codigo-topo">
+                        <div>
+                            <small>Código de instalação</small>
+                            <h2 id="codigo-titulo">@alvo</h2>
+                        </div>
+                        <button type="button" class="codigo-fechar" aria-label="Fechar" @onclick="Ocultar">&times;</button>
+                    </div>
+                    <div class="codigo-corpo">
+                        <code class="codigo-valor" aria-label="Código de instalação">@instalacao</code>
+                        <button type="button" class="codigo-copiar @(copiado ? "ok" : "")" @onclick="CopiarCodigo">
+                            @(copiado ? "✓ Copiado" : "Copiar código")
+                        </button>
+                        <p>Uso único em até 10 minutos. Envie por canal seguro. Gerar outro código invalida o anterior.</p>
+                    </div>
+                    <div class="codigo-rodape">
+                        <button type="button" @onclick="Ocultar">Fechar</button>
+                    </div>
+                </div>
+            </div>
         }
         <section class="lista">
             <div class="linha topo">
@@ -390,7 +406,21 @@
         detalheId=detalheId==id?0:id;
     }
     bool removendo, excluindo;
-    void Ocultar() { instalacao=alvo=""; confirmarId=0; removendo=false; excluindo=false; }
+    void Ocultar() { instalacao=alvo=""; confirmarId=0; removendo=false; excluindo=false; copiado=false; }
+    bool copiado;
+    void TeclaCodigo(KeyboardEventArgs e) { if (e.Key == "Escape") Ocultar(); }
+    async Task CopiarCodigo()
+    {
+        var texto = System.Text.Json.JsonSerializer.Serialize(instalacao);
+        try
+        {
+            // área de transferência; se o navegador recusar, usa o jeito antigo (selecionar + copiar)
+            copiado = await JS.InvokeAsync<bool>("eval",
+                $"(async()=>{{try{{await navigator.clipboard.writeText({texto});return true;}}catch(e){{var t=document.createElement('textarea');t.value={texto};t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();var ok=document.execCommand('copy');t.remove();return ok;}}}})()");
+        }
+        catch { copiado = false; }
+        if (!copiado) mensagem = "Não foi possível copiar automaticamente. Selecione o código e use Ctrl+C.";
+    }
     void PrepararExclusao(EvolutVpnService.Equipamento d)
     {
         Ocultar();

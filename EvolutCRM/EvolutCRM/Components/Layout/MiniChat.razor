@@ -6,6 +6,7 @@
 @inject ChatInternoNotificationState ChatNotify
 @inject MiniChatState MiniChatEstado
 @inject UserState UserState
+@inject EvolutCRM.Services.CircuitoEstado Circuito
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
@@ -44,6 +45,12 @@
         }
         else
         {
+            @if (_temAnteriores)
+            {
+                <button type="button" class="mc-anteriores" disabled="@_carregandoAnteriores" @onclick="CarregarAnterioresAsync">
+                    @(_carregandoAnteriores ? "Carregando..." : "Carregar mensagens anteriores")
+                </button>
+            }
             DateTime? diaAnterior = null;
             foreach (var msg in _mensagens)
             {
@@ -54,7 +61,7 @@
                 }
 
                 <div class="mc-linha @(msg.MinhaMensagem ? "minha" : "")">
-                    <button type="button" class="mc-responder" title="Responder" aria-label="Responder esta mensagem" @onclick="() => IniciarResposta(msg)">
+                    <button type="button" class="mc-responder" title="Responder" aria-label="Responder esta mensagem" @onclick="Responder(msg)">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></svg>
                     </button>
                     <div class="mc-bolha">
@@ -181,10 +188,10 @@
         <input class="mc-input" id="@_idInput" style="@(_gravando ? "display:none" : "")"
                placeholder="@(_gravandoTela ? "Gravando tela… clique em ■ para parar" : "Digite uma mensagem ou cole um print (Ctrl+V)...")"
                autocomplete="off"
-               @bind="_texto" @bind:event="oninput"
-               @onkeydown="OnTeclaAsync" />
+               @oninput="_aoDigitar"
+               @onkeydown="_aoTeclar" />
         <button type="button" class="mc-enviar" title="@(_gravando ? "Enviar áudio" : "Enviar")"
-                disabled="@(_enviando || _gravandoTela || (!_gravando && _videoGravado == null && string.IsNullOrWhiteSpace(_texto)))"
+                disabled="@(_enviando || _gravandoTela)"
                 @onclick="() => _gravando ? EnviarAudioAsync() : EnviarTextoAsync()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>
         </button>
@@ -306,6 +313,9 @@
         text-align: center;
     }
 
+    .mc-anteriores { display: block; margin: 0 auto 8px; padding: 4px 12px; border: 1px solid #b9dfe3; border-radius: 999px;
+        background: #F0FEFD; color: #156494; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .mc-anteriores:hover:not(:disabled) { background: #0196AA; color: #fff; }
     .mc-dia {
         align-self: center;
         margin: 6px 0 4px;
@@ -617,6 +627,15 @@
     private (int Total, int UltimoCodigo) _resumo;
     private bool _carregandoPrimeira = true;
     private bool _carregando;
+    // Desempenho: só as últimas mensagens; as anteriores sob demanda
+    private const int PaginaMsgs = 100;
+    private bool _temAnteriores;
+    private bool _carregandoAnteriores;
+    private bool _colarLigado;
+    private int _ciclo;
+    private Action<ChangeEventArgs> _aoDigitar = default!;
+    private Func<KeyboardEventArgs, Task> _aoTeclar = default!;
+    private readonly Dictionary<int, Action> _responder = new();
     private bool _leituraPendente;
 
     private async Task<bool> EmUsoAsync()
@@ -646,6 +665,9 @@
 
     protected override void OnInitialized()
     {
+        // Digitar não redesenha a janela (antes cada letra redesenhava todas as mensagens)
+        _aoDigitar = EventUtil.AsNonRenderingEventHandler<ChangeEventArgs>(e => _texto = e.Value?.ToString() ?? "");
+        _aoTeclar = EventUtil.AsNonRenderingEventHandler<KeyboardEventArgs>(OnTeclaAsync);
         _cts = new CancellationTokenSource();
         _timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
         _ = LoopAsync(_cts.Token);
@@ -658,6 +680,8 @@
             _codCarregado = CodConversa;
             MiniChatEstado.DefinirAberta(CodConversa);
             _mensagens = new();
+            _responder.Clear();
+            _temAnteriores = false;
             _respondendo = null;
             _carregandoPrimeira = true;
             _erro = null;
@@ -670,14 +694,18 @@
     {
         // Colar print (Ctrl+V) no campo: função em wwwroot/js/paste-image.js.
         // Chamado a cada render porque o campo pode ser recriado; o JS liga o evento uma vez só.
-        try
+        // Liga uma vez só (antes era a cada desenho = uma ida ao navegador por tecla)
+        if (!_colarLigado)
         {
-            _ref ??= DotNetObjectReference.Create(this);
-            await JS.InvokeAsync<bool>("ligarColarImagemChat", _idInput, _ref, nameof(ReceberImagemColada));
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[MiniChat] Não ligou o colar imagem: {ex.Message}");
+            try
+            {
+                _ref ??= DotNetObjectReference.Create(this);
+                _colarLigado = await JS.InvokeAsync<bool>("ligarColarImagemChat", _idInput, _ref, nameof(ReceberImagemColada));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[MiniChat] Não ligou o colar imagem: {ex.Message}");
+            }
         }
 
         if (_rolarParaFim)
@@ -706,7 +734,7 @@
         {
             while (_timer != null && await _timer.WaitForNextTickAsync(token))
             {
-                if (_codCarregado <= 0 || _carregando) continue;
+                if (_codCarregado <= 0 || _carregando || !Circuito.Conectado) continue;
 
                 try
                 {
@@ -715,7 +743,11 @@
                         await InvokeAsync(CarregarAsync);
 
                     var resumo = await ChatService.ResumoMensagensAsync(_codCarregado, CodEmp);
+                    _ciclo++;
                     if (resumo != _resumo)
+                        await InvokeAsync(CarregarAsync);
+                    // minha última mensagem ainda sem ✓✓ azul: confere a leitura a cada 6 s
+                    else if (_ciclo % 2 == 0 && _mensagens.LastOrDefault(m => m.MinhaMensagem) is { Lida: false })
                         await InvokeAsync(CarregarAsync);
                 }
                 catch { /* falha momentânea: tenta no próximo ciclo */ }
@@ -735,11 +767,16 @@
             var cod = _codCarregado;
             var qtdAntes = _mensagens.Count;
 
-            var lista = await ChatService.ObterMensagensAsync(cod, Eu, CodEmp);
+            // Só as últimas mensagens (antes vinha a conversa inteira, centenas de mensagens).
+            // Com mensagens na tela, atualiza da mais antiga mostrada em diante (novas, leitura, exclusões).
+            var lista = _mensagens.Count > 0
+                ? await ChatService.ObterMensagensFaixaAsync(cod, Eu, CodEmp, null, _mensagens.Min(m => m.Codigo), 500, false)
+                : await ChatService.ObterMensagensFaixaAsync(cod, Eu, CodEmp, null, null, PaginaMsgs, false);
             if (cod != _codCarregado) return; // trocou de conversa no meio do caminho
 
             _mensagens = lista;
             _resumo = await ChatService.ResumoMensagensAsync(cod, CodEmp);
+            _temAnteriores = _resumo.Total > _mensagens.Count;
 
             // Janela aberta E a pessoa olhando (HELP em foco): marca como lida.
             // Minimizado ou atrás de outro programa, fica não lida para o aviso sair.
@@ -772,15 +809,86 @@
         StateHasChanged();
     }
 
+    // Tecla no campo (não redesenha sozinho): só Enter e Esc mudam a tela
     private async Task OnTeclaAsync(KeyboardEventArgs e)
     {
         if (e.Key == "Enter" && !e.ShiftKey)
+        {
             await EnviarTextoAsync();
+            StateHasChanged();
+        }
         else if (e.Key == "Escape")
         {
-            if (_respondendo != null) _respondendo = null;
+            if (_respondendo != null) { _respondendo = null; StateHasChanged(); }
             else await Fechar();
         }
+    }
+
+    private async Task DefinirCampoAsync(string valor)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("eval",
+                $"var e=document.getElementById('{_idInput}');if(e)e.value={System.Text.Json.JsonSerializer.Serialize(valor)};");
+        }
+        catch { }
+    }
+
+    /// <summary>Busca só as mensagens depois da última da tela (envio: não recarrega a conversa toda).</summary>
+    private async Task AnexarNovasAsync()
+    {
+        var cod = _codCarregado;
+        if (cod <= 0) return;
+        try
+        {
+            var ultimo = _mensagens.Count > 0 ? _mensagens.Max(m => m.Codigo) : 0;
+            var novas = await ChatService.ObterMensagensFaixaAsync(cod, Eu, CodEmp, null, ultimo + 1, 50, false);
+            if (cod != _codCarregado) return;
+            if (novas.Count > 0)
+            {
+                var vistos = _mensagens.Select(m => m.Codigo).ToHashSet();
+                _mensagens = _mensagens.Concat(novas.Where(n => !vistos.Contains(n.Codigo))).ToList();
+                _rolarParaFim = true;
+            }
+            _resumo = await ChatService.ResumoMensagensAsync(cod, CodEmp);
+        }
+        catch { await CarregarAsync(); return; }
+        StateHasChanged();
+    }
+
+    private async Task CarregarAnterioresAsync()
+    {
+        var cod = _codCarregado;
+        if (cod <= 0 || _carregandoAnteriores || _mensagens.Count == 0) return;
+        _carregandoAnteriores = true;
+        try
+        {
+            var altura = await JS.InvokeAsync<double[]>("eval",
+                $"(function(){{var e=document.getElementById('{_idCorpo}');return e?[e.scrollTop,e.scrollHeight]:[0,0];}})()");
+            var antigas = await ChatService.ObterMensagensFaixaAsync(cod, Eu, CodEmp, _mensagens.Min(m => m.Codigo), null, PaginaMsgs, false);
+            if (cod != _codCarregado) return;
+            _mensagens = antigas.Concat(_mensagens).ToList();
+            _temAnteriores = _resumo.Total > _mensagens.Count && antigas.Count > 0;
+            _carregandoAnteriores = false;
+            StateHasChanged();
+            await Task.Delay(30);
+            // mantém na tela a mesma mensagem que estava (não pula para o topo)
+            await JS.InvokeVoidAsync("eval",
+                $"(function(){{var e=document.getElementById('{_idCorpo}');if(e)e.scrollTop={altura[0].ToString(System.Globalization.CultureInfo.InvariantCulture)}+(e.scrollHeight-{altura[1].ToString(System.Globalization.CultureInfo.InvariantCulture)});}})()");
+        }
+        catch (Exception ex) { _erro = "Não foi possível carregar as anteriores: " + ex.Message; }
+        finally { _carregandoAnteriores = false; }
+    }
+
+    private Action Responder(ChatInternoMensagemModel msg)
+    {
+        if (!_responder.TryGetValue(msg.Codigo, out var a))
+        {
+            int cod = msg.Codigo;
+            a = () => { var m = _mensagens.FirstOrDefault(x => x.Codigo == cod); if (m != null) IniciarResposta(m); };
+            _responder[cod] = a;
+        }
+        return a;
     }
 
     // ── Gravação de tela (mesmo fluxo do ticket: grava → para → fica anexada → Enviar) ──
@@ -852,6 +960,7 @@
         _enviando = true;
         _erro = null;
         _texto = "";
+        await DefinirCampoAsync("");
 
         try
         {
@@ -864,6 +973,7 @@
             {
                 _erro = "Mensagem não enviada (conversa encerrada ou você não participa dela).";
                 _texto = texto;
+                await DefinirCampoAsync(texto);
             }
             else
                 _respondendo = null;
@@ -872,13 +982,14 @@
         {
             _erro = "Erro ao enviar: " + ex.Message;
             _texto = texto;
+            await DefinirCampoAsync(texto);
         }
         finally
         {
             _enviando = false;
         }
 
-        await CarregarAsync();
+        await AnexarNovasAsync();
         _focar = true;
     }
 
@@ -960,7 +1071,7 @@
             _enviandoArquivo = false;
         }
 
-        await CarregarAsync();
+        await AnexarNovasAsync();
         _focar = true;
     }
 

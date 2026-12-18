@@ -6,7 +6,8 @@ namespace EvolutCRM.Services;
 // Apenas a árvore reconstruída abaixo vira SQL. Nenhum trecho livre do editor é executado.
 internal sealed class QueryComando
 {
-    internal sealed record Campo(string Tabela,string Nome,string Tipo,bool Chave,bool Editavel,int Bytes=0);
+    /// <param name="Vinculo">Coluna com chave estrangeira de verdade no banco da loja (FOREIGN KEY).</param>
+    internal sealed record Campo(string Tabela,string Nome,string Tipo,bool Chave,bool Editavel,int Bytes=0,bool Vinculo=false);
     internal enum Acao { Consultar, Alterar, Excluir }
     internal Acao Operacao {get;private set;}
     internal string Tabela {get;private set;}="";
@@ -109,8 +110,10 @@ internal sealed class QueryComando
             Exigir("SET");
             do{
                 var c=Obter(Nome());
-                if(!c.Editavel||c.Chave||c.Nome.StartsWith("Cod",StringComparison.OrdinalIgnoreCase))
-                    throw Erro("Chaves, vínculos e colunas protegidas não podem ser alterados.");
+                // Bloqueia só chave primária, identidade/calculada e vínculo de verdade (FOREIGN KEY).
+                // Antes bloqueava qualquer coluna que começasse com "Cod" (ex.: CodCSTIBSCBC, CodTributacao).
+                if(!c.Editavel||c.Chave||c.Vinculo)
+                    throw Erro($"A coluna {c.Nome} não pode ser alterada pela Query ({(c.Chave?"chave primária":c.Vinculo?"vínculo com outra tabela":"identidade ou calculada")}).");
                 Exigir("=");
                 if(!Mudancas.TryAdd(c.Nome,Atual))throw Erro("Coluna repetida.");
                 definir.Add(Id(c.Nome)+" = "+Valor(true));
