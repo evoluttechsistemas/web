@@ -1,0 +1,13 @@
+.mapa-erp {border-top:4px solid #0196AA; background:#F0FEFD; padding:20px; margin:16px 0; border-radius:10px}
+h2,h3 {color:#156494; margin:0 0 10px; font-size:20px}
+.barra {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.barra input,.barra select {flex:1;min-width:190px}
+.paineis {display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:18px}
+.opcao,.detalhe {background:white;border:1px solid #c7e6ea;border-radius:8px; padding:12px;overflow-wrap:anywhere}
+.opcao {width:100%;text-align:left;margin-bottom:4px;color:#156494}
+.opcao:hover,.opcao[aria-pressed=true] {border-color:#0196AA;box-shadow:inset 4px 0 #0196AA}
+small {display:block;color:#486375}
+label {display:block;margin:16px 0}
+label input,label select {display:block;width:100%;margin-top:6px}
+button:disabled {opacity:.55;cursor:default}
+@media(max-width:780px){.paineis{grid-template-columns:1fr}}

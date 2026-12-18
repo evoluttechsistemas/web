@@ -106,6 +106,7 @@ builder.Services.AddScoped<AgenteComercialWhatsAppService>();
 builder.Services.AddHostedService<AgenteComercialWhatsAppWorker>();
 builder.Services.AddHttpClient<KHelpDeskApiService>();
 builder.Services.AddScoped<DocumentacaoService>();
+builder.Services.AddScoped<EvolutCRM.Services.MapaMenuErpService>();
 // Imagens de documentações e blog em arquivo (/uploads); no banco só o caminho
 builder.Services.AddSingleton<ImagemArmazenamentoService>();
 builder.Services.AddHostedService<MigracaoImagensService>(); // converte o que ainda está no banco (só em produção)

@@ -1,0 +1,197 @@
+@inject MapaMenuErpService Mapa
+@inject UserState Estado
+@inject NavigationManager Nav
+@inject ILogger<MapaMenuErp> Log
+
+<section class="mapa-erp">
+    <h2>Mapa do Menu ERP</h2>
+    @if (pronto)
+    {
+        <p>@Catalogo.Count(i => Documento(i) != null) vínculos · @Catalogo.Select(Documento).Where(d => d?.Publicado == "N").Select(d => d!.Codigo).Distinct().Count() rascunhos para revisar · @Catalogo.Count(i => i.Tipo == "Menu" && Documento(i) == null) opções do menu sem tutorial</p>
+    }
+    <p>Este mapa é para revisão da equipe. Vincular um tutorial não libera acesso no ERP nem ativa a IA.</p>
+    @if (aviso != null) { <p role="status"><strong>@aviso</strong></p> }
+    <div class="barra">
+        <input class="docs-input" placeholder="Buscar tela, caminho ou permissão" aria-label="Buscar no mapa" @bind="busca" @bind:event="oninput" @bind:after="Reiniciar" />
+        <select class="docs-select" aria-label="Situação" @bind="filtro" @bind:after="Reiniciar">
+            <option value="">Todos os registros</option>
+            <option value="rascunho">Rascunhos para revisar</option>
+            <option value="publicado">Tutoriais publicados</option>
+            <option value="faltando">Opções do menu sem tutorial</option>
+            <option value="pendente">Todos sem vínculo válido</option>
+            <option value="vinculado">Com documentação</option>
+            <option value="tela">Sem formulário associado</option>
+        </select>
+        <select class="docs-select" aria-label="Origem" @bind="tipo" @bind:after="Reiniciar">
+            <option value="">Todas as origens</option>
+            @foreach (var origem in Catalogo.Select(i => i.Tipo).Distinct())
+            {
+                <option value="@origem">@origem</option>
+            }
+        </select>
+        <button class="docs-btn" disabled="@ocupado" @onclick="Carregar">Recarregar</button>
+    </div>
+    <div class="paineis">
+        <div>
+            @foreach (var item in Filtrados.Skip(pagina * 8).Take(8))
+            {
+                <button class="opcao" aria-pressed="@(item == atual ? "true" : "false")" disabled="@ocupado" @onclick="() => Selecionar(item)">
+                    <strong>@item.Titulo</strong>
+                    <small>@item.Tipo · @(Documento(item)?.Publicado == "N" ? "Rascunho · " : "")@(Documento(item)?.Titulo ?? (links.ContainsKey(item.Evento) ? "Revisar vínculo" : "Sem vínculo"))</small>
+                </button>
+            }
+            <div class="barra">
+                <button class="docs-btn" disabled="@(pagina == 0)" @onclick="() => pagina--">Anterior</button>
+                <span>@Filtrados.Count() resultados</span>
+                <button class="docs-btn" disabled="@((pagina + 1) * 8 >= Filtrados.Count())" @onclick="() => pagina++">Próxima</button>
+            </div>
+        </div>
+        <div class="detalhe">
+            @if (atual is { } itemAtual)
+            {
+                <h3>@itemAtual.Titulo</h3>
+                <small>@itemAtual.Tipo · @(itemAtual.Evento.Contains(':') ? itemAtual.Arquivo : "Aplicacoes/Menu.cs") · linha @itemAtual.Linha</small>
+                @if (itemAtual.Caminho != "")
+                {
+                    <p><strong>@itemAtual.Caminho</strong></p>
+                }
+                <p>@itemAtual.Evento</p>
+                @if (itemAtual.Controles != "") { <small>@itemAtual.Controles</small> }
+                <strong>Telas detectadas</strong>
+                <p>@(itemAtual.Telas == "" ? "Sem formulário associado" : itemAtual.Telas)</p>
+                <details @key="itemAtual.Evento">
+                    <summary>Referências no código e permissões</summary>
+                    @if (!itemAtual.Evento.Contains(':')) { <p>@itemAtual.Arquivo</p> }
+                    @if (itemAtual.Referencias != "")
+                    {
+                        <strong>@(itemAtual.Evento.StartsWith("form:") ? "Referenciada por" : "Métodos auxiliares")</strong>
+                        <p>@itemAtual.Referencias</p>
+                    }
+                    <strong>Regras do menu e dos grupos</strong>
+                    <p>@(itemAtual.Regras == "" ? "Sem regra identificada no menu" : itemAtual.Regras)</p>
+                    <strong>Verificações no evento e nas telas</strong>
+                    <p>@(itemAtual.Verificacoes == "" ? "Nenhuma identificada" : itemAtual.Verificacoes)</p>
+                    <p>As verificações podem valer só para ações internas. Confirme o acesso no ERP antes de sugerir uma tela.</p>
+                </details>
+                <label>Tutorial público
+                    <select class="docs-select" @bind="codigo" disabled="@ocupado">
+                        <option value="0">Sem vínculo</option>
+                        @foreach (var doc in Publicos)
+                        {
+                            <option value="@doc.Codigo">@doc.Sistema · @doc.Titulo (#@doc.Codigo) @(doc.Publicado == "S" ? "" : "· Rascunho")</option>
+                        }
+                    </select>
+                </label>
+                @if (Publicos.FirstOrDefault(d => d.Codigo == codigo) is { } escolhido)
+                {
+                    <p>@escolhido.Descricao</p>
+                    <button class="docs-btn" @onclick="() => Editar(escolhido.Codigo)">Revisar tutorial</button>
+                }
+                <label>Permissão do ERP a conferir
+                    <input class="docs-input" maxlength="200" placeholder="Módulo e código, se conhecidos" @bind="referencia" disabled="@ocupado" />
+                </label>
+                <div class="barra">
+                    <button class="docs-btn primary" disabled="@(!pronto || ocupado || codigo == 0)" @onclick="() => Gravar(codigo)">Salvar vínculo</button>
+                    @if (links.ContainsKey(itemAtual.Evento))
+                    {
+                        <button class="docs-btn" disabled="@(!pronto || ocupado)" @onclick="() => Gravar(0)">Desvincular</button>
+                    }
+                </div>
+            }
+            else { <p>Selecione um registro para revisar a funcionalidade e vincular seu tutorial.</p> }
+        </div>
+    </div>
+</section>
+
+@code {
+    [Parameter] public List<DocumentacaoTutorialModel> Documentos { get; set; } = new();
+    private static readonly ItemMenuErp[] Catalogo = ItemMenuErp.Todos
+        .Where(i => !i.SomenteSuporte).ToArray();
+    private int empresa, pagina, codigo;
+    private string tipo = "", busca = "", filtro = "", referencia = "";
+    private string? aviso;
+    private bool pronto, ocupado;
+    private ItemMenuErp? atual;
+    private Dictionary<string,VinculoMenu> links = new();
+    private IEnumerable<DocumentacaoTutorialModel> Publicos => Documentos
+        .Where(d => d.CodEmp == empresa && d.Visibilidade == "P").OrderBy(d => d.Titulo);
+    private DocumentacaoTutorialModel? Documento(ItemMenuErp i) =>
+        links.TryGetValue(i.Evento, out var v) ? Documentos.FirstOrDefault(d =>
+            d.CodEmp == empresa && d.Visibilidade == "P" && d.Codigo == v.Tutorial) : null;
+    private IEnumerable<ItemMenuErp> Filtrados => Catalogo.Where(i =>
+        (tipo == "" || tipo == i.Tipo) && System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(
+            $"{i.Titulo} {Documento(i)?.Titulo} {i.Evento} {i.Telas} {i.Caminho} {i.Controles} {i.Regras} {i.Verificacoes} {i.Arquivo}", busca.Trim(),
+            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0
+        && (filtro switch {
+            "rascunho" => Documento(i)?.Publicado == "N",
+            "publicado" => Documento(i)?.Publicado == "S",
+            "faltando" => i.Tipo == "Menu" && Documento(i) == null,
+            "pendente" => Documento(i) == null,
+            "vinculado" => Documento(i) != null,
+            "tela" => i.Telas == "",
+            _ => true
+        })).OrderByDescending(i => Documento(i) != null).ThenBy(i => i.Titulo);
+
+    protected override async Task OnInitializedAsync()
+    {
+        empresa = Estado.CurrentCompanyId;
+        await Carregar();
+    }
+
+    private void Editar(int id) => Nav.NavigateTo($"/documentacoes/{id}");
+    private void Reiniciar() { pagina = 0; atual = null; }
+    private void Selecionar(ItemMenuErp item)
+    {
+        atual = item;
+        codigo = Documento(item)?.Codigo ?? 0;
+        referencia = links.GetValueOrDefault(item.Evento)?.Referencia ?? "";
+        if (pronto) aviso = null;
+    }
+
+    private async Task Carregar()
+    {
+        ocupado = true;
+        pronto = false;
+        aviso = null;
+        Reiniciar();
+        links.Clear();
+        try
+        {
+            links = await Mapa.ListarAsync(empresa);
+            pronto = true;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
+        {
+            aviso = "Prévia sem gravação. A tabela do mapa ainda precisa ser instalada com o script 2026-12-18_MenuERP.sql.";
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Falha ao carregar o mapa ERP");
+            aviso = "Vínculos indisponíveis. Confira o acesso e recarregue.";
+        }
+        finally { ocupado = false; }
+    }
+
+    private async Task Gravar(int id)
+    {
+        if (atual is not { } item || ocupado || !pronto) return;
+        ocupado = true;
+        try
+        {
+            await Mapa.SalvarAsync(empresa, item.Evento, id, referencia, links.GetValueOrDefault(item.Evento)?.Revisao);
+            await Carregar();
+            if (pronto)
+            {
+                Selecionar(item);
+                aviso = id == 0 ? "Vínculo removido." : "Vínculo salvo.";
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Falha ao salvar vínculo ERP");
+            aviso = "Não foi possível confirmar a gravação. Recarregue e confira o vínculo e suas permissões.";
+            pronto = false;
+        }
+        finally { ocupado = false; }
+    }
+}
