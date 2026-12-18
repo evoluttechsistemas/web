@@ -205,6 +205,10 @@
         <div class="docs-actions">
             @if (_podeEditar)
             {
+            @if (UserState.CurrentCompanyId == 2)
+            {
+                <button class="docs-btn" @onclick="() => mostrarPerguntasEli = !mostrarPerguntasEli">@(mostrarPerguntasEli ? "Fechar perguntas" : "Perguntas da Eli")</button>
+            }
             <button class="docs-btn" @onclick="() => mostrarMapa = !mostrarMapa">@(mostrarMapa ? "Fechar mapa" : "Mapa do Menu ERP")</button>
             <button class="docs-btn" @onclick="NovaInterna"
                     title="Registrar como um problema foi resolvido: só a equipe e a IA veem">🔒 Nova interna</button>
@@ -213,6 +217,10 @@
         </div>
     </div>
 
+    @if (_podeEditar && mostrarPerguntasEli && UserState.CurrentCompanyId == 2)
+    {
+        <PerguntasEli />
+    }
     @if (_podeEditar && mostrarMapa)
     {
         <MapaMenuErp Documentos="documentacoes" @key="UserState.CurrentCompanyId" />
@@ -466,6 +474,7 @@
     private bool _abaAtiva = true;
 
     // Ver a lista é livre para a equipe; criar, editar e excluir exige DOCUMENTACOES_EDITAR
+    private bool mostrarPerguntasEli;
     private bool mostrarMapa;
     private bool _podeEditar;
 

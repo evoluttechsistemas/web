@@ -1,0 +1,69 @@
+@inject MapaMenuErpService Mapa
+@inject ILogger<PerguntasEli> Log
+<section class="perguntas-eli">
+    <div class="linha">
+        <h2>Perguntas sem resposta da Eli</h2>
+        <select class="docs-select" aria-label="Situação das perguntas" disabled="@ocupado" @bind="situacao" @bind:after="Carregar">
+            <option value="false">Pendentes</option>
+            <option value="true">Resolvidas</option>
+        </select>
+        <button class="docs-btn" disabled="@ocupado" @onclick="Carregar">Atualizar</button>
+    </div>
+    <p>As mais frequentes aparecem primeiro. Se uma pergunta resolvida voltar a ocorrer, ela retorna às pendentes.</p>
+    @if (aviso != null) { <p role="status">@aviso</p> }
+    else if (ocupado) { <p>Carregando…</p> }
+    else if (itens.Count == 0) { <p>Nenhuma pergunta nesta lista.</p> }
+    else
+    {
+        <table>
+            <thead><tr><th>Pergunta</th><th>Motivo</th><th>Vezes</th><th>Última ocorrência</th><th>Ação</th></tr></thead>
+            <tbody>
+                @foreach (var item in itens.Skip(pagina * 15).Take(15))
+                {
+                    <tr @key="item.Id">
+                        <td>@item.Texto</td>
+                        <td>@(item.Motivo switch { "FILTRO" => "Filtro não atendido", "SEM_VALOR" => "Sem valor direto", _ => "Sem opção correspondente" })</td>
+                        <td>@item.Quantidade</td>
+                        <td>@item.Ultima.ToString("dd/MM/yyyy HH:mm")</td>
+                        <td><button class="docs-btn" disabled="@ocupado" @onclick="() => Alterar(item)">@(resolvidas ? "Reabrir" : "Marcar resolvida")</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <div class="linha">
+            <button class="docs-btn" disabled="@(pagina == 0)" @onclick="() => pagina--">Anterior</button>
+            <span>@(pagina + 1) / @((itens.Count + 14) / 15)</span>
+            <button class="docs-btn" disabled="@((pagina + 1)*15 >= itens.Count)" @onclick="() => pagina++">Próxima</button>
+        </div>
+    }
+</section>
+@code {
+    private List<PerguntaEli> itens = new();
+    private bool ocupado;
+    private string situacao = "false";
+    private bool resolvidas => situacao == "true";
+    private int pagina;
+    private string? aviso;
+    protected override Task OnInitializedAsync() => Carregar();
+    private Task Carregar() { pagina = 0; return Atualizar(null); }
+    private Task Alterar(PerguntaEli item) => Atualizar(item);
+    private async Task Atualizar(PerguntaEli? item)
+    {
+        if (ocupado) return;
+        ocupado = true;
+        aviso = null;
+        try
+        {
+            if (item != null) await Mapa.AlterarPerguntaAsync(item, !resolvidas);
+            itens = await Mapa.PerguntasAsync(resolvidas);
+            pagina = Math.Min(pagina, Math.Max(0, (itens.Count - 1) / 15));
+        }
+        catch (Exception ex)
+        {
+            itens.Clear();
+            Log.LogError(ex, "Falha na revisão das perguntas da Eli");
+            aviso = "Não foi possível atualizar. Recarregue a lista e confira suas permissões.";
+        }
+        finally { ocupado = false; }
+    }
+}

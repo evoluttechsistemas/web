@@ -1001,7 +1001,7 @@ ORDER BY T.DataHoraAbertura DESC;
 
 
         public async Task<PesquisaSatisfacaoData> GetPesquisaSatisfacaoAsync(
-    DateTime dataInicial, DateTime dataFinal)
+    DateTime dataInicial, DateTime dataFinal, bool binaria = true)
         {
             var result = new PesquisaSatisfacaoData();
             var fimEx = dataFinal.Date.AddDays(1);
@@ -1010,23 +1010,6 @@ ORDER BY T.DataHoraAbertura DESC;
             await conn.OpenAsync();
 
             var sql = @"
-SELECT
-    COUNT(*)                                                    AS TotalEnviadas,
-    SUM(CASE WHEN ISNULL(Enviado,'N') = 'S' OR ErroEnvio IS NULL THEN 1 ELSE 0 END) AS TotalEnviadas2,
-    SUM(CASE WHEN ISNULL(Respondido,'N') = 'S' THEN 1 ELSE 0 END) AS TotalRespondidas,
-    SUM(CASE WHEN Nota IS NOT NULL THEN 1 ELSE 0 END)           AS TotalComNota,
-    SUM(CASE WHEN ErroEnvio IS NOT NULL THEN 1 ELSE 0 END)      AS TotalErro,
-    ISNULL(AVG(CAST(Nota AS DECIMAL(5,2))),0)                   AS MediaNota,
-    SUM(CASE WHEN Nota = 1 THEN 1 ELSE 0 END)                   AS Nota1,
-    SUM(CASE WHEN Nota = 2 THEN 1 ELSE 0 END)                   AS Nota2,
-    SUM(CASE WHEN Nota = 3 THEN 1 ELSE 0 END)                   AS Nota3,
-    SUM(CASE WHEN Nota = 4 THEN 1 ELSE 0 END)                   AS Nota4,
-    SUM(CASE WHEN Nota = 5 THEN 1 ELSE 0 END)                   AS Nota5
-FROM TicketPesquisaSatisfacao
-WHERE CodEmp = @Empresa
-  AND DataEnvio >= @DataInicial
-  AND DataEnvio  < @DataFinal;
-
 SELECT
     P.Codigo,
     P.CodTicketChamadoC,
@@ -1040,6 +1023,7 @@ SELECT
     ISNULL(P.ErroEnvio,  '')    AS ErroEnvio
 FROM TicketPesquisaSatisfacao P
 WHERE P.CodEmp = @Empresa
+  AND ((@Binaria=1 AND P.Modelo='B') OR (@Binaria=0 AND P.Modelo IS NULL))
   AND P.DataEnvio >= @DataInicial
   AND P.DataEnvio  < @DataFinal
 ORDER BY P.DataEnvio DESC;
@@ -1047,28 +1031,13 @@ ORDER BY P.DataEnvio DESC;
 
             using var cmd = new SqlCommand(sql, conn);
             AddEmpresaParam(cmd);
+            cmd.Parameters.Add("@Binaria",SqlDbType.Bit).Value=binaria;
             cmd.CommandTimeout = 120;
             cmd.Parameters.AddWithValue("@DataInicial", dataInicial.Date);
             cmd.Parameters.AddWithValue("@DataFinal", fimEx);
 
             using var reader = await cmd.ExecuteReaderAsync();
 
-            if (await reader.ReadAsync())
-            {
-                result.TotalEnviadas = reader.GetInt32(0);
-                result.TotalRespondidas = reader.GetInt32(2);
-                result.TotalComNota = reader.GetInt32(3);
-                result.TotalErro = reader.GetInt32(4);
-                result.MediaNota = reader.GetDecimal(5);
-                result.Nota1 = reader.GetInt32(6);
-                result.Nota2 = reader.GetInt32(7);
-                result.Nota3 = reader.GetInt32(8);
-                result.Nota4 = reader.GetInt32(9);
-                result.Nota5 = reader.GetInt32(10);
-            }
-
-            if (await reader.NextResultAsync())
-            {
                 while (await reader.ReadAsync())
                 {
                     result.Detalhes.Add(new PesquisaDetalhe
@@ -1085,8 +1054,21 @@ ORDER BY P.DataEnvio DESC;
                         ErroEnvio = reader.GetString(9)
                     });
                 }
+            var lista = result.Detalhes;
+            result.TotalEnviadas = lista.Count(p=>p.Enviado || p.Respondido);
+            result.TotalErro = lista.Count(p=>!string.IsNullOrEmpty(p.ErroEnvio));
+            result.TotalRespondidas = lista.Count(p=>p.Respondido);
+            var notas = lista.Where(p=>p.Respondido && p.Nota.HasValue).Select(p=>p.Nota.GetValueOrDefault()).ToList();
+            result.TotalComNota = notas.Count;
+            result.Nota1 = notas.Count(n=>n==1);
+            result.Nota2 = notas.Count(n=>n==2);
+            if (!binaria)
+            {
+                result.MediaNota = notas.Count==0 ? 0 : notas.Average(n=>(decimal)n);
+                result.Nota3 = notas.Count(n=>n==3);
+                result.Nota4 = notas.Count(n=>n==4);
+                result.Nota5 = notas.Count(n=>n==5);
             }
-
             return result;
         }
 

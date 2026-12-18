@@ -1,0 +1,8 @@
+.perguntas-eli {background:#F0FEFD;padding:18px;margin:14px 0;border-top:4px solid #0196AA;border-radius:10px;overflow:auto}
+.linha {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0}
+h2 {font-size:19px;color:#156494;margin:0 auto 0 0}
+select {max-width:170px}
+table {width:100%;border-collapse:collapse;background:white}
+th,td {padding:12px;text-align:left;border-bottom:1px solid #d4e6ed;font-size:14px}
+th {color:#156494}
+td:first-child {overflow-wrap:anywhere;width:45%}

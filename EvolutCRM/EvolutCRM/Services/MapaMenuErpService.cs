@@ -77,4 +77,41 @@ internal sealed class MapaMenuErpService(IConfiguration config, UserState estado
         if (Convert.ToInt32(await cmd.ExecuteScalarAsync()) != 1)
             throw new InvalidOperationException();
     }
+    internal async Task<List<PerguntaEli>> PerguntasAsync(bool resolvidas)
+    {
+        await AutorizarAsync(2);
+        await using var con = Conexao();
+        await con.OpenAsync();
+        using var cmd = new SqlCommand("""
+            SELECT Codigo, Pergunta, Motivo, Ocorrencias, UltimaEm
+              FROM dbo.EliPerguntaSemResposta
+             WHERE CodEmp=2 AND ((@status=0 AND ResolvidaEm IS NULL) OR (@status=1 AND ResolvidaEm IS NOT NULL))
+             ORDER BY Ocorrencias DESC, UltimaEm DESC, Codigo
+            """, con);
+        cmd.Parameters.AddWithValue("@status", resolvidas);
+        await using var rd = await cmd.ExecuteReaderAsync();
+        var lista = new List<PerguntaEli>();
+        while (await rd.ReadAsync())
+            lista.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetInt32(3),rd.GetDateTime(4)));
+        return lista;
+    }
+
+    internal async Task AlterarPerguntaAsync(PerguntaEli item, bool resolver)
+    {
+        await AutorizarAsync(2);
+        await using var con = Conexao();
+        await con.OpenAsync();
+        using var cmd = new SqlCommand("""
+            UPDATE dbo.EliPerguntaSemResposta
+               SET ResolvidaEm = CASE WHEN @resolver=1 THEN GETDATE() ELSE NULL END
+             WHERE CodEmp=2 AND Codigo=@id AND Ocorrencias=@quantidade
+            """, con);
+        cmd.Parameters.AddWithValue("@id", item.Id);
+        cmd.Parameters.AddWithValue("@quantidade", item.Quantidade);
+        cmd.Parameters.AddWithValue("@resolver", resolver);
+        if (await cmd.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException();
+    }
+
 }
+
+internal record PerguntaEli(int Id, string Texto, string Motivo, int Quantidade, DateTime Ultima);

@@ -1,4 +1,4 @@
-using EvolutCRM.Helpers;
+﻿using EvolutCRM.Helpers;
 using EvolutCRM.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -308,7 +308,9 @@ VALUES
                             $"[WEBHOOK] Fluxo TICKET — tel={contactPhoneNumber}",
                             $"enviadoCelular={ehEnviadoPeloCelular} waid={waid} inst={codInstancia}");
 
-                        int codTicketChamadoC = ehEnviadoPeloCelular
+                        int avaliado = ehEnviadoPeloCelular || ehMidia ? 0 : await RegistrarPesquisaAsync(
+                            conn, transaction, codEmp, contactPhoneNumber, anotacaoFinal, waid, codInstancia, receivedTime);
+                        int codTicketChamadoC = avaliado > 0 ? avaliado : ehEnviadoPeloCelular
                             ? await BuscarTicketExistenteAsync(conn, transaction, contactPhoneNumber, codEmp)
                             : await ObterOuCriarTicketAsync(conn, transaction, contactPhoneNumber, contactName, chatType, codInstancia, codEmp);
 
@@ -324,28 +326,8 @@ VALUES
                                 contactName, contactPhoneNumber,
                                 imagemBytes, audioBytes, videoBytes,
                                 messageBodyMimeType, messageBodyFileName, codInstancia, codEmp,
-                                contextWaid, contextQuotedTexto, ehDocumento, ehEnviadoPeloCelular);
+                                contextWaid, contextQuotedTexto, ehDocumento, ehEnviadoPeloCelular, avaliado > 0);
 
-                            if (!ehEnviadoPeloCelular && !ehMidia)
-                            {
-                                bool registrou = await TentarRegistrarNotaPesquisaAsync(
-                                    conn, transaction, codTicketChamadoC, anotacaoFinal, codEmp);
-
-                                if (registrou)
-                                {
-                                    _monitor.Log(LogCategory.Tickets, LogSeverity.Info,
-                                        $"[WEBHOOK] Pesquisa de satisfação registrada — ticket={codTicketChamadoC}",
-                                        $"nota='{anotacaoFinal}' tel={contactPhoneNumber}");
-
-                                    using var cmdFecha = new SqlCommand(@"
-UPDATE TicketChamadoC
-SET CodSituacao = 3, Novo = 'N'
-WHERE Codigo = @Cod AND CodEmp = @CodEmp", conn, transaction);
-                                    cmdFecha.Parameters.AddWithValue("@Cod", codTicketChamadoC);
-                                    cmdFecha.Parameters.AddWithValue("@CodEmp", codEmp);
-                                    await cmdFecha.ExecuteNonQueryAsync();
-                                }
-                            }
                         }
                         else
                         {
@@ -683,7 +665,7 @@ WHERE Codigo = @Cod AND CodEmp = @CodEmp", conn, transaction);
     string contextWaid = "",
     string contextQuotedTexto = "",
     bool ehDocumento = false,
-    bool ehEnviadoPeloCelular = false)
+    bool ehEnviadoPeloCelular = false, bool avaliacao = false)
         {
             bool temImagem = imagemBytes != null && imagemBytes.Length > 0;
             bool temAudio = audioBytes != null && audioBytes.Length > 0;
@@ -794,7 +776,7 @@ VALUES
             cmd.Parameters.Add("@EnvioCliente", SqlDbType.Char, 1).Value = envioCliente;
             cmd.Parameters.Add("@StatusWhatsApp", SqlDbType.VarChar, 30).Value = statusWhatsApp;
             cmd.Parameters.Add("@LidoSuporte", SqlDbType.Char, 1).Value =
-    ehEnviadoPeloCelular ? "S" : "N";
+    ehEnviadoPeloCelular || avaliacao ? "S" : "N";
 
             // Imagem
             cmd.Parameters.Add("@Imagem", SqlDbType.VarBinary, -1).Value =
@@ -863,7 +845,7 @@ VALUES
                 cmdLido.Parameters.AddWithValue("@CodEmp", codEmp);
                 await cmdLido.ExecuteNonQueryAsync();
             }
-            else if (envioCliente == "S")
+            else if (!avaliacao && envioCliente == "S")
             {
                 // Mensagem do cliente num ticket que já existia: marca como novidade e registra a
                 // movimentação. Antes só ticket criado/reaberto ficava "Novo": no ticket que já tinha
@@ -1530,41 +1512,55 @@ VALUES
             return codCard;
         }
 
-        /// <summary>
-        /// Se a mensagem do cliente for só um número de 0 a 5 e existir pesquisa
-        /// pendente para o ticket, grava a nota. Retorna true se registrou.
-        /// </summary>
-        private async Task<bool> TentarRegistrarNotaPesquisaAsync(
-            SqlConnection conn, SqlTransaction transaction, int codTicket, string texto, int codEmp)
+        // Só aceita a avaliação do chamado mais recente se ele continuar encerrado.
+        private static async Task<int> RegistrarPesquisaAsync(SqlConnection conn, SqlTransaction tx,
+            int emp, string telefone, string texto, string waid, int instancia, DateTime? recebida)
         {
-            if (string.IsNullOrWhiteSpace(texto)) return false;
-
-            // Aceita "5", "5.", "nota 5", "⭐5" — mas NÃO "5 minutos"
-            var limpo = new string(texto.Where(char.IsDigit).ToArray());
-            if (limpo.Length != 1) return false;
-
-            // Rejeita se houver outras palavras relevantes junto
-            var soTexto = new string(texto.Where(c => char.IsLetter(c)).ToArray()).ToUpper();
-            if (soTexto.Length > 0 && soTexto != "NOTA") return false;
-
-            int nota = limpo[0] - '0';
-            if (nota < 0 || nota > 5) return false;
-
-            using var cmd = new SqlCommand(@"
-        UPDATE TOP (1) TicketPesquisaSatisfacao
-        SET Nota         = @Nota,
-            Respondido   = 'S',
-            DataResposta = GETDATE()
-        WHERE CodTicketChamadoC = @CodTicket
-          AND CodEmp = @CodEmp
-          AND ISNULL(Respondido, 'N') <> 'S'
-          AND DataEnvio >= DATEADD(HOUR, -48, GETDATE())", conn, transaction);
-
-            cmd.Parameters.AddWithValue("@Nota", nota);
-            cmd.Parameters.AddWithValue("@CodTicket", codTicket);
-            cmd.Parameters.AddWithValue("@CodEmp", codEmp);
-
-            return await cmd.ExecuteNonQueryAsync() > 0;
+            if (RespostaPesquisa.Ler(texto,false) == null) return 0;
+            var numeros = TelefoneBR.GerarVariantes(telefone);
+            if (numeros.Count == 0) return 0;
+            var lista = string.Join(",", numeros.Select((_,i)=>"@Tel"+i));
+            using var cmd = new SqlCommand($@"
+;WITH Ultimo AS (
+ SELECT TOP 1 Codigo,CodSituacao,CodEmp FROM TicketChamadoC WITH(UPDLOCK,ROWLOCK)
+ WHERE CodEmp=@Emp AND ISNULL(ChatInterno,'N')<>'S' AND
+ REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(TelefoneWhatsApp,'(',''),')',''),'-',''),' ',''),'+',''),'.','') IN ({lista})
+ ORDER BY Codigo DESC)
+SELECT TOP 1 P.Codigo,P.CodTicketChamadoC,ISNULL(P.Modelo,'')
+FROM Ultimo C JOIN TicketPesquisaSatisfacao P WITH(UPDLOCK,ROWLOCK)
+ ON P.CodTicketChamadoC=C.Codigo AND P.CodEmp=C.CodEmp
+ JOIN TicketChamadoD D ON D.Codigo=P.CodMensagemEnvio AND D.CodEmp=P.CodEmp
+WHERE C.CodSituacao=3 AND P.Respondido='N' AND P.TelefoneWhatsApp IN ({lista})
+ AND (@Inst=0 OR ISNULL(D.CodInstancia,0) IN (0,@Inst))
+ AND P.DataEnvio>=DATEADD(HOUR,-48,GETDATE())
+ AND P.DataEnvio<=DATEADD(SECOND,1,ISNULL(@Recebida,GETDATE()))
+ AND (P.Enviado='S' OR D.StatusWhatsApp IN ('sent','delivered','read') OR NULLIF(D.WaidWhatsApp,'') IS NOT NULL)
+ORDER BY P.Codigo DESC",conn,tx);
+            for(int i=0;i<numeros.Count;i++) cmd.Parameters.AddWithValue("@Tel"+i,numeros[i]);
+            cmd.Parameters.AddWithValue("@Emp",emp);
+            cmd.Parameters.AddWithValue("@Inst",instancia);
+            cmd.Parameters.Add("@Recebida",SqlDbType.DateTime).Value=(object?)recebida??DBNull.Value;
+            int id,ticket;
+            bool binaria;
+            using(var rd=await cmd.ExecuteReaderAsync())
+            {
+                if(!await rd.ReadAsync()) return 0;
+                id=rd.GetInt32(0);
+                ticket=rd.GetInt32(1);
+                binaria=rd.GetString(2)=="B";
+            }
+            var resposta=RespostaPesquisa.Ler(texto,binaria);
+            if(resposta==null) return 0;
+            using var update = new SqlCommand(@"
+UPDATE TicketPesquisaSatisfacao SET Nota=@Nota,Observacao=NULLIF(@Obs,''),WaidResposta=@Waid,
+ Respondido='S',Enviado='S',ErroEnvio=NULL,DataResposta=GETDATE()
+WHERE Codigo=@Id AND CodEmp=@Emp AND Respondido='N'",conn,tx);
+            update.Parameters.AddWithValue("@Id",id);
+            update.Parameters.AddWithValue("@Emp",emp);
+            update.Parameters.AddWithValue("@Nota",resposta.Value.Nota);
+            update.Parameters.AddWithValue("@Obs",resposta.Value.Comentario);
+            update.Parameters.AddWithValue("@Waid",waid??"");
+            return await update.ExecuteNonQueryAsync()==1 ? ticket : 0;
         }
     }
 }

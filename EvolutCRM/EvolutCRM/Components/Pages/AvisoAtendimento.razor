@@ -1,0 +1,87 @@
+﻿@using EvolutCRM.Services
+@using Microsoft.AspNetCore.Components.Forms
+@inject AvisoAtendimentoService Servico
+@inject ILogger<AvisoAtendimento> Log
+
+<details class="aviso">
+    <summary>Aviso de encerramento pelo WhatsApp · @(atual == null ? "Carregando" : atual.Ativo ? "Ativo" : "Desativado")</summary>
+    @if (atual != null)
+    {
+        <p>Quando ativo, o aviso sai uma vez por chamado finalizado, mesmo sem pesquisa. Se houver pesquisa, o aviso vem depois dela.</p>
+        <fieldset disabled="@ocupado">
+            <label><input type="checkbox" @bind="ativo" /> Enviar nos próximos encerramentos desta empresa</label>
+            <label for="aviso-final">Mensagem ou legenda</label>
+            <textarea id="aviso-final" rows="5" maxlength="1000" @bind="texto" @bind:event="oninput"></textarea>
+            <div class="acoes">
+                <small>@texto.Length / 1000</small>
+                @if (string.IsNullOrWhiteSpace(texto))
+                {
+                    <button type="button" @onclick="Sugerir">Usar sugestão da Eli</button>
+                }
+            </div>
+            <label for="anexo-final">Imagem JPG ou PNG até 5 MB ou vídeo MP4 até 16 MB</label>
+            <InputFile id="anexo-final" @key="campo" OnChange="Anexar" accept="image/jpeg,image/png,video/mp4" />
+            @if (nome != null)
+            {
+                <div class="acoes"><span>@nome</span><button type="button" @onclick="Remover">Remover mídia</button></div>
+            }
+            <div class="acoes">
+                <button class="salvar" type="button" disabled="@(ativo && nome==null && string.IsNullOrWhiteSpace(texto))" @onclick="Salvar">Salvar aviso</button>
+                <button type="button" @onclick="Carregar">Recarregar</button>
+            </div>
+        </fieldset>
+    }
+    <span role="status">@mensagem</span>
+</details>
+@code {
+    [Parameter] public int Empresa { get; set; }
+    private AvisoAtual? atual;
+    private bool ativo,ocupado,remover;
+    private string texto="",mensagem="";
+    private string? nome;
+    private int campo;
+    private byte[]? arquivo;
+    protected override Task OnInitializedAsync()=>Carregar();
+    private void Sugerir()=>texto="🤖 Você já conhece a Eli?\n\nNo sistema EvolutTech, clique em *Faça sua pergunta* e experimente perguntar “Quanto vendi hoje?” ou “Onde encontro o relatório de lucratividade?”.\n\nA Eli respeita as permissões do seu usuário. 💙";
+    private void Remover(){ arquivo=null; nome=null; remover=true; campo++; }
+    private async Task Carregar()
+    {
+        ocupado=true;
+        try
+        {
+            atual=await Servico.Ler(Empresa);
+            ativo=atual.Ativo; texto=atual.Texto; nome=atual.Nome;
+            remover=false; arquivo=null; campo++; mensagem="";
+        }
+        catch(Exception ex){ Log.LogError(ex,"Erro ao carregar aviso"); mensagem="Não foi possível carregar o aviso."; }
+        finally{ ocupado=false; }
+    }
+    private async Task Anexar(InputFileChangeEventArgs e)
+    {
+        ocupado=true;
+        try
+        {
+            await using var input=e.File.OpenReadStream(AvisoAtendimentoService.Limite);
+            using var buffer=new MemoryStream();
+            await input.CopyToAsync(buffer);
+            var bytes=buffer.ToArray();
+            nome=AvisoAtendimentoService.Identificar(bytes);
+            arquivo=bytes; remover=false; mensagem="Arquivo selecionado. Salve para aplicar.";
+        }
+        catch(Exception){ campo++; mensagem="Não foi possível anexar. Confira o formato e o tamanho. A seleção anterior foi mantida."; }
+        finally{ ocupado=false; }
+    }
+    private async Task Salvar()
+    {
+        if(ocupado || atual==null) return;
+        ocupado=true;
+        try
+        {
+            await Servico.Salvar(Empresa,atual,ativo,texto,remover,arquivo);
+            await Carregar();
+            if(mensagem=="") mensagem="Aviso salvo.";
+        }
+        catch(Exception ex){ Log.LogError(ex,"Erro ao salvar aviso"); mensagem="Não foi possível salvar. Recarregue e confira o conteúdo."; }
+        finally{ ocupado=false; }
+    }
+}

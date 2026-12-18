@@ -26,6 +26,11 @@
         </button>
     </div>
 
+    @if (PodeVisualizarParametroDinamico && PodeEditarParametroDinamico && UserState.CurrentCompanyId > 0)
+    {
+        <AvisoAtendimento @key="UserState.CurrentCompanyId" Empresa="UserState.CurrentCompanyId" />
+    }
+
     @if (!string.IsNullOrWhiteSpace(mensagem))
     {
         <div class="pd-alert @(classeMensagem == "alert-success" ? "ok" : "err")">@mensagem</div>

@@ -1,4 +1,4 @@
-@page "/dashboard"
+﻿@page "/dashboard"
 @using EvolutCRM.Models
 @using EvolutCRM.Services
 @inject DashboardService DashboardService
@@ -2044,6 +2044,9 @@
             <div class="dx-eyebrow"><span class="tag">03</span> Pesquisa de satisfação</div>
 
             <div class="dx-filter">
+                <button class="ff-btn" disabled="@CarregandoPesquisa" @onclick="TrocarPesquisa">
+                    @(Binaria ? "Ver histórico de 1 a 5" : "Ver pesquisa Bom / Ruim")
+                </button>
                 <div class="ff">
                     <label>Início</label>
                     <input type="date" @bind="PesquisaDataInicial" />
@@ -2060,6 +2063,41 @@
                 <div class="dx-load">
                     <div class="dx-spin"></div>
                     <p>Carregando pesquisa...</p>
+                </div>
+            }
+            else if (ErroPesquisa)
+            {
+                <p role="alert">Não foi possível carregar a pesquisa. Tente filtrar novamente.</p>
+            }
+            else if (Binaria && PesquisaData != null)
+            {
+                var n = PesquisaData.Nota1 + PesquisaData.Nota2;
+                <div class="dx-kpis">
+                    <div class="dx-kpi" style="--k:#0196AA">
+                        <div class="dx-kpi-lbl">Satisfação com o suporte</div>
+                        <div class="dx-kpi-val">@Percentual(PesquisaData.Nota1,n)</div>
+                        <div class="dx-kpi-foot">Avaliações positivas entre @n respostas</div>
+                    </div>
+                    @foreach (var opcao in new[] { 1, 2 })
+                    {
+                        var total = opcao == 1 ? PesquisaData.Nota1 : PesquisaData.Nota2;
+                        <button type="button" class="dx-kpi" style="--k:@(opcao==1 ? "#0196AA" : "#156494");text-align:left;cursor:pointer"
+                                disabled="@(total==0)" @onclick="()=>AbrirModalNota(opcao)">
+                            <div class="dx-kpi-lbl">@(opcao == 1 ? "1 · Bom" : "2 · Ruim")</div>
+                            <div class="dx-kpi-val">@total</div>
+                            <div class="dx-kpi-foot">@(total>0 ? "Ver chamados e comentários" : "Sem avaliações")</div>
+                        </button>
+                    }
+                    <div class="dx-kpi" style="--k:#156494">
+                        <div class="dx-kpi-lbl">Participação</div>
+                        <div class="dx-kpi-val">@Percentual(n,PesquisaData.TotalEnviadas)</div>
+                        <div class="dx-kpi-foot">@n respostas de @PesquisaData.TotalEnviadas enviadas</div>
+                    </div>
+                    <div class="dx-kpi" style="--k:#156494">
+                        <div class="dx-kpi-lbl">Falhas de envio</div>
+                        <div class="dx-kpi-val">@PesquisaData.TotalErro</div>
+                        <div class="dx-kpi-foot">No período</div>
+                    </div>
                 </div>
             }
             else if (PesquisaData != null)
@@ -2203,7 +2241,7 @@
                 <div>
                     <h3>
                         @{
-                            var corModal = ModalNotaSelecionada switch
+                            var corModal = Binaria ? (ModalNotaSelecionada==1 ? "#0196AA" : "#fb6f70") : ModalNotaSelecionada switch
                             {
                                 5 => "#34d399",
                                 4 => "#4aa8ff",
@@ -2212,7 +2250,7 @@
                                 _ => "#fb6f70"
                             };
                         }
-                        <span style="color:@corModal;">★ Nota @ModalNotaSelecionada</span>
+                        <span style="color:@corModal;">@(Binaria ? (ModalNotaSelecionada==1 ? "Bom" : "Ruim") : $"★ Nota {ModalNotaSelecionada}")</span>
                         — @ModalNotaLista.Count avaliação(ões)
                     </h3>
                     <div class="msub">Clique num ticket para abri-lo</div>
@@ -2240,8 +2278,8 @@
                                 }
                             </div>
                             <div class="mt-r">
-                                <span class="st" style="background:rgba(@(ModalNotaSelecionada <= 2 ? "251,111,112" : ModalNotaSelecionada == 3 ? "251,191,36" : "52,211,153"),.2);color:@corModal;">
-                                    ★ @p.Nota
+                                <span class="st" style="background:rgba(@(Binaria && ModalNotaSelecionada==1 ? "1,150,170" : ModalNotaSelecionada <= 2 ? "251,111,112" : ModalNotaSelecionada == 3 ? "251,191,36" : "52,211,153"),.2);color:@corModal;">
+                                    @(Binaria ? (p.Nota==1 ? "Bom" : "Ruim") : $"★ {p.Nota}")
                                 </span>
                                 <small>Ver ticket →</small>
                             </div>
@@ -2471,6 +2509,7 @@
                 SuporteDataFinal = temp;
             }
 
+            await CarregarPesquisa();
             SuporteData = await DashboardService.GetSuporteDashboardDataAsync(
                 SuporteDataInicial,
                 SuporteDataFinal
@@ -2904,17 +2943,28 @@
         return cores[idx % cores.Length];
     }
 
+    private bool Binaria = true, ErroPesquisa;
+    private static string Percentual(int valor,int total) => total==0 ? "—" : (100m*valor/total).ToString("N2",System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))+"%";
+    private async Task TrocarPesquisa()
+    {
+        Binaria=!Binaria;
+        await CarregarPesquisa();
+    }
     private async Task CarregarPesquisa()
     {
+        if (CarregandoPesquisa) return;
+        FecharModalNota();
+        ErroPesquisa=false;
         CarregandoPesquisa = true;
         StateHasChanged();
         try
         {
             PesquisaData = await DashboardService.GetPesquisaSatisfacaoAsync(
-                PesquisaDataInicial, PesquisaDataFinal);
+                PesquisaDataInicial, PesquisaDataFinal, Binaria);
         }
         catch (Exception ex)
         {
+            ErroPesquisa=true;
             Console.WriteLine($"❌ ERRO pesquisa: {ex.Message}");
         }
         finally

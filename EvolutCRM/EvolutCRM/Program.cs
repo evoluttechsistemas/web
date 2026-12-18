@@ -1,4 +1,4 @@
-using EvolutCRM.Abas;
+﻿using EvolutCRM.Abas;
 using EvolutCRM.APIEvolutTech.Services;
 using EvolutCRM.Blog;
 using EvolutCRM.Components;
@@ -135,6 +135,7 @@ builder.Services.AddScoped<CadastroUsuarioService>();
 builder.Services.AddScoped<ClienteCadastroService>();
 builder.Services.AddScoped<EvolutVpnService>();
 builder.Services.AddScoped<ParametroDinamicoService>();
+builder.Services.AddScoped<AvisoAtendimentoService>();
 builder.Services.AddScoped<TicketClassificacaoService>();
 builder.Services.AddSingleton<UsuarioStatusNotifier>();   // avisa todas as telas quando alguém troca de status
 builder.Services.AddSingleton<NotificacaoVistaNotifier>(); // ticket/card aberto por alguém some do painel de notificações de todos

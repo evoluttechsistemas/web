@@ -1,0 +1,10 @@
+﻿.aviso{background:#F0FEFD;color:#156494;border:1px solid #0196AA;border-radius:10px;padding:14px;margin:12px 0;font-size:14px}
+summary{font-weight:700;cursor:pointer}
+fieldset{display:grid;gap:10px;border:0;padding:0;max-width:760px;min-width:0}
+label{font-weight:600}
+textarea{width:100%;border-radius:6px;padding:10px;border:1px solid #0196AA;resize:vertical;color:#12354b;background:white}
+.acoes{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{border:1px solid #156494;color:#156494;background:white;border-radius:6px;padding:6px 12px;cursor:pointer}
+.salvar{background:#156494;color:white}
+button:disabled{opacity:.5}
+span[role]{display:block;margin-top:6px}
