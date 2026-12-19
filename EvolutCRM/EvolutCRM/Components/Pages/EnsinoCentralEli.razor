@@ -1,0 +1,60 @@
+﻿@using EvolutCRM.Models
+@using EvolutCRM.Services
+@inject BaseEli Base
+<section class="ensino">
+    <h2>Ensinar a Eli</h2>
+    <p>Use uma frase por vez, sem dados de clientes. A Eli ignora acentos e pontuação. Se omitir o período, a mesma frase poderá ser usada com “hoje” ou “este mês”.</p>
+    <fieldset disabled="@ocupado">
+        <label>Pergunta ou variação<input maxlength="300" @bind="frase" /></label>
+        <label>O que a Eli deve fazer?
+            <select @bind="destino">
+                <optgroup label="Consultas do ERP">
+                    @foreach(var op in BaseEli.Opcoes){<option value="@op.Key">@op.Value</option>}
+                </optgroup>
+                <optgroup label="Tutoriais públicos">
+                    @foreach(var doc in Publicos){<option value="@("Tela:"+doc.Codigo)">@doc.Titulo</option>}
+                </optgroup>
+            </select>
+        </label>
+        @if(destino.StartsWith("Tela:"))
+        {
+            <label>Orientação pública opcional<textarea maxlength="400" @bind="resposta"></textarea></label>
+        }
+        <label><input type="checkbox" @bind="ativa" /> Disponível para os clientes com acesso à funcionalidade</label>
+        <div><button class="docs-btn primary" @onclick="Salvar">@(atual==null?"Salvar ensinamento":"Salvar alterações")</button>
+            <button class="docs-btn" @onclick="Novo">Nova frase</button></div>
+    </fieldset>
+    <p role="status">@aviso</p>
+    <input placeholder="Buscar ensinamento" @bind="busca" @bind:event="oninput" />
+    @foreach(var item in itens.Where(x=>x.Frase.Contains(busca,StringComparison.OrdinalIgnoreCase)))
+    {
+        <div class="linha"><span>@item.Frase</span><span>@Nome(item.Destino) · @(item.Ativa?"Ativo":"Pausado")</span>
+            <button class="docs-btn" disabled="@ocupado" @onclick="()=>Editar(item)">Editar</button></div>
+    }
+</section>
+@code{
+    [Parameter] public List<DocumentacaoTutorialModel> Documentos {get;set;}=new();
+    [Parameter] public string Inicial {get;set;}="";
+    private IEnumerable<DocumentacaoTutorialModel> Publicos=>Documentos.Where(x=>x.Publicado=="S" && x.Visibilidade=="P" && x.Sistema=="EVOLUTTECH");
+    private string Nome(string d)=>BaseEli.Opcoes.TryGetValue(d,out var nome)?nome:Publicos.FirstOrDefault(x=>"Tela:"+x.Codigo==d)?.Titulo??"Tutorial indisponível";
+    private string frase="",destino="Receber",resposta="",busca="",aviso="";
+    private bool ativa,ocupado;
+    private EnsinoEli? atual;
+    private List<EnsinoEli> itens=new();
+    protected override async Task OnInitializedAsync(){
+        frase=Inicial;
+        try{itens=await Base.Todas();}catch{aviso="Não foi possível carregar os ensinamentos.";}
+    }
+    private void Novo(){atual=null;frase=resposta=aviso="";destino="Receber";ativa=false;}
+    private void Editar(EnsinoEli x){atual=x;frase=x.Frase;destino=x.Destino;resposta=x.Resposta;ativa=x.Ativa;aviso="";}
+    private async Task Salvar(){
+        if(ocupado)return;
+        ocupado=true;
+        try{
+            if(ativa && destino.StartsWith("Tela:") && !Publicos.Any(x=>"Tela:"+x.Codigo==destino)){aviso="Escolha um tutorial público.";return;}
+            await Base.Salvar(atual,frase,destino,resposta,ativa);
+            itens=await Base.Todas();Novo();aviso="Ensinamento salvo. As regras ativas valem na próxima consulta à API.";
+        }catch{aviso="Confira se a frase já existe, tem ao menos quatro caracteres e não contém números. Se necessário, reabra a tela.";}
+        finally{ocupado=false;}
+    }
+}

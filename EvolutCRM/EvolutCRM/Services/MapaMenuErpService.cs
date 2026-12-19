@@ -1,4 +1,4 @@
-using EvolutCRM.Models;
+﻿using EvolutCRM.Models;
 using Microsoft.Data.SqlClient;
 
 namespace EvolutCRM.Services;
@@ -6,7 +6,7 @@ namespace EvolutCRM.Services;
 internal record VinculoMenu(int Tutorial, string Referencia, byte[] Revisao);
 internal sealed class MapaMenuErpService(IConfiguration config, UserState estado, AdminService admin)
 {
-    private async Task<string> AutorizarAsync(int empresa)
+    internal async Task<string> AutorizarAsync(int empresa)
     {
         var usuario = estado.CurrentUser?.Trim().ToUpperInvariant();
         if (empresa <= 0 || empresa != estado.CurrentCompanyId || string.IsNullOrEmpty(usuario)

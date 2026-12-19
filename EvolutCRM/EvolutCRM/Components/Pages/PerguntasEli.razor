@@ -1,4 +1,4 @@
-@inject MapaMenuErpService Mapa
+﻿@inject MapaMenuErpService Mapa
 @inject ILogger<PerguntasEli> Log
 <section class="perguntas-eli">
     <div class="linha">
@@ -25,7 +25,8 @@
                         <td>@(item.Motivo switch { "FILTRO" => "Filtro não atendido", "SEM_VALOR" => "Sem valor direto", _ => "Sem opção correspondente" })</td>
                         <td>@item.Quantidade</td>
                         <td>@item.Ultima.ToString("dd/MM/yyyy HH:mm")</td>
-                        <td><button class="docs-btn" disabled="@ocupado" @onclick="() => Alterar(item)">@(resolvidas ? "Reabrir" : "Marcar resolvida")</button></td>
+                        <td><button class="docs-btn" disabled="@ocupado" @onclick="()=>Ensinar.InvokeAsync(item.Texto)">Ensinar a Eli</button>
+                        <button class="docs-btn" disabled="@ocupado" @onclick="() => Alterar(item)">@(resolvidas ? "Reabrir" : "Marcar resolvida")</button></td>
                     </tr>
                 }
             </tbody>
@@ -38,6 +39,7 @@
     }
 </section>
 @code {
+    [Parameter] public EventCallback<string> Ensinar {get;set;}
     private List<PerguntaEli> itens = new();
     private bool ocupado;
     private string situacao = "false";

@@ -207,6 +207,7 @@
             {
             @if (UserState.CurrentCompanyId == 2)
             {
+                <button class="docs-btn" @onclick="()=>mostrarEnsino=!mostrarEnsino">Gestão da Eli</button>
                 <button class="docs-btn" @onclick="() => mostrarPerguntasEli = !mostrarPerguntasEli">@(mostrarPerguntasEli ? "Fechar perguntas" : "Perguntas da Eli")</button>
             }
             <button class="docs-btn" @onclick="() => mostrarMapa = !mostrarMapa">@(mostrarMapa ? "Fechar mapa" : "Mapa do Menu ERP")</button>
@@ -217,9 +218,13 @@
         </div>
     </div>
 
+    @if (_podeEditar && mostrarEnsino && UserState.CurrentCompanyId == 2)
+    {
+        <EnsinoCentralEli @key="fraseEli" Inicial="@fraseEli" Documentos="documentacoes" />
+    }
     @if (_podeEditar && mostrarPerguntasEli && UserState.CurrentCompanyId == 2)
     {
-        <PerguntasEli />
+        <PerguntasEli Ensinar="PrepararEnsino" />
     }
     @if (_podeEditar && mostrarMapa)
     {
@@ -474,6 +479,9 @@
     private bool _abaAtiva = true;
 
     // Ver a lista é livre para a equipe; criar, editar e excluir exige DOCUMENTACOES_EDITAR
+    private bool mostrarEnsino;
+    private string fraseEli="";
+    private void PrepararEnsino(string texto){fraseEli=texto;mostrarEnsino=true;mostrarPerguntasEli=false;}
     private bool mostrarPerguntasEli;
     private bool mostrarMapa;
     private bool _podeEditar;

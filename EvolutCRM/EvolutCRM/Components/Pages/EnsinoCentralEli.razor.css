@@ -1,0 +1,5 @@
+﻿.ensino{background:#F0FEFD;border:1px solid #0196AA;border-radius:12px;padding:18px;color:#156494;margin:14px 0}
+fieldset{border:none;padding:0;display:grid;gap:10px;margin-bottom:12px}
+input:not([type=checkbox]),textarea,select{display:block;width:100%;border:1px solid #0196AA;border-radius:6px;background:white;color:#12354b;padding:8px;margin-top:4px}
+.linha{display:grid;grid-template-columns:1fr 1fr auto;padding:8px 0;align-items:center;border-bottom:1px solid #bde6ec;gap:10px;overflow-wrap:anywhere}
+h2{font-size:19px}

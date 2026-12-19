@@ -1,4 +1,5 @@
-﻿using EvolutCRM.Abas;
+﻿using Microsoft.AspNetCore.RateLimiting;
+using EvolutCRM.Abas;
 using EvolutCRM.APIEvolutTech.Services;
 using EvolutCRM.Blog;
 using EvolutCRM.Components;
@@ -110,6 +111,16 @@ builder.Services.AddHostedService<AgenteComercialWhatsAppWorker>();
 builder.Services.AddHttpClient<KHelpDeskApiService>();
 builder.Services.AddScoped<DocumentacaoService>();
 builder.Services.AddScoped<EvolutCRM.Services.MapaMenuErpService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<EvolutCRM.Services.BaseEli>();
+builder.Services.AddRateLimiter(o => {
+    o.RejectionStatusCode = 429;
+    o.AddPolicy("eli", ctx => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions {
+            PermitLimit=240,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true
+        }));
+});
 // Imagens de documentações e blog em arquivo (/uploads); no banco só o caminho
 builder.Services.AddSingleton<ImagemArmazenamentoService>();
 builder.Services.AddHostedService<MigracaoImagensService>(); // converte o que ainda está no banco (só em produção)
@@ -430,6 +441,7 @@ app.UseHttpsRedirection();
 app.UseCors("AllowSite");
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.UseAntiforgery();
