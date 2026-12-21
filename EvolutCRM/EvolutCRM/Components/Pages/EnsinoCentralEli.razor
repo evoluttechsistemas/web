@@ -6,16 +6,27 @@
     <p>Use uma frase por vez, sem dados de clientes. A Eli ignora acentos e pontuação. Se omitir o período, a mesma frase poderá ser usada com “hoje” ou “este mês”.</p>
     <fieldset disabled="@ocupado">
         <label>Pergunta ou variação<input maxlength="300" @bind="frase" /></label>
-        <label>O que a Eli deve fazer?
-            <select @bind="destino">
-                <optgroup label="Consultas do ERP">
-                    @foreach(var op in BaseEli.Opcoes){<option value="@op.Key">@op.Value</option>}
-                </optgroup>
-                <optgroup label="Tutoriais públicos">
-                    @foreach(var doc in Publicos){<option value="@("Tela:"+doc.Codigo)">@doc.Titulo</option>}
-                </optgroup>
+        <label>Fonte de dados
+            <select value="@BaseEli.Fonte(destino)" @onchange="MudarFonte">
+                @foreach(var fonte in BaseEli.Opcoes.Keys.Select(BaseEli.Fonte).Distinct()){<option value="@fonte">@fonte</option>}
+                <option value="Tutorial público">Tutorial público</option>
             </select>
         </label>
+        <label>Operação ou tela autorizada
+            <select @bind="destino">
+                @if(BaseEli.Fonte(destino)=="Tutorial público"){
+                    <option value="Tela:">Selecione um tutorial</option>
+                    @foreach(var doc in Publicos){<option value="@("Tela:"+doc.Codigo)">@doc.Titulo</option>}
+                }else{
+                    @foreach(var op in BaseEli.Opcoes.Where(x=>BaseEli.Fonte(x.Key)==BaseEli.Fonte(destino))){<option value="@op.Key">@op.Value</option>}
+                }
+            </select>
+        </label>
+        <small>@BaseEli.Regra(destino)</small>
+        @if(BaseEli.Fonte(destino).StartsWith("VendaC")){
+            <small>Somente vendas diretas da empresa conectada. Vendas abertas e vinculadas a ordens de serviço ficam fora do cálculo.</small>
+        }
+        <small>Quando a IA generativa estiver ativa, frases de operações publicadas poderão servir de exemplo para a OpenAI. Use apenas perguntas genéricas.</small>
         @if(destino.StartsWith("Tela:"))
         {
             <label>Orientação pública opcional<textarea maxlength="400" @bind="resposta"></textarea></label>
@@ -44,6 +55,12 @@
     protected override async Task OnInitializedAsync(){
         frase=Inicial;
         try{itens=await Base.Todas();}catch{aviso="Não foi possível carregar os ensinamentos.";}
+    }
+    private void MudarFonte(ChangeEventArgs e)
+    {
+        var fonte=e.Value?.ToString();
+        destino=BaseEli.Opcoes.Keys.FirstOrDefault(c=>BaseEli.Fonte(c)==fonte)??"Tela:";
+        resposta="";
     }
     private void Novo(){atual=null;frase=resposta=aviso="";destino="Receber";ativa=false;}
     private void Editar(EnsinoEli x){atual=x;frase=x.Frase;destino=x.Destino;resposta=x.Resposta;ativa=x.Ativa;aviso="";}

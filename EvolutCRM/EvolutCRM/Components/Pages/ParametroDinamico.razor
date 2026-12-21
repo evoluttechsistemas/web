@@ -29,6 +29,10 @@
     @if (PodeVisualizarParametroDinamico && PodeEditarParametroDinamico && UserState.CurrentCompanyId > 0)
     {
         <AvisoAtendimento @key="UserState.CurrentCompanyId" Empresa="UserState.CurrentCompanyId" />
+        @if(UserState.CurrentCompanyId==2)
+        {
+            <ConsumoEli />
+        }
     }
 
     @if (!string.IsNullOrWhiteSpace(mensagem))

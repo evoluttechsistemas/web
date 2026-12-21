@@ -1,0 +1,62 @@
+﻿@using EvolutCRM.Services
+@inject EliIaService Servico
+<details class="eli-ia">
+    <summary>Eli · Limite mensal compartilhado</summary>
+    <p>Todos os clientes ativos compartilham o mesmo saldo. Ele se renova no primeiro dia de cada mês. Cada tentativa de usar a OpenAI conta como uma chamada, mesmo em caso de falha. Consultas locais e regras ensinadas não descontam do saldo.</p>
+    @if(cota!=null)
+    {
+        var usadas=cota.Clientes.Sum(c=>c.Usadas);
+        var saldo=Math.Max(0,cota.Limite-usadas);
+        <h3>Consumo de @cota.Mes.ToString("MM/yyyy")</h3>
+        <div class="totais">
+            <span>Limite geral<strong>@Numero(cota.Limite)</strong></span>
+            <span>Chamadas usadas<strong>@Numero(usadas)</strong></span>
+            <span>Disponíveis<strong>@Numero(saldo)</strong></span>
+            <span>Tokens registrados<strong>@Numero(cota.Clientes.Sum(c=>c.Tokens))</strong></span>
+        </div>
+        @if(saldo==0){
+            <p>@(cota.Limite==0?"IA generativa desativada para todos.":"Cota mensal esgotada.") As consultas locais continuam disponíveis.</p>
+        }
+        <label>Chamadas por mês para todos os clientes (0 desativa)
+            <input type="number" min="0" max="1000000" @bind="limite" disabled="@ocupado" /></label>
+        <button type="button" class="pd-btn primary" @onclick="Salvar" disabled="@(ocupado || limite<0 || limite>1000000 || limite==cota.Limite)">Salvar limite geral</button>
+    }
+    <button type="button" class="pd-btn" @onclick="Carregar" disabled="@ocupado">Atualizar consumo</button>
+    <div role="status">@aviso</div>
+    @if(cota!=null && cota.Clientes.Count>0)
+    {
+        <h3>Consumo por cliente</h3>
+        <label>Buscar por nome ou código <input @bind="busca" @bind:event="oninput" /></label>
+        <div class="lista"><table>
+            <thead><tr><th>Cliente</th><th>Chamadas</th><th>Tokens</th><th>Falhas</th></tr></thead>
+            <tbody>
+            @foreach(var c in cota.Clientes.Where(c=>c.Nome.Contains(busca,StringComparison.OrdinalIgnoreCase)||c.Codigo.ToString().Contains(busca)))
+            {
+                <tr><td>#@c.Codigo · @c.Nome</td><td>@Numero(c.Usadas)</td><td>@Numero(c.Tokens)</td><td>@Numero(c.Falhas)</td></tr>
+            }
+            </tbody>
+        </table></div>
+    }
+    else if(cota!=null){<p>Nenhuma chamada neste mês.</p>}
+</details>
+@code{
+    private CotaEliIa? cota;
+    private int limite;
+    private bool ocupado;
+    private string aviso="",busca="";
+    private static string Numero(long valor)=>valor.ToString("N0",System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+    protected override Task OnInitializedAsync()=>Carregar();
+    private Task Carregar()=>Executar(false);
+    private Task Salvar()=>Executar(true);
+    private async Task Executar(bool salvar){
+        if(ocupado)return;
+        ocupado=true;
+        try{
+            if(salvar && cota!=null)await Servico.Salvar(cota,limite);
+            cota=await Servico.Carregar();
+            limite=cota.Limite;
+            aviso=salvar?"Limite atualizado para todos os clientes.":"";
+        }catch{aviso="Não foi possível concluir. Atualize o consumo e confira suas permissões.";}
+        finally{ocupado=false;}
+    }
+}

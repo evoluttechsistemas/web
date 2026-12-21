@@ -10,9 +10,33 @@ internal sealed class BaseEli(IConfiguration cfg,IMemoryCache cache, MapaMenuErp
     internal static readonly Dictionary<string,string> Opcoes=new()
     {
         ["Receber"]="Receber · perguntar situação",["Aberto"]="Receber · não pagos",["Recebido"]="Receber · por pagamento",["Todos"]="Receber · todos",
-        ["Vendas"]="Vendas",["Comparacao"]="Comparação mensal de vendas",["Lucro"]="Lucro",["Vendedor"]="Melhor vendedor",["Produto"]="Produto com maior lucro",
+        ["Vendas"]="Vendas",["ComparacaoAno"]="Comparação anual de vendas",["Ano"]="Vendas deste ano",["AnoPassado"]="Vendas do ano passado",["Trimestre"]="Comparação dos últimos três meses completos",["Comparacao"]="Comparação mensal de vendas",["Lucro"]="Lucro",["Vendedor"]="Melhor vendedor",["Produto"]="Produto com maior lucro",
         ["Pagar"]="A pagar",["Atrasados"]="Inadimplentes",["Estoque"]="Estoque de um dia específico"
     };
+    internal static string Fonte(string codigo) => codigo switch
+    {
+        "Vendas" or "Comparacao" or "ComparacaoAno" or "Ano" or "AnoPassado" or "Trimestre" => "VendaC · Vendas",
+        "Produto" or "Lucro" => "VendaC + VendaD · Itens vendidos",
+        "Vendedor" => "VendaC + Vendedor · Equipe de vendas",
+        "Receber" or "Aberto" or "Recebido" or "Todos" or "Atrasados" => "ContaReceber · Recebimentos",
+        "Pagar" => "ContaPagar · Pagamentos",
+        "Estoque" => "Estoque + Produto + ProdutoPreco · Estoque por dia",
+        _ => "Tutorial público"
+    };
+    internal static string Regra(string codigo) => codigo switch
+    {
+        "ComparacaoAno" => "Soma TotalVenda desde 1º de janeiro até hoje e compara com o mesmo período do ano anterior.",
+        "Comparacao" => "Compara as vendas deste mês até hoje com o mesmo intervalo do mês passado.",
+        "Trimestre" => "Compara os últimos três meses completos com os três anteriores.",
+        "Ano" => "Total de vendas do início do ano até hoje.",
+        "AnoPassado" => "Total de vendas de janeiro a dezembro do ano anterior.",
+        "Vendas" => "Total de vendas por DataMovimento. Pergunta o período quando necessário.",
+        "Receber" or "Todos" or "Aberto" => "Consulta títulos por vencimento. Permite filtrar situação e forma de pagamento.",
+        "Recebido" => "Soma ValorPago pela DataPagamento dos títulos pagos.",
+        "Estoque" => "Entradas menos saídas até a data base. O custo exige permissão adicional.",
+        _ => "O ERP aplica o filtro de empresa e as permissões da tela vinculada."
+    };
+
     private SqlConnection Conexao()=>new(cfg.GetConnectionString("Connection"));
     private const string Chave="eli:2:ensino:v1";
     private async Task<List<EnsinoEli>> Ler(bool publico)

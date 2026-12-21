@@ -113,6 +113,7 @@ builder.Services.AddScoped<DocumentacaoService>();
 builder.Services.AddScoped<EvolutCRM.Services.MapaMenuErpService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<EvolutCRM.Services.BaseEli>();
+builder.Services.AddScoped<EvolutCRM.Services.EliIaService>();
 builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = 429;
     o.AddPolicy("eli", ctx => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(

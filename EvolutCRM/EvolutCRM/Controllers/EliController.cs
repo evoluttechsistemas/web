@@ -23,6 +23,17 @@ public sealed class EliController : ControllerBase
         return Ok(Planejar(entrada,regras));
     }
 
+    [HttpPost("assistida"),RequestSizeLimit(4096)]
+    public async Task<IActionResult> Assistida(Pergunta entrada,[FromServices] IServiceProvider servicos,CancellationToken ct)
+    {
+        if(!Guid.TryParseExact(Request.Headers["X-Eli-Passe"].ToString(),"N",out var passe))return Unauthorized();
+        if(string.IsNullOrWhiteSpace(entrada.Texto) || entrada.Texto.Length>300 ||
+           !Regex.IsMatch(entrada.Texto,@"^[a-z ]+$") || entrada.Ultima?.Length>25)return BadRequest();
+        if(Regex.IsMatch(entrada.Texto,@"\b(relatorios?|onde|abrir|imprimir|tutorial|como acessar|como emitir|tela)\b"))
+            return Ok(new Plano("Local"));
+        return Ok(await servicos.GetRequiredService<EliIaService>().Interpretar(passe,entrada,ct));
+    }
+
     internal static Plano Planejar(Pergunta entrada,IReadOnlyDictionary<string,EnsinoEli> regras)
     {
         var s=entrada.Texto.Trim();

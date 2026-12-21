@@ -1,0 +1,13 @@
+﻿.eli-ia{padding:16px;border:1px solid #0196AA;border-radius:12px;background:#F0FEFD;color:#156494;margin:12px 0}
+summary{font-weight:700;cursor:pointer}
+label{display:grid;gap:4px;max-width:680px;margin:10px 0}
+select,input{border-radius:6px;border:1px solid #0196AA;background:#fff;color:#153753;padding:8px;width:100%}
+button{margin:6px 0}
+.totais{display:flex;flex-wrap:wrap;gap:10px}
+.totais span{background:white;padding:10px 14px;border:1px solid #0196AA;border-radius:8px;min-width:135px}
+strong{display:block;font-size:1.4rem}
+.lista{max-height:340px;overflow:auto}
+table{width:100%;background:white;border-collapse:collapse}
+th,td{padding:9px;text-align:right;border-bottom:1px solid #cbe9ed}
+th{background:#156494;color:white;position:sticky;top:0}
+td:first-child,th:first-child{text-align:left}
