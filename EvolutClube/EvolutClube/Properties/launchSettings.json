@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "EvolutClube": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "demo",
+      "applicationUrl": "http://127.0.0.1:5287",
+      "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development", "Demonstracao": "true" }
+    }
+  }
+}

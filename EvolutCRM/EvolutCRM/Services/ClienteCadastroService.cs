@@ -1,4 +1,4 @@
-﻿using EvolutCRM.Models;
+using EvolutCRM.Models;
 using Microsoft.Data.SqlClient;
 using System.Data;
 
@@ -125,7 +125,23 @@ WHERE Codigo = @Codigo
         cmd.Parameters.AddWithValue("@CodEmp", CodEmpAtual);
 
         await using var rd = await cmd.ExecuteReaderAsync();
-        return await rd.ReadAsync() ? Mapear(rd) : null;
+        if (!await rd.ReadAsync()) return null;
+        var cliente = Mapear(rd);
+        await rd.CloseAsync();
+        await using var clube = new SqlCommand(@"
+IF OBJECT_ID('dbo.EvolutClubeLoja','U') IS NOT NULL
+    SELECT LinkClube,Ativo,EmpresaLoja
+    FROM dbo.EvolutClubeLoja WHERE CodEmp=@emp AND CodCliente=@id", conn);
+        clube.Parameters.Add("@emp",SqlDbType.Int).Value = cliente.CodEmp;
+        clube.Parameters.Add("@id",SqlDbType.Int).Value = cliente.Codigo;
+        await using var dados = await clube.ExecuteReaderAsync();
+        if (await dados.ReadAsync())
+        {
+            cliente.LinkClube = dados.GetString(0);
+            cliente.ClubeAtivo = dados.GetBoolean(1);
+            cliente.EmpresaLoja = dados.GetInt32(2);
+        }
+        return cliente;
     }
 
     public async Task<int> SalvarAsync(ClienteCadastroModel cliente)
@@ -170,7 +186,7 @@ SELECT Codigo FROM @NovoCliente;", conn);
 
         PreencherParametros(cmd, cliente);
 
-        return Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        return await GravarClienteEClubeAsync(cmd, cliente);
     }
 
     public async Task AtualizarAsync(ClienteCadastroModel cliente)
@@ -205,7 +221,65 @@ WHERE Codigo = @Codigo
         cmd.Parameters.AddWithValue("@Codigo", cliente.Codigo);
         PreencherParametros(cmd, cliente);
 
-        await cmd.ExecuteNonQueryAsync();
+        await GravarClienteEClubeAsync(cmd, cliente);
+    }
+
+    private static async Task<int> GravarClienteEClubeAsync(SqlCommand cmd, ClienteCadastroModel cliente)
+    {
+        var link = cliente.LinkClube.Trim().ToLowerInvariant();
+        var ativo = cliente.ClubeAtivo;
+        if (ativo || link.Length > 0)
+        {
+            if (link is "demo" or "api" ||
+                !System.Text.RegularExpressions.Regex.IsMatch(link, @"\A[a-z0-9][a-z0-9-]{0,59}\z"))
+                throw new InvalidOperationException("Informe um endereço válido para o EvolutClube, como mercadosaojose.");
+            if (ativo && cliente.CpfCnpj.Count(char.IsAsciiDigit) != 14)
+                throw new InvalidOperationException("O EvolutClube precisa do CNPJ do mercado com 14 dígitos.");
+            if (cliente.EmpresaLoja is not > 0)
+                throw new InvalidOperationException("Informe o código da empresa no banco do mercado.");
+        }
+
+        await using var transacao = (SqlTransaction)await cmd.Connection!.BeginTransactionAsync();
+        cmd.Transaction = transacao;
+        int codigo = cliente.Codigo;
+        if (codigo == 0)
+            codigo = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        else
+        {
+            cmd.CommandText += "; SELECT @@ROWCOUNT;";
+            if (Convert.ToInt32(await cmd.ExecuteScalarAsync()) != 1)
+                throw new InvalidOperationException("Cliente não encontrado nesta empresa.");
+        }
+
+        await using var clube = new SqlCommand(@"
+IF OBJECT_ID('dbo.EvolutClubeLoja','U') IS NULL
+BEGIN
+    IF @link<>'' RAISERROR('Instale o script EvolutClubeLoja no banco do Help.',16,1);
+    RETURN;
+END;
+IF @link=''
+    UPDATE dbo.EvolutClubeLoja SET Ativo=0 WHERE CodEmp=@emp AND CodCliente=@id AND Ativo=1;
+ELSE
+BEGIN
+    UPDATE dbo.EvolutClubeLoja WITH (UPDLOCK,HOLDLOCK)
+    SET LinkClube=@link,Ativo=@ativo,EmpresaLoja=@empresa
+    WHERE CodEmp=@emp AND CodCliente=@id;
+    IF @@ROWCOUNT=0
+        INSERT dbo.EvolutClubeLoja(CodEmp,CodCliente,LinkClube,Ativo,EmpresaLoja)
+        VALUES(@emp,@id,@link,@ativo,@empresa);
+END;",cmd.Connection,transacao);
+        clube.Parameters.Add("@emp",SqlDbType.Int).Value = cmd.Parameters["@CodEmp"].Value;
+        clube.Parameters.Add("@id",SqlDbType.Int).Value = codigo;
+        clube.Parameters.Add("@link",SqlDbType.VarChar,60).Value = link;
+        clube.Parameters.Add("@ativo",SqlDbType.Bit).Value = ativo;
+        clube.Parameters.Add("@empresa",SqlDbType.Int).Value = cliente.EmpresaLoja ?? 0;
+        try { await clube.ExecuteNonQueryAsync(); }
+        catch (SqlException ex) when (ex.Number is 2601 or 2627)
+        {
+            throw new InvalidOperationException("Este endereço do EvolutClube já pertence a outro cliente.",ex);
+        }
+        await transacao.CommitAsync();
+        return codigo;
     }
 
     public async Task ExcluirAsync(int codigo)

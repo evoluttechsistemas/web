@@ -1,4 +1,4 @@
-﻿@page "/cadastro-cliente"
+@page "/cadastro-cliente"
 @using EvolutCRM.Models
 @using EvolutCRM.Services
 @using Microsoft.AspNetCore.Components.Forms
@@ -147,6 +147,36 @@
                             <ValidationMessage For="@(() => cliente.Observacao)" />
                         </div>
                     </div>
+
+                    <fieldset class="cc-clube" disabled="@(!PodeEditarCadastroCliente || salvando)">
+                        <legend>EvolutClube</legend>
+                        <label class="cc-check">
+                            <InputCheckbox @bind-Value="cliente.ClubeAtivo" />
+                            Disponibilizar o clube no site
+                        </label>
+                        @if (cliente.ClubeAtivo || !string.IsNullOrWhiteSpace(cliente.LinkClube))
+                        {
+                            <div class="cc-field">
+                                <label for="clube-link">Endereço da loja</label>
+                                <input id="clube-link" class="cc-input" maxlength="60" placeholder="mercadosaojose"
+                                       @bind="cliente.LinkClube" @bind:event="oninput" />
+                                <small>Use letras minúsculas sem acentos, números e hífen.</small>
+                                @if (!string.IsNullOrWhiteSpace(cliente.LinkClube))
+                                {
+                                    <strong class="cc-url">@cliente.UrlClube</strong>
+                                }
+                            </div>
+                            <p>A loja será localizada pelo CNPJ deste cadastro.</p>
+                            <div class="cc-field">
+                                <label for="clube-empresa">Código da empresa no mercado</label>
+                                <InputNumber id="clube-empresa" class="cc-input" min="1" @bind-Value="cliente.EmpresaLoja" />
+                            </div>
+                            @if (cliente.Inativo)
+                            {
+                                <p>Clientes inativos ficam com o site indisponível.</p>
+                            }
+                        }
+                    </fieldset>
 
                     <div class="cc-form-actions">
                         <button type="submit" class="cc-btn primary" disabled="@(!PodeEditarCadastroCliente || salvando)">
@@ -499,6 +529,18 @@
             accent-color: var(--cc-blue);
         }
 
+    .cc-clube {
+        border: 1px solid #0196AA;
+        background: #F0FEFD;
+        min-width: 0;
+        padding: 12px;
+        border-radius: 12px;
+        margin: 0 0 14px;
+    }
+    .cc-clube legend { float: none; width: auto; padding: 0 6px; font-size: 15px; font-weight: 700; color: #156494; }
+    .cc-clube .cc-check { margin-bottom: 10px; }
+    .cc-clube p, .cc-clube small { font-size: 12px; color: #345669; margin: 8px 0; }
+    .cc-url { overflow-wrap: anywhere; font-size: 13px; color: #156494; }
     .cc-form-actions {
         display: flex;
         gap: 10px;

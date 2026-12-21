@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace EvolutCRM.Models;
 
@@ -52,6 +52,11 @@ public class ClienteCadastroModel
     public string Observacao { get; set; } = "";
 
     public bool Inativo { get; set; }
+    public bool ClubeAtivo { get; set; }
+    public string LinkClube { get; set; } = "";
+    public int? EmpresaLoja { get; set; }
+
+    public string UrlClube => "https://clube.evoluttech.com/" + LinkClube.Trim().ToLowerInvariant();
 
     public string FisicaJuridica =>
         SomenteDigitos(CpfCnpj).Length > 11 ? "J" : "F";

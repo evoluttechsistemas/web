@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#156494">
+<title>EvolutClube</title>
+<link rel="icon" href="/marca.svg">
+<link rel="stylesheet" href="/clube.css">
+<script defer src="/clube.js"></script>
+</head>
+<body>
+<div id="vitrine" hidden>
+<div class="topo"><header><img id="logoOfertas" alt="" src="/marca.svg"><strong id="mercado"></strong></header>
+<button id="participar">Ativar cadastro <span>→</span></button></div>
+<div class="faixa"><div><small>CLUBE DE VANTAGENS</small><h1>Ofertas do clube</h1><p id="chamada">Cadastre-se uma vez e informe seu CPF no caixa para economizar.</p></div><img alt="" src="/marca.svg"></div>
+<p id="simulado" hidden>Demonstração · Ofertas fictícias</p>
+<div class="busca"><input type="search" id="buscar" aria-label="Buscar produtos" placeholder="Buscar nas ofertas"><button id="atualizar">↻ Atualizar</button></div>
+<div class="resumo"><b id="quantidade"></b><span id="hora"></span></div>
+<p id="aviso" role="status">Consultando preços…</p>
+<div id="produtos"></div>
+</div>
+<main id="cadastro">
+<section class="hero">
+<header><img id="logo" src="/marca.svg" alt=""><strong id="loja">EvolutClube</strong></header>
+<div class="intro"><small>CLUBE DE VANTAGENS</small>
+<h1>Seu CPF vale <br>desconto.</h1>
+<p>Faça seu cadastro uma vez. Depois, basta informar o CPF no caixa para aproveitar os preços do clube.</p></div>
+<div class="cartao" aria-hidden="true"><span>Clube</span><img src="/marca.svg" alt=""><div>•••• &nbsp; •••• &nbsp; ••••</div><b>CLIENTE DO CLUBE</b></div>
+</section>
+<section class="painel">
+<button type="button" id="ver" hidden>← Voltar às ofertas</button>
+<p id="demo" hidden>Demonstração · Use dados fictícios. Nada será gravado.</p>
+<div id="estado" role="status"><h2 id="titulo">Carregando a loja…</h2><p id="texto"></p><button id="voltar" hidden>Tentar novamente</button></div>
+<form hidden id="adesao" method="post">
+<h2>Ative seu cadastro</h2><p>Preencha os três campos para participar.</p>
+<label for="nome">Nome completo</label>
+<input id="nome" autocomplete="name" placeholder="Seu nome e sobrenome" required maxlength="60">
+<label for="cpf">CPF</label>
+<input id="cpf" inputmode="numeric" placeholder="000.000.000-00" required maxlength="14">
+<label for="celular">Celular com DDD</label>
+<input id="celular" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="(00) 90000-0000" required maxlength="15">
+<details><summary>Como a loja usa meus dados?</summary>
+<p>A loja usa nome, CPF e celular para cadastrar você e identificar suas compras. O histórico permite analisar hábitos de compra e avaliar ofertas. Para consultar, corrigir seus dados ou sair do clube, procure o atendimento da loja.</p>
+<p>Participar é opcional. A adesão não libera compras no crediário.</p></details>
+<label class="aceite"><input id="aceite" type="checkbox" required><span>Quero participar do clube e concordo com o uso dos meus dados conforme o aviso acima.</span></label>
+<p id="erro" role="alert" hidden></p>
+<button id="enviar">Ativar meu cadastro <span>→</span></button>
+</form>
+</section>
+</main>
+<footer>Tecnologia <strong>Evolut<span>Clube</span></strong></footer>
+<template id="item">
+<article>
+<div class="foto"><img loading="lazy" alt="" src="/marca.svg"><b></b></div>
+<h3></h3>
+<div class="valor"><s></s><div><strong></strong> <small></small></div></div>
+</article>
+</template>
+</body></html>
