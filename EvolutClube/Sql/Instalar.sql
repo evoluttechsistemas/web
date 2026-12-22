@@ -64,9 +64,14 @@ BEGIN
         IF NOT EXISTS(SELECT 1 FROM dbo.Cliente WHERE Codigo=@id AND Cpf IS NOT NULL
                       AND BloqueiaVendaCrediario='S' AND Inativo='N')
             RAISERROR('Cadastro indisponivel',16,1);
+        DECLARE @jaAtivo bit;
+        SET @jaAtivo=1;
         IF NOT EXISTS(SELECT 1 FROM dbo.EvolutClubeAdesao WITH(UPDLOCK,HOLDLOCK)
                       WHERE CodEmp=@emp AND CodCliente=@id)
+        BEGIN
+            SET @jaAtivo=0;
             INSERT dbo.EvolutClubeAdesao(CodEmp,CodCliente,Ativo,VersaoAviso) VALUES(@emp,@id,'S',1);
+        END
         IF EXISTS(SELECT 1 FROM dbo.EvolutClubeAdesao WHERE CodEmp=@emp AND CodCliente=@id AND Ativo='N')
         BEGIN
             ROLLBACK;
@@ -74,7 +79,7 @@ BEGIN
             RETURN;
         END
         COMMIT;
-        SELECT 'ATIVO';
+        SELECT 'ATIVO' AS Situacao, @jaAtivo AS JaAtivo;
     END TRY
     BEGIN CATCH
         IF XACT_STATE()<>0 ROLLBACK;

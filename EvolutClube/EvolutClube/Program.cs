@@ -99,8 +99,11 @@ api.MapPost("/ativar", async (string slug, Cadastro cadastro, Central central, C
     string cpf=cadastro.Cpf, tel=cadastro.Celular;
     cmd.Parameters.Add("@cpf",SqlDbType.VarChar,14).Value=$"{cpf[..3]}.{cpf[3..6]}.{cpf[6..9]}-{cpf[9..]}";
     cmd.Parameters.Add("@celular",SqlDbType.VarChar,15).Value=$"({tel[..2]}) {tel[2..7]}-{tel[7..]}";
-    return await cmd.ExecuteScalarAsync(ct) switch {
-        "ATIVO" => Results.Ok(new { ativo=true }),
+    await using var retorno=await cmd.ExecuteReaderAsync(ct);
+    if (!await retorno.ReadAsync(ct)) return Results.StatusCode(503);
+    // A procedure anterior devolve somente a primeira coluna.
+    return retorno.GetString(0) switch {
+        "ATIVO" => Results.Ok(new { ativo=true, jaAtivo=retorno.FieldCount>1 && retorno.GetBoolean(1) }),
         "REVISAR" => Results.Conflict(),
         _ => Results.StatusCode(503)
     };

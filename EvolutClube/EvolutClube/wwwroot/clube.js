@@ -3,6 +3,7 @@ const el = id => document.getElementById(id);
 const slug = location.pathname.replace(/^\/|\/$/g, "");
 const api = "/api/" + encodeURIComponent(slug);
 const digitos = valor => valor.replace(/\D/g, "").slice(0,11);
+const celularNacional = valor => valor.replace(/\D/g,"").replace(/^55(?=\d{11}$)/,"");
 const form = el("adesao");
 function mensagem(titulo, texto, tentar=false) {
     form.hidden=true;
@@ -65,8 +66,9 @@ async function carregar() {
 function mascara(id, formatar) {
     const campo=el(id);
     campo.oninput=()=>{
-        let antes=digitos(campo.value.slice(0,campo.selectionStart)).length;
-        campo.value=formatar(digitos(campo.value));
+        const limpar=id==="celular"?celularNacional:digitos;
+        let antes=limpar(campo.value.slice(0,campo.selectionStart)).length;
+        campo.value=formatar(limpar(campo.value));
         let i=0;
         while (antes && i<campo.value.length) if (/\d/.test(campo.value[i++])) antes--;
         campo.setSelectionRange(i,i);
@@ -91,7 +93,7 @@ function erro(texto,campo) {
 form.onsubmit=async e=>{
     e.preventDefault();
     const nome=el("nome").value.trim().replace(/\s+/g," ");
-    const cpf=digitos(el("cpf").value), celular=digitos(el("celular").value);
+    const cpf=digitos(el("cpf").value), celular=celularNacional(el("celular").value);
     if (!/^\p{L}[\p{L} '’.-]* \p{L}[\p{L} '’.-]*$/u.test(nome)) return erro("Digite seu nome e sobrenome.","nome");
     if (!cpfValido(cpf)) return erro("Confira os números do CPF.","cpf");
     if (!/^[1-9]\d9\d{8}$/.test(celular)) return erro("Informe o DDD e os nove dígitos do celular.","celular");
@@ -102,7 +104,7 @@ form.onsubmit=async e=>{
     try {
         const resposta=await fetch(api+"/ativar",{method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify({nome,cpf,celular,aceite:el("aceite").checked})});
-        if (resposta.status===409) return erro("Não foi possível ativar online. Confira os dados ou procure o atendimento da loja com seu documento.");
+        if (resposta.status===409) return erro("Não conseguimos confirmar a adesão. Confira o nome, o CPF e o celular usados no cadastro. Se mudou de número, procure o atendimento da loja.");
         if (resposta.status===429) return erro("Aguarde um minuto antes de tentar novamente.");
         if (resposta.status===400) return erro("Confira os campos e o aceite para continuar.");
         if (!resposta.ok) throw new Error();
@@ -113,8 +115,10 @@ form.onsubmit=async e=>{
             el("chamada").textContent="Cadastro ativo! Informe seu CPF no caixa para aproveitar as ofertas.";
             el("participar").hidden=true;
         }
-        mensagem(dados.demo?"Simulação concluída":"Cadastro ativo!",
-            dados.demo?"Nenhum dado foi salvo.":"Na próxima compra, informe seu CPF no caixa para aproveitar os preços do clube.");
+        if (dados.demo) mensagem("Simulação concluída","Nenhum dado foi salvo.");
+        else if (dados.jaAtivo) mensagem("Seu cadastro já está ativo!",
+            "Você já participa do clube desta loja. Basta informar seu CPF no caixa, mesmo se trocar de aparelho.");
+        else mensagem("Cadastro ativo!","Na próxima compra, informe seu CPF no caixa para aproveitar os preços do clube.");
         el("estado").scrollIntoView({block:"center"});
     } catch {
         erro("Não foi possível confirmar a ativação. Tente novamente em alguns minutos.");

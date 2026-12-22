@@ -34,3 +34,7 @@ Abra EvolutClube.sln e inicie o perfil EvolutClube ou execute `dotnet run --proj
 ## Conferência em homologação
 
 Teste uma inclusão, uma repetição, dois envios simultâneos, cliente já cadastrado com crédito, adesão inativa e loja diferente. Confira a existência de uma única adesão por empresa, CPF formatado e bloqueio S. Verifique o plano da consulta de CPF em bases maiores, pois a normalização pode exigir varredura e bloqueios durante a inclusão. Teste alterar e zerar PrecoClube, produtos sem foto, logo, indisponibilidade de VPN e leitura pelo caixa.
+
+## Confirmação em outro aparelho
+
+Para distinguir a primeira ativação de uma adesão já ativa, reaplique Sql/Instalar.sql na base de cada mercado e publique o EvolutClube atualizado. A resposta da API inclui jaAtivo. A confirmação requer a mesma empresa, CPF, nome e número de celular do cadastro. A segunda tentativa mantém a data original e não altera o telefone. Adesões desativadas continuam exigindo revisão pela loja. A versão antiga da procedure ainda permite adesão, mas não sinaliza a repetição.
