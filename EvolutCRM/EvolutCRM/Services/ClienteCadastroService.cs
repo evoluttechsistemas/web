@@ -37,61 +37,79 @@ public class ClienteCadastroService
         return texto.Length > tamanho ? texto[..tamanho] : texto;
     }
 
-    public async Task<List<ClienteCadastroModel>> ListarAsync(string termo = "", bool incluirInativos = false)
+    // Mantém a empresa da sessão como limite de todas as pesquisas.
+    public async Task<(List<ClienteCadastroModel> Itens, int Total)> BuscarAsync(
+        string termo, string situacao, int pagina, int tamanho, CancellationToken ct)
     {
-        var lista = new List<ClienteCadastroModel>();
-
+        var itens = new List<ClienteCadastroModel>();
+        int total = 0;
+        string texto = string.Join(" ", (termo ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (texto.Length > 150) texto = texto[..150];
+        string digitos = texto.All(c => char.IsAsciiDigit(c) || ".-,/ ()+".Contains(c))
+            ? new string(texto.Where(char.IsAsciiDigit).ToArray()) : "";
+        int codigo = int.TryParse(texto.TrimStart('#'), out int numero) && numero > 0 ? numero : -1;
+        int inicio = (Math.Max(1, pagina) - 1) * tamanho;
         await using var conn = new SqlConnection(_conn);
-        await conn.OpenAsync();
-
-        var termoLimpo = (termo ?? "").Trim();
-
-        await using var cmd = new SqlCommand(@"
-SELECT TOP 200
-    Codigo,
-    CodEmp,
-    ISNULL(Nome, '') AS Nome,
-    ISNULL(Apelido, '') AS Apelido,
-    ISNULL(Cpf, '') AS Cpf,
-    ISNULL(Endereco, '') AS Endereco,
-    ISNULL(NumeroEndereco, '') AS NumeroEndereco,
-    ISNULL(Bairro, '') AS Bairro,
-    ISNULL(NomeCidade, '') AS NomeCidade,
-    ISNULL(UF, '') AS UF,
-    ISNULL(CEP, '') AS CEP,
-    ISNULL(ComplementoEndereco, '') AS ComplementoEndereco,
-    ISNULL(Telefone, '') AS Telefone,
-    ISNULL(Celular, '') AS Celular,
-    ISNULL(Email, '') AS Email,
-    ISNULL(Observacao, '') AS Observacao,
-    ISNULL(Inativo, 'N') AS Inativo
-FROM Cliente
-WHERE CodEmp = @CodEmp
-  AND (@IncluirInativos = 1 OR ISNULL(Inativo, 'N') <> 'S')
-  AND (
-        @Termo = ''
-        OR Nome LIKE @Busca
-        OR Apelido LIKE @Busca
-        OR Cpf LIKE @Busca
-        OR Celular LIKE @Busca
-        OR Telefone LIKE @Busca
-        OR CAST(Codigo AS VARCHAR(20)) = @Termo
-      )
-ORDER BY
-    CASE WHEN ISNULL(Inativo, 'N') = 'S' THEN 1 ELSE 0 END,
-    ISNULL(NULLIF(LTRIM(RTRIM(Apelido)), ''), ISNULL(Nome, ''))", conn);
-
-        cmd.Parameters.AddWithValue("@CodEmp", CodEmpAtual);
-        cmd.Parameters.AddWithValue("@IncluirInativos", incluirInativos ? 1 : 0);
-        cmd.Parameters.AddWithValue("@Termo", termoLimpo);
-        cmd.Parameters.AddWithValue("@Busca", "%" + termoLimpo + "%");
-
-        await using var rd = await cmd.ExecuteReaderAsync();
-        while (await rd.ReadAsync())
-            lista.Add(Mapear(rd));
-
-        return lista;
+        await conn.OpenAsync(ct);
+        const string sql = """
+            ;WITH Base AS (
+                SELECT Codigo,CodEmp,Nome,Apelido,Cpf,Celular,Telefone,Email,NomeCidade,UF,
+                    ISNULL(Inativo,'N') AS Inativo,
+                    COALESCE(NULLIF(LTRIM(RTRIM(Apelido)),''),Nome,'') AS Exibicao,
+                    REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(Cpf,'.',''),',',''),'-',''),'/',''),' ','') AS Documento,
+                    REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(Celular,' ',''),'-',''),'(',''),')',''),'+',''),'.','') AS Movel,
+                    REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(Telefone,' ',''),'-',''),'(',''),')',''),'+',''),'.','') AS Fixo
+                FROM dbo.Cliente
+                WHERE CodEmp=@empresa AND (@situacao='T' OR ISNULL(Inativo,'N')=@situacao)
+            ), Ordenado AS (
+                SELECT *, COUNT(*) OVER() AS Total,
+                    ROW_NUMBER() OVER(ORDER BY
+                        CASE WHEN @texto='' THEN 5
+                             WHEN Codigo=@codigo THEN 0
+                             WHEN @digitos<>'' AND Documento=@digitos THEN 1
+                             WHEN @digitos<>'' AND (Movel=@digitos OR Fixo=@digitos) THEN 2
+                             WHEN Nome COLLATE Latin1_General_CI_AI=@texto OR Apelido COLLATE Latin1_General_CI_AI=@texto THEN 3
+                             WHEN CHARINDEX(@texto,Nome COLLATE Latin1_General_CI_AI)=1
+                               OR CHARINDEX(@texto,Apelido COLLATE Latin1_General_CI_AI)=1 THEN 4
+                             ELSE 5 END, Inativo,Exibicao,Codigo) AS Posicao
+                FROM Base
+                WHERE @texto='' OR Codigo=@codigo
+                   OR CHARINDEX(@texto,Nome COLLATE Latin1_General_CI_AI)>0
+                   OR CHARINDEX(@texto,Apelido COLLATE Latin1_General_CI_AI)>0
+                   OR CHARINDEX(@texto,Email COLLATE Latin1_General_CI_AI)>0
+                   OR CHARINDEX(@texto,NomeCidade COLLATE Latin1_General_CI_AI)>0
+                   OR CHARINDEX(@texto,Cpf)>0
+                   OR (@digitos<>'' AND (CHARINDEX(@digitos,Documento)>0
+                       OR CHARINDEX(@digitos,Movel)>0 OR CHARINDEX(@digitos,Fixo)>0))
+            )
+            SELECT Codigo,CodEmp,Nome,Apelido,Cpf,Celular,Telefone,Email,NomeCidade,UF,Inativo,Total
+            FROM Ordenado WHERE Posicao>@inicio AND Posicao<=@fim ORDER BY Posicao
+            """;
+        await using var cmd = new SqlCommand(sql,conn);
+        cmd.Parameters.Add("@empresa",SqlDbType.Int).Value = CodEmpAtual;
+        cmd.Parameters.Add("@texto",SqlDbType.NVarChar,150).Value = texto;
+        cmd.Parameters.Add("@digitos",SqlDbType.VarChar,150).Value = digitos;
+        cmd.Parameters.Add("@codigo",SqlDbType.Int).Value = codigo;
+        cmd.Parameters.Add("@situacao",SqlDbType.Char,1).Value = situacao is "S" or "T" ? situacao : "N";
+        cmd.Parameters.Add("@inicio",SqlDbType.Int).Value = inicio;
+        cmd.Parameters.Add("@fim",SqlDbType.Int).Value = inicio+tamanho;
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        while (await rd.ReadAsync(ct))
+        {
+            total = Convert.ToInt32(rd["Total"]);
+            itens.Add(new ClienteCadastroModel
+            {
+                Codigo = Convert.ToInt32(rd["Codigo"]), CodEmp = Convert.ToInt32(rd["CodEmp"]),
+                Nome = Convert.ToString(rd["Nome"]) ?? "", Apelido = Convert.ToString(rd["Apelido"]) ?? "",
+                CpfCnpj = Convert.ToString(rd["Cpf"]) ?? "", Telefone = Convert.ToString(rd["Telefone"]) ?? "",
+                Celular = Convert.ToString(rd["Celular"]) ?? "", Email = Convert.ToString(rd["Email"]),
+                NomeCidade = Convert.ToString(rd["NomeCidade"]) ?? "", UF = Convert.ToString(rd["UF"]) ?? "",
+                Inativo = string.Equals(Convert.ToString(rd["Inativo"]),"S",StringComparison.OrdinalIgnoreCase)
+            });
+        }
+        return (itens,total);
     }
+
 
     public async Task<ClienteCadastroModel?> ObterAsync(int codigo)
     {

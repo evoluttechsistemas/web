@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.RateLimiting;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<Central>();
 builder.Services.AddSingleton<Catalogo>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<Avisos>();
+builder.Services.AddHostedService<MonitorOfertas>();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
@@ -49,17 +52,28 @@ app.Use(async (ctx, next) =>
 app.UseStaticFiles();
 app.UseRouting();
 app.UseRateLimiter();
-IResult Pagina() => Results.File(Path.Combine(app.Environment.WebRootPath,"clube.html"),"text/html; charset=utf-8");
-app.MapGet("/", Pagina);
-app.MapGet("/{slug}", Pagina);
+var pagina=File.ReadAllText(Path.Combine(app.Environment.WebRootPath,"clube.html"));
+app.MapGet("/",()=>Results.Content(pagina,"text/html"));
+app.MapGet("/{slug}", (string slug) =>
+{
+    if(!Regex.IsMatch(slug,@"\A[a-z0-9][a-z0-9-]{0,59}\z")) return Results.NotFound();
+    string links=$"""
+        <link rel="manifest" href="/api/{slug}/manifest.webmanifest">
+        <link rel="apple-touch-icon" sizes="180x180" href="/api/{slug}/icone/180.png">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        """;
+    return Results.Content(pagina.Replace("</head>",links+"</head>"),"text/html");
+});
 
 async Task<Loja?> Localizar(string slug,Central central,CancellationToken ct)
 {
+    if (!Regex.IsMatch(slug,@"\A[a-z0-9][a-z0-9-]{0,59}\z")) return null;
     if (lojas.TryGetValue(slug,out var local)) return local;
     if (demo && string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Connection"))) return null;
     return await central.LojaHelp(slug,ct);
 }
-
+var avisos=app.Services.GetRequiredService<Avisos>();
+avisos.Localizar=Localizar;
 var api = app.MapGroup("/api/{slug}").RequireRateLimiting("limite");
 api.MapGet("", async (string slug, Central central, CancellationToken ct) =>
 {
@@ -129,6 +143,28 @@ app.MapGet("/api/{slug}/foto/{id:int}", async (string slug,int id,Central centra
     var tipo=TipoImagem(dados);
     return tipo is null ? Results.NotFound() : Results.File(dados!,"image/"+tipo);
 }).RequireRateLimiting("fotos");
+api.MapGet("/manifest.webmanifest",async (string slug,Central central,CancellationToken ct)=>{
+    var loja=await Localizar(slug,central,ct);
+    return loja==null ? Results.NotFound() : Instalacao.Manifesto(slug,loja);
+});
+api.MapGet("/icone/{tamanho:int}.png",async (string slug,int tamanho,Central central,
+    Microsoft.Extensions.Caching.Memory.IMemoryCache cache,CancellationToken ct)=>{
+    if(tamanho is not (180 or 192 or 512)) return Results.NotFound();
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null) return Results.NotFound();
+    return Results.File(await Instalacao.Icone(loja,central,tamanho,cache,demo && slug=="demo",ct),"image/png");
+});
+api.MapGet("/avisos",async (string slug,Central central,CancellationToken ct)=>{
+    if(slug=="demo" || await Localizar(slug,central,ct)==null) return Results.NotFound();
+    return Results.Ok(new { chave=avisos.Chaves.Publica });
+});
+api.MapPost("/avisos", async (string slug, PedidoAviso pedido, Central central, Catalogo catalogo,CancellationToken ct)=>{
+    if(!pedido.Valido()) return Results.BadRequest();
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null || slug=="demo") return Results.NotFound();
+    var ofertas=pedido.Acao=="ativar" ? await catalogo.Listar(loja,central,ct) : null;
+    return Results.Ok(new { ativo=avisos.Inscricao(slug,loja,pedido,ofertas) });
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192));
 app.Run();
 
 static string? Imagem(byte[]? b) => TipoImagem(b) is string tipo

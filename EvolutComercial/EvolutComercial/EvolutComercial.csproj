@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.6" />
+    <PackageReference Include="iTextSharp.LGPLv2.Core" Version="1.7.5" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,119 @@
+@page "/Estoque/{modo}"
+@model EstoqueModel
+@{
+    var br=MenuModel.Br;
+    string Q(decimal valor)=>valor.ToString("N3",br);
+    string M(decimal valor)=>valor.ToString("N2",br);
+    var doc=User.FindFirst("CNPJ")?.Value??"";
+    var cnpj=doc.Length==14?$"{doc[..2]}.{doc[2..5]}.{doc[5..8]}/{doc[8..12]}-{doc[12..]}":doc;
+}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>@Model.Titulo · EvolutComercial</title>
+<partial name="_AppIcons" />
+<link rel="stylesheet" href="~/menu.css" asp-append-version="true">
+<link rel="stylesheet" href="~/estoque.css" asp-append-version="true">
+<script defer src="~/estoque.js" asp-append-version="true"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a asp-page="/Menu" class="volta" aria-label="Voltar ao menu"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg> Menu</a>
+<a class="brand" asp-page="/Menu"><img src="~/marca.svg" width="32" height="32" alt=""><span>Evolut<b>Comercial</b></span></a>
+<span class="user">@User.Identity?.Name</span>
+</div></header>
+<main class="wrap stock">
+<div class="hero">
+<div class="boxicon"><svg viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg></div>
+<div><small>ESTOQUE @(Model.Dia?" / RELATÓRIOS":" / MOVIMENTAÇÕES")</small><h1>@Model.Titulo</h1><p>Empresa @Model.Direitos?.Empresa @(cnpj.Length>0?"· "+cnpj:"")</p></div>
+</div>
+@if(Model.Direitos is { ConsultaEstoque:true, RelatorioEstoque:true }){
+<nav class="switcher" aria-label="Estoque">
+<a asp-page="/Estoque" asp-route-modo="consulta" class="@(!Model.Dia?"chosen":"")">Movimentações</a>
+<a asp-page="/Estoque" asp-route-modo="dia" class="@(Model.Dia?"chosen":"")">Posição por data</a>
+</nav>
+}
+<form method="post" class="panel formstock" id="pesquisar">
+@if(Model.Dia){
+<label>Data base<input type="date" name="Fim" required value="@Model.Fim"></label>
+<label>Situação dos produtos<select name="Situacao">
+<option value="T" selected="@(Model.Situacao=="T")">Todos</option>
+<option value="S" selected="@(Model.Situacao=="S")">Ativos</option>
+<option value="N" selected="@(Model.Situacao=="N")">Inativos</option>
+</select></label>
+}else{
+<div class="produto">
+<label for="produto">Produto</label>
+<input type="hidden" name="Codigo" value="@Model.Codigo">
+<input id="produto" type="search" required name="Produto" maxlength="120" value="@Model.Produto" placeholder="Código ou descrição" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="opcoes" aria-autocomplete="list">
+<div role="listbox" id="opcoes" hidden></div>
+<small id="dica" role="status">@(Model.Codigo>0?"Código "+Model.Codigo:"")</small>
+</div>
+<label>De<input type="date" name="Inicio" required value="@Model.Inicio"></label>
+<label>Até<input type="date" name="Fim" required value="@Model.Fim"></label>
+}
+<button class="primary" type="submit"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Buscar</button>
+</form>
+@if(Model.Aviso!=null){<div class="panel alerta" role="alert">@Model.Aviso</div>}
+else if(Model.Posicao==null && Model.Extrato==null){
+<div class="orienta">
+<svg viewBox="0 0 24 24"><path d="M5 21V3h14v18H5zm4-13h6m-6 4h6m-6 4h3"/></svg>
+<h2>@(Model.Dia?"Consulte a posição do estoque":"Acompanhe as entradas e saídas")</h2>
+<p>@(Model.Dia?"Escolha a data base e a situação dos produtos. Os saldos consideram os movimentos até o fim do dia e os preços atuais do cadastro.":"Busque um produto ativo pelo código ou pelo nome e escolha o período para ver a evolução do saldo.")</p>
+</div>
+}else{
+<form method="post" class="resultado" id="resultado">
+<input type="hidden" name="Inicio" value="@Model.Inicio">
+<input type="hidden" name="Fim" value="@Model.Fim">
+<input type="hidden" name="Codigo" value="@Model.Codigo">
+<input type="hidden" name="Situacao" value="@Model.Situacao">
+@if(Model.Extrato is {} e){
+<div><h2>@Model.Codigo · @e.Produto</h2><p>@Model.Periodo · @e.Registros movimentos</p></div>
+<div class="kpis">
+<div>Saldo anterior<strong>@Q(e.Inicial)</strong></div><div>Entradas<strong class="entrada">@Q(e.Entradas)</strong></div>
+<div>Saídas<strong class="saida">@Q(e.Saidas)</strong></div><div>Saldo final<strong>@Q(e.Final)</strong></div></div>
+@if(e.Registros>0){
+<div class="rolagem movimentos" tabindex="0"><table aria-label="Movimentos do produto">
+<thead><tr><th>Tipo</th><th>Qtd. anterior</th><th>Qtd. S/E</th><th>Saldo</th><th>Entrada</th><th>Venda</th><th>Emp.</th><th>Data e hora</th><th>Observação</th><th>Usuário</th></tr></thead>
+<tbody>
+@foreach(var x in e.Linhas){
+<tr><td><span class="tipo @(x.Tipo=="S"?"s":"e")">@(x.Tipo=="S"?"Saída":x.Tipo=="E"?"Entrada":x.Tipo)</span></td>
+<td data-label="Anterior">@Q(x.Anterior)</td><td data-label="Qtd. S/E">@Q(x.Quantidade)</td><td data-label="Saldo"><b>@Q(x.Saldo)</b></td>
+<td data-label="Entrada">@(x.Entrada==""?"—":x.Entrada)</td><td data-label="Venda">@(x.Venda==""?"—":x.Venda)</td><td data-label="Empresa">@Model.Direitos?.Empresa</td>
+<td class="instante">@x.Data</td><td class="obs">@x.Observacao</td><td class="autor" data-label="Usuário">@x.Usuario</td></tr>
+}
+</tbody></table></div>
+}
+}
+@if(Model.Posicao is {} r){
+<div class="between"><div><h2>@Model.Empresa</h2><p>@Model.DataFinal.ToString("dd/MM/yyyy") · @Model.Estado · Preços atuais em R$</p></div>
+@if(r.Registros>0){
+<div class="tools"><button name="formato" value="imprimir" formtarget="_blank">Abrir para imprimir</button><button name="formato" value="pdf" class="primary">Baixar PDF</button></div>
+}
+</div>
+<div class="kpis dia"><div>Produtos<strong>@r.Registros.ToString("N0",br)</strong></div>
+<div>Estoque total<strong>@Q(r.Saldo)</strong></div><div>Custo total<strong>R$ @M(r.Total)</strong></div></div>
+@if(r.Registros>0){
+<div class="rolagem posicao" tabindex="0"><table aria-label="Estoque na data base">
+<thead><tr><th>Código</th><th>Produto</th><th>Custo un.</th><th>Venda un.</th><th>Estoque</th><th>Custo total</th></tr></thead>
+<tbody>
+@foreach(var x in r.Linhas){
+<tr><td>@x.Codigo</td><td>@x.Produto</td><td data-label="Custo un.">@M(x.Custo)</td><td data-label="Venda un.">@M(x.Venda)</td><td data-label="Estoque">@Q(x.Saldo)</td><td data-label="Custo total"><b>@M(x.Total)</b></td></tr>
+}
+</tbody><tfoot><tr><td></td><td>Total geral</td><td data-label="Custo un.">@M(r.Custo)</td><td data-label="Venda un.">@M(r.Venda)</td><td data-label="Estoque">@Q(r.Saldo)</td><td data-label="Custo total">@M(r.Total)</td></tr></tfoot>
+</table></div>
+}
+}
+@if(Model.Registros==0){<p class="panel">Nenhum movimento encontrado com esses filtros.</p>}
+@if(Model.Paginas>1){
+<div class="between paginar">
+<button name="pagina" value="@(Model.Pagina-1)" disabled="@(Model.Pagina<=1)">Anterior</button>
+<span>@Model.Pagina de @Model.Paginas</span>
+<button name="pagina" value="@(Model.Pagina+1)" disabled="@(Model.Pagina>=Model.Paginas)">Próxima</button>
+</div>
+}
+</form>
+}
+</main></body></html>

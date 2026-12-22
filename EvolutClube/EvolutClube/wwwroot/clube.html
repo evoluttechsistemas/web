@@ -7,13 +7,18 @@
 <title>EvolutClube</title>
 <link rel="icon" href="/marca.svg">
 <link rel="stylesheet" href="/clube.css">
-<script defer src="/clube.js"></script>
+<script defer src="/celular.js"></script><script defer src="/clube.js"></script>
 </head>
 <body>
 <div id="vitrine" hidden>
 <div class="topo"><header><img id="logoOfertas" alt="" src="/marca.svg"><strong id="mercado"></strong></header>
 <button id="participar">Ativar cadastro <span>→</span></button></div>
 <div class="faixa"><div><small>CLUBE DE VANTAGENS</small><h1>Ofertas do clube</h1><p id="chamada">Cadastre-se uma vez e informe seu CPF no caixa para economizar.</p></div><img alt="" src="/marca.svg"></div>
+<div id="acoes" hidden>
+<button type="button" id="instalar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Instalar app</button>
+<button type="button" id="alertas" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 5 2 7H4c0-2 2-2 2-7M10 20q2 2 4 0M12 2v2"/></svg><span id="rotuloAlerta">Avisar novas ofertas</span></button>
+<p role="status" id="orientacao" hidden></p>
+</div>
 <p id="simulado" hidden>Demonstração · Ofertas fictícias</p>
 <div class="busca"><input type="search" id="buscar" aria-label="Buscar produtos" placeholder="Buscar nas ofertas"><button id="atualizar">↻ Atualizar</button></div>
 <div class="resumo"><b id="quantidade"></b><span id="hora"></span></div>
@@ -33,7 +38,7 @@
 <p id="demo" hidden>Demonstração · Use dados fictícios. Nada será gravado.</p>
 <div id="estado" role="status"><h2 id="titulo">Carregando a loja…</h2><p id="texto"></p><button id="voltar" hidden>Tentar novamente</button></div>
 <form hidden id="adesao" method="post">
-<h2>Ative seu cadastro</h2><p>Já participa? Informe os mesmos dados para confirmar sua adesão nesta loja.</p>
+<h2>Ative seu cadastro</h2><p>Se você já tem cadastro na loja, vamos usar seu CPF para ativar o clube sem alterar seus dados.</p>
 <label for="nome">Nome completo</label>
 <input id="nome" autocomplete="name" placeholder="Seu nome e sobrenome" required maxlength="60">
 <label for="cpf">CPF</label>

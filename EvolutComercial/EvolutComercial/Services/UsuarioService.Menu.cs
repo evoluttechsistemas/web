@@ -7,7 +7,7 @@ using Microsoft.Data.SqlClient;
 
 namespace EvolutComercial.Services;
 
-public sealed record Acesso(int Empresa,int Restricao,bool Painel,bool Abc,bool Afv=false,int Vendedor=0,int Usuario=0);
+public sealed record Acesso(int Empresa,int Restricao,bool Painel,bool Abc,bool Afv=false,int Vendedor=0,int Usuario=0,bool ConsultaEstoque=false,bool RelatorioEstoque=false);
 public sealed partial class UsuarioService
 {
     private static string Vinculo(ServidorComercial s,int empresa) =>
@@ -29,7 +29,12 @@ public sealed partial class UsuarioService
              WHERE CodUsuario=s.UsuarioId AND Tipo='MODULO' AND Grupo='VENDER' AND Permissao='RelatorioVendas'),
             (SELECT MIN(CASE WHEN Valor='S' THEN 1 ELSE 0 END) FROM dbo.UsuarioPermissao
              WHERE CodUsuario=s.UsuarioId AND Tipo='MODULO' AND Grupo='VENDER' AND Permissao='IntegracaoVendas'),
-            CONVERT(int,s.Vendedor)
+            CONVERT(int,s.Vendedor),
+            -- No desktop CONSULTA_ESTOQUE e RELATORIOS são descrições. Ambas pertencem ao grupo ESTOQUE.
+            (SELECT MIN(CASE WHEN Valor='S' THEN 1 ELSE 0 END) FROM dbo.UsuarioPermissao
+             WHERE CodUsuario=s.UsuarioId AND Tipo='MODULO' AND Grupo='ESTOQUE' AND Permissao='ConsultaEstoque'),
+            (SELECT MIN(CASE WHEN Valor='S' THEN 1 ELSE 0 END) FROM dbo.UsuarioPermissao
+             WHERE CodUsuario=s.UsuarioId AND Tipo='MODULO' AND Grupo='ESTOQUE' AND Permissao='RelatorioEstoque')
         FROM sessao s;
         """;
 
@@ -55,7 +60,8 @@ public sealed partial class UsuarioService
         {
             if(!await r.ReadAsync(ct) || Vinculo(destino,r.GetInt32(0))!=vinculo) throw new SessaoInvalida();
             acesso=new(r.GetInt32(0),r.GetInt32(1),!r.IsDBNull(2)&&r.GetInt32(2)==1,!r.IsDBNull(3)&&r.GetInt32(3)==1,
-                !r.IsDBNull(4)&&r.GetInt32(4)==1,r.GetInt32(5),codigo);
+                !r.IsDBNull(4)&&r.GetInt32(4)==1,r.GetInt32(5),codigo,
+                !r.IsDBNull(6)&&r.GetInt32(6)==1,!r.IsDBNull(7)&&r.GetInt32(7)==1);
             if(await r.ReadAsync(ct)) throw new SessaoInvalida();
         }
         return await executar(db,acesso);

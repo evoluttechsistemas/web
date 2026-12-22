@@ -1,0 +1,25 @@
+# EvolutClube no celular
+
+## O que mudou
+
+Cada endereço de mercado tem nome, ícone e página inicial próprios. O aplicativo usa Empresa.Logo da empresa ativa, conferindo o código, o CNPJ e a instância. A logo é centralizada em fundo branco, sem deformar e com margem. Imagens ausentes, não reconhecidas, acima de 3 MiB ou maiores que 16 milhões de pixels usam o símbolo do clube. Os tamanhos gerados são 180, 192 e 512 px. Há cache de até cinco minutos no servidor. Em aparelhos com um atalho anterior, pode ser preciso remover e adicionar novamente para atualizar o ícone.
+
+O Android apresenta Instalar app e abre a instalação quando o navegador permite. Se o navegador não oferecer a janela, o botão mostra o caminho pelo menu. No iPhone, abra no Safari, toque em Compartilhar, escolha Adicionar à Tela de Início, habilite Abrir como App da Web se aparecer, e confirme. Abra pelo ícone da loja. Para avisos no iPhone ou iPad é necessário o app na tela inicial e iOS/iPadOS 16.4 ou posterior.
+
+O usuário escolhe Avisar novas ofertas. A permissão do navegador é solicitada somente ao tocar no botão. Desativar avisos cancela o envio daquela loja naquele aparelho. As inscrições usam os identificadores técnicos do navegador, sem CPF, nome ou telefone do cliente. A permissão do sistema pode continuar concedida para o domínio caso o cliente desative apenas uma loja.
+
+## Publicação no IIS
+
+1. Faça backup do site e preserve as configurações do servidor, principalmente appsettings.json, a conexão do Help, credenciais por loja, configurações do pool e permissões. O ZIP de publicação não inclui os arquivos appsettings do servidor. Para uma instalação nova, use o modelo sem senhas que acompanha o código-fonte e o guia de instalação.
+2. Publique no mesmo domínio HTTPS, na raiz do site, em Windows x64 com ASP.NET Core Hosting Bundle 8 e o mesmo acesso à VPN. Pare o pool do clube durante a troca de arquivos. Mantenha o web.config do pacote ou incorpore suas personalizações. Inicie o pool. Não substitua o banco nem execute SQL adicional para estas duas funções.
+3. Crie C:\ProgramData\EvolutTech\EvolutClube\Avisos e conceda Modificar à identidade do pool deste site. Limite o acesso aos administradores e ao pool. A pasta precisa ser persistente e externa à publicação. Para outro caminho, use a variável de ambiente Avisos__Pasta com caminho absoluto.
+4. As chaves VAPID são geradas automaticamente na primeira consulta de avisos. A pasta contém vapid.dat e arquivos loja-*.dat protegidos com DPAPI do Windows. Guarde backup seguro da pasta. Não apague ao publicar. A proteção está vinculada ao servidor Windows. Uma troca de servidor sem recuperação das chaves pode exigir nova inscrição.
+5. Para os avisos funcionarem sem clientes navegando, use um único processo de trabalho por pool, Start Mode = AlwaysRunning, Idle Time-out = 0 e Preload Enabled = True com Application Initialization habilitado. Evite reciclagem sobreposta. Este modelo de armazenamento não suporta várias instâncias escrevendo na mesma pasta. Permita saída HTTPS para os serviços de notificações do navegador. Use Avisos__Contato para personalizar a identificação VAPID, por padrão https://clube.evoluttech.com.
+6. A cada ciclo, o monitor consulta apenas lojas com inscritos e compara produto e preço clube com a consulta anterior. O intervalo padrão é de 60 segundos após a rodada, configurável em Avisos__Intervalo, de 30 a 3600 segundos. A entrega depende do serviço do navegador e da conectividade. Uma oferta que aparecer e sair entre consultas pode não ser detectada. A vitrine aberta continua com sua própria atualização de 10 segundos.
+7. Novos produtos e reduções de preço geram um aviso agrupado por loja por rodada. O primeiro cadastro usa o catálogo atual como referência. Aumento, remoção e alteração de foto não geram aviso. A notificação abre a vitrine da loja. Links alterados exigem nova inscrição. Ofertas continuam acessíveis sem permissão para notificações.
+
+## Teste de aceitação
+
+Use um mercado de homologação, com link e CNPJ próprios. A rota /demo testa instalação e ícone padrão, mas não inscreve aparelhos. Em um iPhone e em um Android, abra a URL da loja, instale e confirme nome e logo. Abra o app, ative os avisos e feche a tela. Cadastre em homologação uma oferta abaixo do preço normal, aguarde uma rodada e toque no aviso. Confirme a loja de destino. Sem novas mudanças, aguarde outra rodada e confira que o aviso não se repete. Desative os avisos antes de testar outra oferta. Não use um cadastro de produção para testes de disparo.
+
+Referências de instalação e compatibilidade em [Apple](https://support.apple.com/pt-br/guide/iphone/iphea86e5236/ios), [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) e [web.dev](https://web.dev/learn/pwa/installation-prompt/).

@@ -1,0 +1,11 @@
+@model EvolutComercial.Services.Acesso
+@if(Model?.ConsultaEstoque==true || Model?.RelatorioEstoque==true){
+<details open><summary>Estoque</summary>
+@if(Model.ConsultaEstoque){<a asp-page="/Estoque" asp-route-modo="consulta">Consultar Estoque</a>}
+@if(Model.RelatorioEstoque){
+<details open><summary>Relatórios</summary>
+<a asp-page="/Estoque" asp-route-modo="dia">Estoque de um dia específico</a>
+</details>
+}
+</details>
+}

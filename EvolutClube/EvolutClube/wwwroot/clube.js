@@ -58,6 +58,7 @@ async function carregar() {
         el("logoOfertas").onerror=()=>{el("logoOfertas").src="/marca.svg";el("logoOfertas").onerror=null;};
         if (loja.logo) el("logoOfertas").src=loja.logo;
         el("ver").hidden=false;
+        window.prepararCelular(loja);
         abrirOfertas();
     } catch {
         mensagem("Loja indisponível", "Não conseguimos acessar o cadastro da loja agora. Tente novamente em alguns minutos.",true);
@@ -104,7 +105,7 @@ form.onsubmit=async e=>{
     try {
         const resposta=await fetch(api+"/ativar",{method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify({nome,cpf,celular,aceite:el("aceite").checked})});
-        if (resposta.status===409) return erro("Não conseguimos confirmar a adesão. Confira o nome, o CPF e o celular usados no cadastro. Se mudou de número, procure o atendimento da loja.");
+        if (resposta.status===409) return erro("Confira o CPF informado. Se estiver correto, procure o atendimento da loja para revisar o cadastro ou a adesão.");
         if (resposta.status===429) return erro("Aguarde um minuto antes de tentar novamente.");
         if (resposta.status===400) return erro("Confira os campos e o aceite para continuar.");
         if (!resposta.ok) throw new Error();
@@ -202,4 +203,15 @@ el("atualizar").onclick=atualizar;
 el("buscar").oninput=()=>{if(anterior) mostrar();};
 document.addEventListener("visibilitychange",atualizar);
 window.addEventListener("online",atualizar);
+navigator.serviceWorker?.addEventListener("message",e=>{
+    if(e.data?.acao==="ofertas" && e.data.slug===slug){
+        if(!form.hidden && !el("vitrine").hidden) abrirOfertas();
+        else if(el("vitrine").hidden) orientarRetorno();
+        else abrirOfertas();
+    }
+});
+function orientarRetorno(){
+    if(!form.hidden && (el("cpf").value || el("nome").value || el("celular").value)) return;
+    abrirOfertas();
+}
 carregar();

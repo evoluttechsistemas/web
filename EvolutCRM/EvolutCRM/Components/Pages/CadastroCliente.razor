@@ -3,876 +3,502 @@
 @using EvolutCRM.Services
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.JSInterop
+@implements IAsyncDisposable
 @inject ClienteCadastroService ClienteService
 @inject AdminService AdminService
 @inject UserState UserState
 @inject IJSRuntime JS
+@inject ILogger<CadastroCliente> Log
 
-<PageTitle>Cadastro de Cliente</PageTitle>
+<PageTitle>Clientes · Help</PageTitle>
 
-<div class="cc-wrap">
-    <div class="cc-header">
-        <div>
-            <div class="cc-title">
-                <span class="cc-title-ico"><i class="fas fa-users"></i></span>
-                <span>Cadastro de Cliente</span>
+<div class="cc">
+@if (!inicializado)
+{
+    <div class="cc-empty" role="status">Carregando clientes…</div>
+}
+else if (!visualizar)
+{
+    <div class="cc-empty" role="alert">Você não tem permissão para consultar os clientes.</div>
+}
+else
+{
+    <div class="cc-head">
+        <div><div class="cc-empresa"><i class="fa-solid fa-building"></i> @UserState.CurrentCompany</div>
+            <h1>Clientes</h1></div>
+        @if (editar)
+        {
+            <button class="cc-btn cc-primary" disabled="@ocupado" @onclick="() => AbrirAsync(0)"><i class="fas fa-plus"></i>Novo cliente</button>
+        }
+    </div>
+    @if (aviso.Length>0) { <div role="status" class="cc-notice">@aviso</div> }
+    <section class="cc-directory" aria-label="Consulta de clientes">
+        <div class="cc-toolbar">
+            <div class="cc-search">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <input @ref="campoBusca" type="text" role="searchbox" autocomplete="off" maxlength="150"
+                    aria-label="Buscar por nome fantasia, razão social, CPF, CNPJ, código, telefone, cidade ou e-mail"
+                    placeholder="Nome fantasia, razão social, CPF/CNPJ ou código" @bind="termo" @bind:event="oninput"
+                    @bind:after="DigitouAsync" @onkeydown="TeclaAsync" />
+                @if (termo.Length>0)
+                {
+                    <button type="button" aria-label="Limpar busca" @onclick="LimparAsync"><i class="fas fa-xmark"></i></button>
+                }
             </div>
-            <div class="cc-subtitle">@EmpresaAtual</div>
+            <button class="cc-btn cc-primary" @onclick="() => BuscarAsync(1)">Buscar</button>
+            <div role="group" aria-label="Situação do cliente" class="cc-filter">
+                @foreach(var op in filtros)
+                {
+                    <button class="@(situacao==op.Valor?"cc-selected":"")" aria-pressed="@(situacao==op.Valor?"true":"false")"
+                        @onclick="() => FiltrarAsync(op.Valor)">@op.Texto</button>
+                }
+            </div>
         </div>
-
-        <button type="button" class="cc-btn primary" @onclick="NovoCliente" disabled="@(!PodeEditarCadastroCliente)">
-            <i class="fas fa-plus"></i>
-            Novo cliente
-        </button>
-    </div>
-
-    @if (!string.IsNullOrWhiteSpace(mensagem))
-    {
-        <div class="cc-alert @(classeMensagem == "alert-success" ? "ok" : "err")">@mensagem</div>
-    }
-
-    <div class="cc-grid">
-        <section class="cc-card">
-            <EditForm Model="cliente" OnValidSubmit="SalvarAsync">
-                <DataAnnotationsValidator />
-
-                <div class="cc-card-head">
-                    <div class="cc-card-title">
-                        @(cliente.Codigo > 0 ? $"Editando cliente #{cliente.Codigo}" : "Novo cliente")
-                    </div>
-
-                    <label class="cc-check">
-                        <InputCheckbox @bind-Value="cliente.Inativo" />
-                        <span>Inativo</span>
-                    </label>
-                </div>
-
-                <div class="cc-card-body">
-                    <ValidationSummary />
-
-                    <div class="cc-row two">
-                        <div class="cc-field">
-                            <label>Nome</label>
-                            <InputText class="cc-input" @bind-Value="cliente.Nome" />
-                            <ValidationMessage For="@(() => cliente.Nome)" />
-                        </div>
-
-                        <div class="cc-field">
-                            <label>Apelido</label>
-                            <InputText class="cc-input" @bind-Value="cliente.Apelido" />
-                            <ValidationMessage For="@(() => cliente.Apelido)" />
-                        </div>
-                    </div>
-
-                    <div class="cc-row three">
-                        <div class="cc-field">
-                            <label>CPF/CNPJ</label>
-                            <InputText class="cc-input" @bind-Value="cliente.CpfCnpj" />
-                            <ValidationMessage For="@(() => cliente.CpfCnpj)" />
-                        </div>
-
-                        <div class="cc-field">
-                            <label>Telefone</label>
-                            <InputText class="cc-input" @bind-Value="cliente.Telefone" />
-                            <ValidationMessage For="@(() => cliente.Telefone)" />
-                        </div>
-
-                        <div class="cc-field">
-                            <label>Celular</label>
-                            <InputText class="cc-input" @bind-Value="cliente.Celular" />
-                            <ValidationMessage For="@(() => cliente.Celular)" />
-                        </div>
-                    </div>
-
-                    <div class="cc-row two">
-                        <div class="cc-field">
-                            <label>E-mail</label>
-                            <InputText class="cc-input" @bind-Value="cliente.Email" />
-                            <ValidationMessage For="@(() => cliente.Email)" />
-                        </div>
-
-                        <div class="cc-field">
-                            <label>CEP</label>
-                            <InputText class="cc-input" @bind-Value="cliente.CEP" />
-                            <ValidationMessage For="@(() => cliente.CEP)" />
-                        </div>
-                    </div>
-
-                    <div class="cc-row address">
-                        <div class="cc-field">
-                            <label>Endereço</label>
-                            <InputText class="cc-input" @bind-Value="cliente.Endereco" />
-                            <ValidationMessage For="@(() => cliente.Endereco)" />
-                        </div>
-
-                        <div class="cc-field">
-                            <label>Número</label>
-                            <InputText class="cc-input" @bind-Value="cliente.NumeroEndereco" />
-                            <ValidationMessage For="@(() => cliente.NumeroEndereco)" />
-                        </div>
-                    </div>
-
-                    <div class="cc-row three">
-                        <div class="cc-field">
-                            <label>Bairro</label>
-                            <InputText class="cc-input" @bind-Value="cliente.Bairro" />
-                            <ValidationMessage For="@(() => cliente.Bairro)" />
-                        </div>
-
-                        <div class="cc-field">
-                            <label>Cidade</label>
-                            <InputText class="cc-input" @bind-Value="cliente.NomeCidade" />
-                            <ValidationMessage For="@(() => cliente.NomeCidade)" />
-                        </div>
-
-                        <div class="cc-field">
-                            <label>UF</label>
-                            <InputText class="cc-input" maxlength="2" @bind-Value="cliente.UF" />
-                            <ValidationMessage For="@(() => cliente.UF)" />
-                        </div>
-                    </div>
-
-                    <div class="cc-row">
-                        <div class="cc-field">
-                            <label>Complemento</label>
-                            <InputText class="cc-input" @bind-Value="cliente.ComplementoEndereco" />
-                            <ValidationMessage For="@(() => cliente.ComplementoEndereco)" />
-                        </div>
-                    </div>
-
-                    <div class="cc-row">
-                        <div class="cc-field">
-                            <label>Observação</label>
-                            <InputTextArea class="cc-input cc-textarea" @bind-Value="cliente.Observacao" />
-                            <ValidationMessage For="@(() => cliente.Observacao)" />
-                        </div>
-                    </div>
-
-                    <fieldset class="cc-clube" disabled="@(!PodeEditarCadastroCliente || salvando)">
-                        <legend>EvolutClube</legend>
-                        <label class="cc-check">
-                            <InputCheckbox @bind-Value="cliente.ClubeAtivo" />
-                            Disponibilizar o clube no site
-                        </label>
-                        @if (cliente.ClubeAtivo || !string.IsNullOrWhiteSpace(cliente.LinkClube))
-                        {
-                            <div class="cc-field">
-                                <label for="clube-link">Endereço da loja</label>
-                                <input id="clube-link" class="cc-input" maxlength="60" placeholder="mercadosaojose"
-                                       @bind="cliente.LinkClube" @bind:event="oninput" />
-                                <small>Use letras minúsculas sem acentos, números e hífen.</small>
-                                @if (!string.IsNullOrWhiteSpace(cliente.LinkClube))
-                                {
-                                    <strong class="cc-url">@cliente.UrlClube</strong>
-                                }
-                            </div>
-                            <p>A loja será localizada pelo CNPJ deste cadastro.</p>
-                            <div class="cc-field">
-                                <label for="clube-empresa">Código da empresa no mercado</label>
-                                <InputNumber id="clube-empresa" class="cc-input" min="1" @bind-Value="cliente.EmpresaLoja" />
-                            </div>
-                            @if (cliente.Inativo)
-                            {
-                                <p>Clientes inativos ficam com o site indisponível.</p>
-                            }
-                        }
-                    </fieldset>
-
-                    <div class="cc-form-actions">
-                        <button type="submit" class="cc-btn primary" disabled="@(!PodeEditarCadastroCliente || salvando)">
-                            <i class="fas fa-save"></i>
-                            @(salvando ? "Salvando..." : "Salvar")
-                        </button>
-
-                        <button type="button" class="cc-btn" @onclick="NovoCliente" disabled="@salvando">
-                            <i class="fas fa-eraser"></i>
-                            Limpar
-                        </button>
-
-                        @if (cliente.Codigo > 0)
-                        {
-                            <button type="button" class="cc-btn danger" @onclick="ExcluirAtualAsync" disabled="@(!PodeEditarCadastroCliente || salvando)">
-                                <i class="fas fa-trash"></i>
-                                Excluir
-                            </button>
-                        }
-                    </div>
-                </div>
-            </EditForm>
-        </section>
-
-        <section class="cc-card">
-            <div class="cc-card-head">
-                <div class="cc-card-title">Clientes cadastrados</div>
-                <span class="cc-counter">@clientes.Count cliente(s)</span>
+        <div class="cc-meta">
+            <span aria-live="polite">@(carregando?"Buscando…":total==1?"1 cliente":$"{total:N0} clientes")</span>
+            <span>Também busque por telefone, celular, cidade ou e-mail.</span>
+        </div>
+        @if (falhaBusca)
+        {
+            <div class="cc-empty" role="alert">Não foi possível consultar os clientes.
+                <button class="cc-btn" @onclick="() => BuscarAsync(1)">Tentar novamente</button></div>
+        }
+        else if(clientes.Count==0)
+        {
+            <div class="cc-empty"><i class="fas fa-address-book"></i>
+                <strong>@(carregando ? "Buscando clientes…" : "Nenhum cliente encontrado")</strong>
+                @if(!carregando && (termo.Length>0 || situacao!="T"))
+                {
+                    <button class="cc-btn" @onclick="MostrarTodosAsync">Ver todos os clientes</button>
+                }
             </div>
-
-            <div class="cc-toolbar">
-                <InputText class="cc-input" placeholder="Buscar por nome, apelido, CPF/CNPJ ou código"
-                           @bind-Value="termoBusca" />
-
-                <label class="cc-check">
-                    <InputCheckbox @bind-Value="incluirInativos" />
-                    <span>Inativos</span>
-                </label>
-
-                <button type="button" class="cc-btn" @onclick="CarregarAsync" disabled="@carregando">
-                    <i class="fas fa-search"></i>
-                    Buscar
-                </button>
-            </div>
-
-            @if (carregando)
-            {
-                <div class="cc-empty">Carregando clientes...</div>
-            }
-            else if (clientes.Count == 0)
-            {
-                <div class="cc-empty">Nenhum cliente encontrado.</div>
-            }
-            else
-            {
-                <div class="cc-table-wrap">
-                    <table class="cc-table">
-                        <thead>
-                            <tr>
-                                <th>Código</th>
-                                <th>Cliente</th>
-                                <th>CPF/CNPJ</th>
-                                <th>Contato</th>
-                                <th>Status</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var item in clientes)
-                            {
-                                <tr class="@(item.Inativo ? "cc-muted-row" : "")">
-                                    <td>@item.Codigo</td>
-                                    <td>
-                                        <span class="cc-main-text">@item.Nome</span>
-                                        @if (!string.IsNullOrWhiteSpace(item.Apelido))
-                                        {
-                                            <span class="cc-sub-text">@item.Apelido</span>
-                                        }
-                                    </td>
-                                    <td>@item.CpfCnpj</td>
-                                    <td>
-                                        <span>@item.Telefone</span>
-                                        @if (!string.IsNullOrWhiteSpace(item.Celular))
-                                        {
-                                            <span class="cc-sub-text">@item.Celular</span>
-                                        }
-                                    </td>
-                                    <td>
-                                        <span class="cc-status @(item.Inativo ? "off" : "")">
-                                            @(item.Inativo ? "Inativo" : "Ativo")
-                                        </span>
-                                    </td>
-                                    <td class="cc-actions-cell">
-                                        <button type="button" class="cc-icon-btn" title="Editar cliente"
-                                                @onclick="() => EditarAsync(item.Codigo)">
-                                            <i class="fas fa-pen"></i>
-                                        </button>
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
+        }
+        else
+        {
+            <div class="cc-list" aria-busy="@(carregando?"true":"false")">
+                <div class="cc-row cc-labels" aria-hidden="true">
+                    <span>Nome fantasia / Razão social</span><span>CPF / CNPJ</span><span>Contato</span><span>Cidade</span><span>Situação</span><span></span>
                 </div>
+                @foreach(var item in clientes)
+                {
+                    var principal=Principal(item);
+                    <button type="button" @key="item.Codigo" class="cc-row cc-client @(ultimo==item.Codigo?"cc-last":"")"
+                        disabled="@(ocupado || carregando)" @onclick="() => AbrirAsync(item.Codigo)">
+                        <span class="cc-identity"><span class="cc-avatar" aria-hidden="true">@Iniciais(principal)</span>
+                            <span><strong>@principal</strong>
+                                @if(!string.Equals(principal,item.Nome.Trim(),StringComparison.OrdinalIgnoreCase))
+                                { <small>@item.Nome</small> }
+                                <small class="cc-code">#@item.Codigo</small>
+                            </span>
+                        </span>
+                        <span class="cc-doc">@OuTraco(item.CpfCnpj)</span>
+                        <span class="cc-contact">
+                            @if(item.Celular.Length>0){<span>@item.Celular</span>}
+                            @if(item.Telefone.Length>0 && item.Telefone!=item.Celular){<span>@item.Telefone</span>}
+                            @if(item.Email!=null){<small>@item.Email</small>}
+                            @if(item.Email==null && item.Celular.Length==0 && item.Telefone.Length==0){<span>—</span>}
+                        </span>
+                        <span class="cc-city">@OuTraco(string.Join(" / ",new[]{item.NomeCidade,item.UF}.Where(v=>!string.IsNullOrWhiteSpace(v))))</span>
+                        <span class="cc-status @(item.Inativo?"cc-off":"")">@(item.Inativo?"Inativo":"Ativo")</span>
+                        <i class="fas @(editar?"fa-pen-to-square":"fa-chevron-right") cc-action" aria-hidden="true"></i>
+                    </button>
+                }
+            </div>
+            <div class="cc-pages">
+                <span>@((pagina-1)*Tamanho+1)–@((pagina-1)*Tamanho+clientes.Count) de @total.ToString("N0")</span>
+                <button class="cc-btn" disabled="@(pagina<=1 || carregando)" aria-label="Página anterior" @onclick="() => BuscarAsync(pagina-1)"><i class="fas fa-chevron-left"></i></button>
+                <span>@pagina / @Paginas</span>
+                <button class="cc-btn" disabled="@(pagina>=Paginas || carregando)" aria-label="Próxima página" @onclick="() => BuscarAsync(pagina+1)"><i class="fas fa-chevron-right"></i></button>
+            </div>
+        }
+    </section>
+    <dialog class="cc-dialog" @ref="janela" aria-labelledby="cc-titulo" @onkeydown="TeclaFormularioAsync">
+        @if(aberto)
+        {
+        <EditForm @key="contexto" EditContext="contexto" OnValidSubmit="SalvarAsync" OnInvalidSubmit="InvalidoAsync" class="cc-form" novalidate>
+            <DataAnnotationsValidator />
+            <div class="cc-title">
+                <div><small>@(cliente.Codigo>0?$"CLIENTE #{cliente.Codigo}":"CADASTRO")</small>
+                <h2 id="cc-titulo">@(cliente.Codigo==0?"Novo cliente":editar?"Editar cliente":"Dados do cliente")</h2></div>
+                <button type="button" class="cc-btn" aria-label="Fechar cadastro" disabled="@ocupado" @onclick="CancelarAsync"><i class="fas fa-xmark"></i></button>
+            </div>
+            <div class="cc-scroll">
+            <fieldset disabled="@(!editar || ocupado)">
+            <div class="cc-section"><h3><i class="fas fa-id-card"></i>Identificação</h3>
+                <label class="cc-toggle"><InputCheckbox @bind-Value="cliente.Inativo" /> Inativo</label></div>
+            <div class="cc-fields">
+                <div class="cc-field cc-s12"><label for="cc-Nome">Razão social / Nome <em>*</em></label>
+                    <InputText id="cc-Nome" class="cc-input" maxlength="150" autofocus aria-required="true" @bind-Value="cliente.Nome" />
+                    <ValidationMessage For="@(() => cliente.Nome)" />
+                </div>
+                <div class="cc-field cc-s7"><label for="cc-Apelido">Nome fantasia / Apelido</label>
+                    <InputText id="cc-Apelido" class="cc-input" maxlength="80" @bind-Value="cliente.Apelido" />
+                    <ValidationMessage For="@(() => cliente.Apelido)" />
+                </div>
+                <div class="cc-field cc-s5"><label for="cc-CpfCnpj">CPF / CNPJ</label>
+                    <InputText id="cc-CpfCnpj" class="cc-input" maxlength="20" inputmode="numeric" @bind-Value="cliente.CpfCnpj" />
+                    <ValidationMessage For="@(() => cliente.CpfCnpj)" />
+                </div>
+            </div>
+            <div class="cc-section"><h3><i class="fas fa-phone"></i>Contato</h3></div>
+            <div class="cc-fields">
+                <div class="cc-field cc-s6"><label for="cc-Celular">Celular</label>
+                    <InputText id="cc-Celular" class="cc-input" maxlength="30" type="tel" @bind-Value="cliente.Celular" />
+                    <ValidationMessage For="@(() => cliente.Celular)" />
+                </div>
+                <div class="cc-field cc-s6"><label for="cc-Telefone">Telefone</label>
+                    <InputText id="cc-Telefone" class="cc-input" maxlength="30" type="tel" @bind-Value="cliente.Telefone" />
+                    <ValidationMessage For="@(() => cliente.Telefone)" />
+                </div>
+                <div class="cc-field cc-s12"><label for="cc-Email">E-mail <small>(opcional)</small></label>
+                    <InputText id="cc-Email" class="cc-input" maxlength="120" type="email" placeholder="contato@empresa.com.br" @bind-Value="cliente.Email" />
+                    <ValidationMessage For="@(() => cliente.Email)" />
+                </div>
+            </div>
+            <div class="cc-section"><h3><i class="fas fa-location-dot"></i>Endereço</h3></div>
+            <div class="cc-fields">
+                <div class="cc-field cc-s3"><label for="cc-CEP">CEP</label>
+                    <InputText id="cc-CEP" class="cc-input" maxlength="10" inputmode="numeric" @bind-Value="cliente.CEP" />
+                    <ValidationMessage For="@(() => cliente.CEP)" />
+                </div>
+                <div class="cc-field cc-s6"><label for="cc-Endereco">Logradouro</label>
+                    <InputText id="cc-Endereco" class="cc-input" maxlength="150"  @bind-Value="cliente.Endereco" />
+                    <ValidationMessage For="@(() => cliente.Endereco)" />
+                </div>
+                <div class="cc-field cc-s3"><label for="cc-NumeroEndereco">Número</label>
+                    <InputText id="cc-NumeroEndereco" class="cc-input" maxlength="20"  @bind-Value="cliente.NumeroEndereco" />
+                    <ValidationMessage For="@(() => cliente.NumeroEndereco)" />
+                </div>
+                <div class="cc-field cc-s5"><label for="cc-Bairro">Bairro</label>
+                    <InputText id="cc-Bairro" class="cc-input" maxlength="80"  @bind-Value="cliente.Bairro" />
+                    <ValidationMessage For="@(() => cliente.Bairro)" />
+                </div>
+                <div class="cc-field cc-s5"><label for="cc-NomeCidade">Cidade</label>
+                    <InputText id="cc-NomeCidade" class="cc-input" maxlength="80"  @bind-Value="cliente.NomeCidade" />
+                    <ValidationMessage For="@(() => cliente.NomeCidade)" />
+                </div>
+                <div class="cc-field cc-s2"><label for="cc-UF">UF</label>
+                    <InputText id="cc-UF" class="cc-input" maxlength="2" style="text-transform:uppercase" @bind-Value="cliente.UF" />
+                    <ValidationMessage For="@(() => cliente.UF)" />
+                </div>
+                <div class="cc-field cc-s12"><label for="cc-ComplementoEndereco">Complemento</label>
+                    <InputText id="cc-ComplementoEndereco" class="cc-input" maxlength="120"  @bind-Value="cliente.ComplementoEndereco" />
+                    <ValidationMessage For="@(() => cliente.ComplementoEndereco)" />
+                </div>
+            </div>
+            <div class="cc-section"><h3><i class="fas fa-shop"></i>EvolutClube</h3>
+                <label class="cc-toggle"><InputCheckbox @bind-Value="cliente.ClubeAtivo" /> Disponibilizar no site</label></div>
+            @if (cliente.ClubeAtivo || !string.IsNullOrWhiteSpace(cliente.LinkClube))
+            {
+                <div class="cc-fields">
+                    <div class="cc-field cc-s7"><label for="cc-link">Endereço da loja</label>
+                        <input id="cc-link" class="cc-input" maxlength="60" placeholder="mercadosaojose" @bind="cliente.LinkClube" @bind:event="oninput" @bind:after="MudouLink" /></div>
+                    <div class="cc-field cc-s5"><label for="cc-empresa">Código da empresa</label>
+                        <InputNumber id="cc-empresa" min="1" class="cc-input" @bind-Value="cliente.EmpresaLoja" />
+                        <ValidationMessage For="@(() => cliente.EmpresaLoja)" /></div>
+                </div>
+                <p class="cc-note">Use letras minúsculas sem acentos, números e hífen. Informe o CNPJ e o código da empresa no banco do mercado.</p>
+                @if(!string.IsNullOrWhiteSpace(cliente.LinkClube)){<div class="cc-link">@cliente.UrlClube</div>}
+                @if(cliente.Inativo){<p class="cc-note">O site fica indisponível para clientes inativos.</p>}
             }
-        </section>
-    </div>
+            <div class="cc-section"><h3><i class="far fa-note-sticky"></i>Observações</h3></div>
+            <InputTextArea class="cc-input" aria-label="Observações" maxlength="500" rows="3" @bind-Value="cliente.Observacao" />
+            <ValidationMessage For="@(() => cliente.Observacao)" />
+            </fieldset>
+            </div>
+            @if(erro.Length>0){<div role="alert" class="cc-error">@erro</div>}
+            <div class="cc-footer">
+                @if(editar && cliente.Codigo>0 && !cliente.Inativo)
+                { <button class="cc-btn cc-danger" type="button" @onclick="InativarAsync" disabled="@ocupado">Inativar</button> }
+                <button class="cc-btn" type="button" @onclick="CancelarAsync" disabled="@ocupado">@(editar?"Cancelar":"Fechar")</button>
+                @if(editar)
+                { <button class="cc-btn cc-primary" type="submit" disabled="@ocupado"><i class="fas fa-check"></i>@(ocupado?"Salvando…":"Salvar")</button> }
+            </div>
+        </EditForm>
+        }
+    </dialog>
+}
 </div>
 
 <style>
-    .cc-wrap {
-        --cc-ink: #0f172a;
-        --cc-ink2: #334155;
-        --cc-muted: #64748b;
-        --cc-line: #e2e8f0;
-        --cc-bg: #f0f4fd;
-        --cc-card: #ffffff;
-        --cc-blue: #2563eb;
-        --cc-blue-d: #1e3a8a;
-        --cc-red: #dc2626;
-        --cc-rad: 14px;
-        --cc-rad-sm: 10px;
-        --cc-tr: .16s ease;
-        height: 100%;
-        overflow-y: auto;
-        background: var(--cc-bg);
-        color: var(--cc-ink);
-        font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif;
-        padding: 20px 22px 40px;
-    }
-
-        .cc-wrap::-webkit-scrollbar {
-            width: 8px;
-        }
-
-        .cc-wrap::-webkit-scrollbar-thumb {
-            background: #c7d2e8;
-            border-radius: 999px;
-        }
-
-    .cc-header {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 16px;
-        flex-wrap: wrap;
-        margin-bottom: 18px;
-    }
-
-    .cc-title {
-        display: flex;
-        align-items: center;
-        gap: 11px;
-        font-size: 22px;
-        font-weight: 800;
-        color: var(--cc-blue-d);
-        line-height: 1.15;
-    }
-
-    .cc-title-ico {
-        width: 40px;
-        height: 40px;
-        border-radius: 11px;
-        background: linear-gradient(135deg, var(--cc-blue), var(--cc-blue-d));
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #fff;
-        box-shadow: 0 4px 12px rgba(37, 99, 235, .32);
-    }
-
-    .cc-subtitle {
-        font-size: 12.5px;
-        color: var(--cc-muted);
-        margin-top: 6px;
-        margin-left: 51px;
-        font-weight: 600;
-    }
-
-    .cc-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 7px;
-        min-height: 38px;
-        padding: 0 15px;
-        border-radius: var(--cc-rad-sm);
-        border: 1px solid var(--cc-line);
-        background: var(--cc-card);
-        color: var(--cc-ink2);
-        font-size: 12.5px;
-        font-weight: 700;
-        cursor: pointer;
-        transition: var(--cc-tr);
-        white-space: nowrap;
-    }
-
-        .cc-btn:hover {
-            border-color: var(--cc-blue);
-            color: var(--cc-blue);
-            background: #f5f9ff;
-        }
-
-        .cc-btn.primary {
-            background: linear-gradient(135deg, var(--cc-blue), var(--cc-blue-d));
-            color: #fff;
-            border-color: transparent;
-            box-shadow: 0 3px 10px rgba(37, 99, 235, .28);
-        }
-
-            .cc-btn.primary:hover {
-                color: #fff;
-                filter: brightness(1.03);
-            }
-
-        .cc-btn.danger {
-            background: #fff;
-            color: var(--cc-red);
-            border-color: #fecaca;
-        }
-
-        .cc-btn:disabled {
-            opacity: .62;
-            cursor: not-allowed;
-        }
-
-    .cc-alert {
-        margin-bottom: 14px;
-        padding: 10px 12px;
-        border-radius: var(--cc-rad-sm);
-        font-size: 12.5px;
-        font-weight: 700;
-        border: 1px solid var(--cc-line);
-        background: var(--cc-card);
-    }
-
-        .cc-alert.ok {
-            color: #166534;
-            background: #dcfce7;
-            border-color: #86efac;
-        }
-
-        .cc-alert.err {
-            color: #991b1b;
-            background: #fee2e2;
-            border-color: #fca5a5;
-        }
-
-    .cc-grid {
-        display: grid;
-        grid-template-columns: minmax(430px, 560px) minmax(0, 1fr);
-        gap: 16px;
-        align-items: start;
-    }
-
-    .cc-card {
-        background: var(--cc-card);
-        border: 1px solid var(--cc-line);
-        border-radius: var(--cc-rad);
-        box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
-        overflow: hidden;
-    }
-
-    .cc-card-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 14px 16px;
-        border-bottom: 1px solid var(--cc-line);
-        background: #f8fbff;
-    }
-
-    .cc-card-title {
-        font-size: 14px;
-        font-weight: 850;
-        color: var(--cc-blue-d);
-    }
-
-    .cc-card-body {
-        padding: 16px;
-    }
-
-    .cc-row {
-        display: grid;
-        gap: 12px;
-        margin-bottom: 12px;
-    }
-
-        .cc-row.two {
-            grid-template-columns: 1fr 1fr;
-        }
-
-        .cc-row.three {
-            grid-template-columns: 1fr 1fr 110px;
-        }
-
-        .cc-row.address {
-            grid-template-columns: 1fr 110px;
-        }
-
-    .cc-field {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-        min-width: 0;
-    }
-
-        .cc-field label {
-            font-size: 11.5px;
-            font-weight: 800;
-            color: var(--cc-ink2);
-        }
-
-    .cc-input {
-        width: 100%;
-        min-height: 36px;
-        border: 1px solid #cbd5e1;
-        border-radius: var(--cc-rad-sm);
-        padding: 7px 10px;
-        background: #fff;
-        color: var(--cc-ink);
-        font: inherit;
-        font-size: 12.5px;
-        outline: none;
-        transition: var(--cc-tr);
-    }
-
-        .cc-input:focus {
-            border-color: var(--cc-blue);
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
-        }
-
-    .cc-textarea {
-        min-height: 88px;
-        resize: vertical;
-    }
-
-    .cc-check {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        color: var(--cc-muted);
-        font-size: 12px;
-        font-weight: 700;
-        user-select: none;
-        white-space: nowrap;
-    }
-
-        .cc-check input {
-            accent-color: var(--cc-blue);
-        }
-
-    .cc-clube {
-        border: 1px solid #0196AA;
-        background: #F0FEFD;
-        min-width: 0;
-        padding: 12px;
-        border-radius: 12px;
-        margin: 0 0 14px;
-    }
-    .cc-clube legend { float: none; width: auto; padding: 0 6px; font-size: 15px; font-weight: 700; color: #156494; }
-    .cc-clube .cc-check { margin-bottom: 10px; }
-    .cc-clube p, .cc-clube small { font-size: 12px; color: #345669; margin: 8px 0; }
-    .cc-url { overflow-wrap: anywhere; font-size: 13px; color: #156494; }
-    .cc-form-actions {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
-        padding-top: 4px;
-    }
-
-    .cc-toolbar {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 14px 16px;
-        border-bottom: 1px solid var(--cc-line);
-        background: #f8fbff;
-    }
-
-        .cc-toolbar .cc-input {
-            flex: 1;
-        }
-
-    .cc-counter {
-        color: var(--cc-muted);
-        font-size: 12px;
-        font-weight: 800;
-    }
-
-    .cc-empty {
-        margin: 16px;
-        padding: 24px;
-        border: 1px dashed #cbd5e1;
-        border-radius: var(--cc-rad-sm);
-        color: var(--cc-muted);
-        text-align: center;
-        font-size: 12.5px;
-        font-weight: 700;
-        background: #f8fafc;
-    }
-
-    .cc-table-wrap {
-        overflow: auto;
-    }
-
-    .cc-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 12.5px;
-    }
-
-        .cc-table th {
-            padding: 10px 12px;
-            text-align: left;
-            color: var(--cc-muted);
-            background: #f8fbff;
-            border-bottom: 1px solid var(--cc-line);
-            font-size: 10.5px;
-            font-weight: 850;
-            text-transform: uppercase;
-            letter-spacing: .05em;
-            white-space: nowrap;
-        }
-
-        .cc-table td {
-            padding: 10px 12px;
-            border-bottom: 1px solid #eef2f7;
-            vertical-align: middle;
-        }
-
-        .cc-table tbody tr:hover {
-            background: #f8fbff;
-        }
-
-        .cc-table tbody tr:last-child td {
-            border-bottom: 0;
-        }
-
-    .cc-main-text {
-        font-weight: 800;
-        color: var(--cc-ink);
-    }
-
-    .cc-sub-text {
-        display: block;
-        margin-top: 2px;
-        font-size: 11.5px;
-        color: var(--cc-muted);
-    }
-
-    .cc-status {
-        display: inline-flex;
-        align-items: center;
-        border-radius: 999px;
-        padding: 4px 9px;
-        font-size: 11px;
-        font-weight: 800;
-        background: #dcfce7;
-        color: #166534;
-    }
-
-        .cc-status.off {
-            background: #f1f5f9;
-            color: #64748b;
-        }
-
-    .cc-muted-row {
-        opacity: .62;
-    }
-
-    .cc-actions-cell {
-        width: 1%;
-        white-space: nowrap;
-        text-align: right;
-    }
-
-    .cc-icon-btn {
-        width: 34px;
-        height: 34px;
-        border-radius: 9px;
-        border: 1px solid var(--cc-line);
-        background: #fff;
-        color: var(--cc-blue-d);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: var(--cc-tr);
-    }
-
-        .cc-icon-btn:hover {
-            border-color: var(--cc-blue);
-            color: var(--cc-blue);
-            background: #eff6ff;
-        }
-
-    .validation-errors {
-        margin: 0 0 12px;
-        padding: 10px 12px;
-        border-radius: var(--cc-rad-sm);
-        background: #fff7ed;
-        border: 1px solid #fed7aa;
-        color: #9a3412;
-        font-size: 12px;
-        font-weight: 700;
-    }
-
-    .validation-message {
-        color: #dc2626;
-        font-size: 11px;
-        font-weight: 700;
-    }
-
-    @@media (max-width: 1100px) {
-        .cc-grid {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    @@media (max-width: 720px) {
-        .cc-wrap {
-            padding: 16px 14px 32px;
-        }
-
-        .cc-row.two,
-        .cc-row.three,
-        .cc-row.address {
-            grid-template-columns: 1fr;
-        }
-
-        .cc-toolbar {
-            align-items: stretch;
-            flex-direction: column;
-        }
-
-        .cc-btn {
-            width: 100%;
-        }
-
-        .cc-header .cc-btn {
-            width: auto;
-        }
-    }
+.cc {
+    --ink:#163854; --blue:#156494; --accent:#0196AA; --mint:#F0FEFD;
+    --muted:#546e80; --line:#dce7ed;
+    font:14px/1.45 "Segoe UI",Arial,sans-serif; color:var(--ink);
+    background:linear-gradient(155deg,var(--mint),#f4f8fb 48%);
+    height:100%; overflow:auto; padding:clamp(14px,2vw,30px);
+    container-type:inline-size; container-name:clientes;
+}
+.cc *, .cc {box-sizing:border-box}
+.cc :is(h1,h2,h3,p,fieldset){margin:0}
+.cc :is(button,input,textarea){font:inherit;color:inherit;letter-spacing:normal}
+.cc button{cursor:pointer;border:0;background:none;box-shadow:none;padding:0}
+.cc button:disabled{cursor:default;opacity:.6}
+.cc :focus-visible{outline:3px solid #0196aa60;outline-offset:2px}
+.cc .cc-head,.cc .cc-directory,.cc .cc-notice{max-width:1550px;margin:0 auto}
+.cc-head,.cc-toolbar,.cc-meta,.cc-filter,.cc-title,.cc-footer,.cc-section,.cc-pages,.cc-identity,.cc-toggle,.cc-search{display:flex;align-items:center;gap:12px}
+.cc .cc-head{justify-content:space-between;margin-bottom:20px}
+.cc-empresa{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--muted);overflow-wrap:anywhere}
+.cc-empresa i,.cc-section i{color:var(--accent)}
+.cc h1{font-size:clamp(24px,3vw,30px);line-height:1.25;letter-spacing:-.8px;font-weight:720;margin-top:3px}
+.cc .cc-btn{display:inline-flex;justify-content:center;align-items:center;gap:9px;min-height:42px;
+    border:1px solid #cbdbe3;background:white;border-radius:9px;padding:0 16px;color:var(--blue);
+    font-weight:600;white-space:nowrap;font-size:14px;transition:background .16s}
+.cc .cc-btn:not(:disabled):hover{background:var(--mint);border-color:var(--accent)}
+.cc .cc-primary{background:var(--blue);border-color:var(--blue);color:white}
+.cc .cc-primary:not(:disabled):hover{background:#0e527d;border-color:#0e527d}
+.cc .cc-directory{background:white;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 4px 18px #103b5a09}
+.cc-toolbar{padding:20px 20px 0;flex-wrap:wrap;gap:10px}
+.cc-search{border:1px solid #c3d5e0;border-radius:9px;flex:1 1 330px;min-width:0;padding:0 13px;height:44px;color:var(--muted);background:white}
+.cc-search:focus-within,.cc .cc-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #0196aa17;outline:none}
+.cc .cc-search input{width:100%;min-width:0;height:100%;border:none;background:none;outline:none;padding:0;color:var(--ink);box-shadow:none}
+.cc input::placeholder{color:#6c8293}
+.cc .cc-search button{width:28px;height:36px}
+.cc-toolbar .cc-btn{height:44px}
+.cc-filter{background:#f0f5f8;border-radius:10px;padding:4px;gap:3px;margin-left:8px}
+.cc-filter button{font-weight:600;color:var(--muted);font-size:13px;border-radius:7px;padding:8px 15px;flex:1}
+.cc-filter button:hover{color:var(--blue)}
+.cc-filter button.cc-selected{background:white;color:var(--blue);box-shadow:0 1px 4px #193a501f}
+.cc-meta,.cc-pages{justify-content:space-between;padding:13px 21px;font-size:13px;color:var(--muted)}
+.cc-meta span:first-child{font-weight:650;color:var(--blue)}
+.cc .cc-row{display:grid;width:100%;grid-template-columns:minmax(0,1.65fr) minmax(138px,.92fr) minmax(0,1.18fr) minmax(0,.88fr) 84px 22px;
+    align-items:center;gap:16px;text-align:left;padding:14px 20px;border-top:1px solid #e7eef2;border-radius:0}
+.cc .cc-labels{background:#f5f9fb;line-height:1.4;font-size:11px;text-transform:uppercase;font-weight:700;padding-block:11px;letter-spacing:.65px;color:var(--muted)}
+.cc .cc-client{min-height:76px;font-size:13px}
+.cc .cc-client:focus-visible{outline-offset:-3px}
+.cc .cc-client:is(:hover,:focus-visible,.cc-last){background:var(--mint);box-shadow:inset 3px 0 var(--accent)}
+.cc-identity,.cc-identity>span:last-child,.cc-contact,.cc-city{min-width:0;overflow-wrap:anywhere}
+.cc .cc-identity strong{display:block;font-weight:650;font-size:14px;line-height:1.3}
+.cc .cc-avatar{display:grid;place-items:center;color:#076a79;background:#ddf6f5;border-radius:50%;font-weight:700;width:38px;height:38px;flex-shrink:0;font-size:13px}
+.cc-client:nth-child(odd) .cc-avatar{color:var(--blue);background:#e6f1fb}
+.cc-client small,.cc-contact span{display:block}
+.cc-client small{font-size:12px;color:var(--muted);margin-top:2px}
+.cc .cc-code{color:var(--blue);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.cc-doc,.cc-contact,.cc-pages{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.cc-status{display:inline-flex;align-items:center;justify-self:start;gap:6px;border-radius:20px;padding:4px 10px;background:#def7f0;color:#09614f;font-size:12px;font-weight:650}
+.cc-status::before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.cc-off{background:#f0f2f5;color:#556473}
+.cc-action{color:var(--blue);font-size:15px}
+.cc-pages{border-top:1px solid var(--line);justify-content:flex-end}
+.cc-pages span:first-child{margin-right:auto}
+.cc .cc-pages button,.cc .cc-title button{min-height:35px;width:35px;padding:0}
+.cc-empty{display:flex;flex-direction:column;align-items:center;gap:14px;padding:55px 20px;color:var(--muted)}
+.cc-empty>i{font-size:32px;color:var(--accent)}
+.cc .cc-notice,.cc .cc-error{padding:12px 16px;background:#d9f6f2;border-radius:9px;margin-bottom:13px;color:#085f62}
+.cc .cc-dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(610px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;background:white;color:var(--ink);
+    border:0;padding:0;box-shadow:-10px 0 44px #09284121;overflow:hidden}
+.cc-dialog::backdrop{background:#0b294357}
+.cc .cc-form{display:flex;flex-direction:column;height:100%;padding:0;margin:0}
+.cc-title,.cc-footer{padding:18px 24px;border-bottom:1px solid var(--line);justify-content:space-between;background:#fff;flex:none}
+.cc-title small{font-weight:700;font-size:11px;color:#04798a;letter-spacing:1px}
+.cc h2{font-size:23px;letter-spacing:-.5px;line-height:1.3}
+.cc-scroll{flex:1;overflow:auto;overscroll-behavior:contain;min-height:0;padding:0 24px 22px}
+.cc fieldset{min-width:0;border:0;padding:0}
+.cc-section{justify-content:space-between;padding:19px 0 12px;flex-wrap:wrap}
+.cc-section:not(:first-child){border-top:1px solid var(--line);margin-top:20px}
+.cc h3{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;color:var(--blue)}
+.cc .cc-fields{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:13px 14px}
+.cc-s2{grid-column:span 2}.cc-s3{grid-column:span 3}.cc-s5{grid-column:span 5}.cc-s6{grid-column:span 6}.cc-s7{grid-column:span 7}.cc-s12{grid-column:span 12}
+.cc-field{min-width:0}
+.cc label{font-weight:600;color:#304f65;font-size:13px}
+.cc-field label{display:block;margin-bottom:5px}
+.cc label em{color:#b53335;font-style:normal}
+.cc label small{font-size:12px;color:var(--muted);font-weight:400}
+.cc .cc-input{width:100%;min-width:0;border:1px solid #c7d7e0;border-radius:8px;min-height:40px;padding:9px 11px;background:white;resize:vertical;font-size:14px;line-height:1.4}
+.cc .cc-input:disabled{background:#f4f8fb;color:#334e62}
+.cc .cc-toggle{cursor:pointer;gap:7px}
+.cc .cc-toggle input{margin:0;width:17px;height:17px;accent-color:var(--blue)}
+.cc .cc-note,.cc-link{font-size:13px;color:var(--muted);margin-top:10px}
+.cc .cc-link{padding:10px;background:var(--mint);color:var(--blue);border-radius:6px;overflow-wrap:anywhere}
+.cc-footer{justify-content:flex-end;border-top:1px solid var(--line);border-bottom:none;gap:9px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.cc .cc-danger{margin-right:auto;color:#a52d3c;border-color:transparent}
+.cc .cc-danger:not(:disabled):hover{color:#972334;background:#fff1f2;border-color:#ffcace}
+.cc .cc-error{background:#fff2ef;color:#972334;margin:0;border-radius:0;font-size:13px}
+.cc .cc-input.invalid{border-color:#b53335}
+.cc .validation-message{font-size:12px;color:#a52d3c;margin-top:3px}
+@@container clientes (max-width:900px){
+    .cc .cc-row{grid-template-columns:1.4fr 140px 1fr 80px 18px;gap:10px;padding-inline:14px}
+    .cc-row .cc-city,.cc-labels span:nth-child(4){display:none}
+    .cc-filter{margin-left:0}
+    .cc-toolbar{padding:15px 15px 0}
+    .cc-meta{padding-inline:15px}
+}
+@@container clientes (max-width:710px){
+    .cc-filter{width:100%}
+    .cc .cc-search{flex:1;min-width:120px}
+    .cc .cc-labels,.cc-meta span:last-child,.cc-row .cc-action{display:none}
+    .cc .cc-client{grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;padding:15px}
+    .cc .cc-identity{grid-column:1;grid-row:1}
+    .cc .cc-status{grid-column:2;grid-row:1;align-self:start}
+    .cc .cc-city,.cc .cc-contact,.cc .cc-doc{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 12px;padding-left:50px}
+    .cc .cc-contact small{width:100%}
+    .cc-pages{padding-inline:12px;gap:8px}
+}
+@@media(max-width:560px){
+    .cc-title,.cc-footer{padding-inline:14px}
+    .cc-scroll{padding-inline:15px}
+    .cc .cc-btn{padding-inline:11px}
+    .cc .cc-input,.cc .cc-search input{font-size:16px}
+    .cc .cc-fields{gap:12px}
+    .cc-s5,.cc-s6,.cc-s7,.cc-s3{grid-column:span 12}
+    .cc-field:has(#cc-CEP),.cc-field:has(#cc-NumeroEndereco){grid-column:span 12}
+    .cc-field:has(#cc-NomeCidade){grid-column:span 9}
+    .cc-s2{grid-column:span 3}
+    .cc .cc-toggle{min-height:32px}
+}
 </style>
 
 @code {
-    private ClienteCadastroModel cliente = new();
-    private List<ClienteCadastroModel> clientes = new();
-    private string termoBusca = "";
-    private bool incluirInativos;
-    private bool carregando;
-    private bool salvando;
-    private bool PodeVisualizarCadastroCliente;
-    private bool PodeEditarCadastroCliente;
-    private string mensagem = "";
-    private string classeMensagem = "alert-info";
-
-    private string EmpresaAtual =>
-        UserState.CurrentCompanyId > 0
-            ? $"Empresa: {UserState.CurrentCompany} ({UserState.CurrentCompanyId})"
-            : "Empresa não carregada";
+    private const int Tamanho=15;
+    private readonly (string Valor,string Texto)[] filtros={("N","Ativos"),("S","Inativos"),("T","Todos")};
+    private string termo="", situacao="N", aviso="", erro="";
+    private bool inicializado, visualizar, editar, ocupado, carregando, falhaBusca, aberto, exibirJanela;
+    private int pagina=1, total, ultimo;
+    private int Paginas => Math.Max(1,(total+Tamanho-1)/Tamanho);
+    private ElementReference janela,campoBusca;
+    private IJSObjectReference? modulo;
+    private ClienteCadastroModel cliente=new();
+    private EditContext contexto=null!;
+    private List<ClienteCadastroModel> clientes=new();
+    private CancellationTokenSource? pesquisa;
+    private static string Principal(ClienteCadastroModel c) =>
+        string.IsNullOrWhiteSpace(c.Apelido) ? c.Nome.Trim() : c.Apelido.Trim();
+    private static string OuTraco(string v) => string.IsNullOrWhiteSpace(v)?"—":v;
+    private static string Iniciais(string nome) => string.Concat(nome.Split(' ',StringSplitOptions.RemoveEmptyEntries)
+        .Take(2).Select(x=>x[0])).ToUpperInvariant();
 
     protected override async Task OnInitializedAsync()
     {
-        PodeVisualizarCadastroCliente = await AdminService.UsuarioTemPermissaoAsync(
-            UserState.CurrentUser,
-            "CADASTROS_CLIENTES_VISUALIZAR");
-
-        PodeEditarCadastroCliente = await AdminService.UsuarioTemPermissaoAsync(
-            UserState.CurrentUser,
-            "CADASTROS_CLIENTES_EDITAR");
-
-        if (!PodeVisualizarCadastroCliente)
-        {
-            MostrarErro("Voce nao tem permissao para acessar o cadastro de clientes.");
-            return;
-        }
-
-        await CarregarAsync();
+        visualizar=await AdminService.UsuarioTemPermissaoAsync(UserState.CurrentUser,"CADASTROS_CLIENTES_VISUALIZAR");
+        editar=visualizar && await AdminService.UsuarioTemPermissaoAsync(UserState.CurrentUser,"CADASTROS_CLIENTES_EDITAR");
+        inicializado=true;
+        if(visualizar) await BuscarAsync(1);
     }
 
-    private async Task CarregarAsync()
+    private async Task BuscarAsync(int alvo,bool aguardar=false)
     {
+        if(!visualizar) return;
+        pesquisa?.Cancel();
+        using var atual=new CancellationTokenSource();
+        pesquisa=atual;
+        var token=atual.Token;
+        carregando=true;
+        falhaBusca=false;
         try
         {
-            carregando = true;
-            clientes = await ClienteService.ListarAsync(termoBusca, incluirInativos);
-        }
-        catch (Exception ex)
-        {
-            MostrarErro($"Erro ao carregar clientes: {ex.Message}");
-        }
-        finally
-        {
-            carregando = false;
-        }
-    }
-
-    private async Task SalvarAsync()
-    {
-        if (!PodeEditarCadastroCliente)
-        {
-            MostrarErro("Voce nao tem permissao para alterar cadastro de clientes.");
-            return;
-        }
-
-        try
-        {
-            salvando = true;
-
-            var codigo = await ClienteService.SalvarAsync(cliente);
-            cliente = await ClienteService.ObterAsync(codigo) ?? new ClienteCadastroModel();
-
-            MostrarSucesso("Cliente salvo com sucesso.");
-            await CarregarAsync();
-        }
-        catch (Exception ex)
-        {
-            MostrarErro($"Erro ao salvar cliente: {ex.Message}");
-        }
-        finally
-        {
-            salvando = false;
-        }
-    }
-
-    private async Task EditarAsync(int codigo)
-    {
-        try
-        {
-            var encontrado = await ClienteService.ObterAsync(codigo);
-            if (encontrado is null)
+            if(aguardar) await Task.Delay(320,token);
+            var retorno=await ClienteService.BuscarAsync(termo,situacao,alvo,Tamanho,token);
+            token.ThrowIfCancellationRequested();
+            if(alvo>1 && retorno.Itens.Count==0)
             {
-                MostrarErro("Cliente não encontrado para a empresa logada.");
-                return;
+                alvo=1;
+                retorno=await ClienteService.BuscarAsync(termo,situacao,1,Tamanho,token);
+                token.ThrowIfCancellationRequested();
             }
-
-            cliente = encontrado;
-            mensagem = "";
+            clientes=retorno.Itens;
+            total=retorno.Total;
+            pagina=alvo;
         }
-        catch (Exception ex)
+        catch(Exception) when(token.IsCancellationRequested) { }
+        catch(Exception ex)
         {
-            MostrarErro($"Erro ao abrir cliente: {ex.Message}");
-        }
-    }
-
-    private async Task ExcluirAtualAsync()
-    {
-        if (!PodeEditarCadastroCliente)
-        {
-            MostrarErro("Voce nao tem permissao para excluir clientes.");
-            return;
-        }
-
-        if (cliente.Codigo <= 0)
-            return;
-
-        var confirmar = await JS.InvokeAsync<bool>("confirm", "Deseja realmente excluir este cliente?");
-        if (!confirmar)
-            return;
-
-        try
-        {
-            salvando = true;
-            await ClienteService.ExcluirAsync(cliente.Codigo);
-            NovoCliente();
-            MostrarSucesso("Cliente excluído com sucesso.");
-            await CarregarAsync();
-        }
-        catch (Exception ex)
-        {
-            MostrarErro($"Erro ao excluir cliente: {ex.Message}");
+            Log.LogError(ex,"Falha na consulta de clientes");
+            clientes.Clear();
+            total=0;
+            falhaBusca=true;
         }
         finally
         {
-            salvando = false;
+            if(pesquisa==atual) { pesquisa=null; carregando=false; }
         }
     }
+    private Task DigitouAsync(){ aviso=""; return BuscarAsync(1,true); }
+    private Task FiltrarAsync(string valor){ situacao=valor; aviso=""; return BuscarAsync(1); }
+    private Task MostrarTodosAsync(){ termo=""; return FiltrarAsync("T"); }
+    private async Task LimparAsync(){ termo=""; aviso=""; await campoBusca.FocusAsync(); await BuscarAsync(1); }
+    private Task TeclaAsync(KeyboardEventArgs e) => e.Key switch {
+        "Enter"=>BuscarAsync(1), "Escape"=>LimparAsync(), _=>Task.CompletedTask };
+    private Task TeclaFormularioAsync(KeyboardEventArgs e) => e.Key=="Escape"?CancelarAsync():Task.CompletedTask;
+    private void MudouLink() => contexto.NotifyFieldChanged(new FieldIdentifier(cliente,nameof(cliente.LinkClube)));
 
-    private void NovoCliente()
+    private async Task AbrirAsync(int codigo)
     {
-        cliente = new ClienteCadastroModel();
-        mensagem = "";
-        classeMensagem = "alert-info";
+        if(ocupado || !visualizar || (codigo==0 && !editar)) return;
+        ocupado=true;
+        aviso=erro="";
+        try
+        {
+            var registro=codigo==0 ? new ClienteCadastroModel() : await ClienteService.ObterAsync(codigo);
+            if(registro==null){ aviso="Cliente não encontrado nesta empresa."; return; }
+            modulo??=await JS.InvokeAsync<IJSObjectReference>("import","./js/cadastro-cliente.js");
+            cliente=registro;
+            contexto=new EditContext(cliente);
+            aberto=exibirJanela=true;
+        }
+        catch(Exception ex)
+        {
+            Log.LogError(ex,"Falha ao abrir o cadastro de cliente");
+            aviso="Não foi possível abrir o cadastro. Tente novamente.";
+        }
+        finally { ocupado=false; }
     }
-
-    private void MostrarSucesso(string texto)
+    protected override async Task OnAfterRenderAsync(bool primeiro)
     {
-        mensagem = texto;
-        classeMensagem = "alert-success";
+        if(!exibirJanela || modulo==null) return;
+        exibirJanela=false;
+        await modulo.InvokeVoidAsync("abrir",janela);
     }
-
-    private void MostrarErro(string texto)
+    private async Task CancelarAsync()
     {
-        mensagem = texto;
-        classeMensagem = "alert-danger";
+        if(ocupado || !aberto) return;
+        if(editar && contexto.IsModified() && !await JS.InvokeAsync<bool>("confirm","Descartar as alterações deste cadastro?")) return;
+        await FecharAsync();
+    }
+    private async Task FecharAsync()
+    {
+        if(modulo!=null) await modulo.InvokeVoidAsync("fechar",janela);
+        aberto=false;
+        erro="";
+    }
+    private async Task InvalidoAsync()
+    {
+        erro=contexto.GetValidationMessages().FirstOrDefault() ?? "Revise os campos destacados.";
+        if(modulo!=null) await modulo.InvokeVoidAsync("revisar",janela);
+    }
+    private Task SalvarAsync() => GravarAsync(false);
+    private Task InativarAsync() => GravarAsync(true);
+    private async Task GravarAsync(bool inativar)
+    {
+        if(!editar || ocupado || !aberto) return;
+        if(inativar && (cliente.Codigo<=0 || !await JS.InvokeAsync<bool>("confirm",
+             "Inativar este cliente? O histórico será mantido e as alterações não salvas serão descartadas."))) return;
+        ocupado=true;
+        erro="";
+        bool novo=cliente.Codigo==0;
+        try
+        {
+            if(inativar)
+            {
+                await ClienteService.ExcluirAsync(cliente.Codigo);
+                ultimo=cliente.Codigo;
+            }
+            else ultimo=await ClienteService.SalvarAsync(cliente);
+        }
+        catch(Exception ex)
+        {
+            Log.LogError(ex,"Falha ao gravar cliente");
+            erro=ex is InvalidOperationException ? ex.Message : "Não foi possível gravar o cadastro. Confira os dados e tente novamente.";
+            return;
+        }
+        finally { ocupado=false; }
+        aviso=inativar ? $"Cliente #{ultimo} inativado." : $"Cliente #{ultimo} salvo com sucesso.";
+        await FecharAsync();
+        if(novo){ termo=""; situacao=cliente.Inativo?"S":"N"; }
+        await BuscarAsync(novo?1:pagina);
+    }
+    public async ValueTask DisposeAsync()
+    {
+        pesquisa?.Cancel();
+        if(modulo!=null) try { await modulo.DisposeAsync(); } catch(JSDisconnectedException) { }
     }
 }

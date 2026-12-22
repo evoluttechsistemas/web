@@ -141,3 +141,12 @@ input,button{max-width:100%}
 @media(min-width:560px) and (max-width:740px){
   #produtos{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+#acoes{display:flex;align-items:stretch;flex-wrap:wrap;gap:10px;margin-top:16px}
+#acoes button{width:auto;background:white;border:1px solid var(--tinta,#156494);color:var(--tinta,#156494);min-height:46px;gap:8px;padding:10px 16px;font-size:15px}
+#acoes button span{font-size:inherit;line-height:1.25}
+#acoes button[aria-pressed=true]{color:var(--contraste,white);background:var(--principal,#156494)}
+#acoes svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;flex-shrink:0}
+#orientacao{flex:1 0 100%;font-size:14px;line-height:1.5;color:#123854;border-left:3px solid var(--destaque,#0196AA);padding:8px 12px;background:white}
+@media(max-width:560px){#acoes{gap:8px;margin-top:12px}#acoes button{flex:1 1 115px;font-size:14px;padding:9px 6px;gap:5px}#acoes #alertas{flex-grow:1.5}}
+@media(display-mode:standalone){#instalar{display:none!important}}

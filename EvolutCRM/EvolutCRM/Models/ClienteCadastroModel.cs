@@ -44,9 +44,15 @@ public class ClienteCadastroModel
     [StringLength(30, ErrorMessage = "O celular deve ter no máximo 30 caracteres.")]
     public string Celular { get; set; } = "";
 
-    [EmailAddress(ErrorMessage = "E-mail inválido.")]
+    private string? _email;
+
+    [EmailAddress(ErrorMessage = "Informe um e-mail válido ou deixe o campo vazio.")]
     [StringLength(120, ErrorMessage = "O e-mail deve ter no máximo 120 caracteres.")]
-    public string Email { get; set; } = "";
+    public string? Email
+    {
+        get => _email;
+        set => _email = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
 
     [StringLength(500, ErrorMessage = "A observação deve ter no máximo 500 caracteres.")]
     public string Observacao { get; set; } = "";

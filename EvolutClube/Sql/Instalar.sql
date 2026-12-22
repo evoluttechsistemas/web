@@ -1,4 +1,4 @@
--- Executar na base do mercado. SQL Server 2008, via SSMS ou sqlcmd.
+﻿-- Executar na base do mercado. SQL Server 2008, via SSMS ou sqlcmd.
 IF OBJECT_ID('dbo.EvolutClubeAdesao','U') IS NULL
 BEGIN
     CREATE TABLE dbo.EvolutClubeAdesao(
@@ -31,11 +31,9 @@ BEGIN
             RAISERROR('Empresa indisponivel',16,1);
 
         -- Serializa a criação, inclusive quando a busca ainda não retorna linhas.
+        -- Reutiliza o cadastro pelo CPF. Não altera dados pessoais nem crédito do ERP.
         SELECT @id=Codigo, @ok=CASE WHEN TipoCliente='NORMAL' AND Inativo='N'
-            AND FisicaJuridica='F' AND BloqueiaVendaCrediario='S'
-            AND UPPER(LTRIM(RTRIM(Nome)))=UPPER(@nome)
-            AND REPLACE(REPLACE(REPLACE(REPLACE(Celular,'(',''),')',''),'-',''),' ','')=
-                REPLACE(REPLACE(REPLACE(REPLACE(@celular,'(',''),')',''),'-',''),' ','')
+            AND ISNULL(FisicaJuridica,'F')<>'J'
             THEN 1 ELSE 0 END
         FROM dbo.Cliente WITH(UPDLOCK,HOLDLOCK)
         WHERE REPLACE(REPLACE(REPLACE(REPLACE(Cpf,'.',''),',',''),'-',''),' ','')=@limpo;
@@ -62,7 +60,8 @@ BEGIN
             IF @@ROWCOUNT<>1 RAISERROR('Cadastro inconsistente',16,1);
         END
         IF NOT EXISTS(SELECT 1 FROM dbo.Cliente WHERE Codigo=@id AND Cpf IS NOT NULL
-                      AND BloqueiaVendaCrediario='S' AND Inativo='N')
+                      AND Inativo='N' AND TipoCliente='NORMAL'
+                      AND (@n=1 OR (BloqueiaVendaCrediario='S' AND LimiteCredito=0)))
             RAISERROR('Cadastro indisponivel',16,1);
         DECLARE @jaAtivo bit;
         SET @jaAtivo=1;
