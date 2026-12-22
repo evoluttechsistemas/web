@@ -60,7 +60,7 @@ public class MigracaoImagensService : BackgroundService
 
         // 1) Conteúdo das documentações
         foreach (var (codigo, codEmp) in await ListarAsync(con,
-                     "SELECT Codigo, CodEmp FROM DocumentacaoTutorialBloco WHERE Conteudo LIKE '%data:image%'", ct))
+                     "SELECT Codigo, CodEmp FROM DocumentacaoTutorialBloco WHERE Conteudo LIKE '%data:image%' OR Conteudo LIKE '%data:;base64,%' OR Conteudo LIKE '%data:application/octet-stream;base64,%'", ct))
         {
             try
             {
@@ -124,7 +124,7 @@ public class MigracaoImagensService : BackgroundService
 
         // 3) Blog: conteúdo e layout (URL completa: o site do blog é outro domínio)
         foreach (var (idPost, _) in await ListarAsync(con,
-                     "SELECT IdPost, 0 FROM Posts WHERE Conteudo LIKE '%data:image%' OR Layout LIKE '%data:image%'", ct))
+                     "SELECT IdPost, 0 FROM Posts WHERE Conteudo LIKE '%data:image%' OR Layout LIKE '%data:image%' OR Conteudo LIKE '%data:;base64,%' OR Layout LIKE '%data:;base64,%'", ct))
         {
             try
             {

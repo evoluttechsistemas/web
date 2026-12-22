@@ -1,0 +1,49 @@
+/* Usuários da loja (lateral da Query). Paleta EvolutTech: Turquesa #0196AA, Azul #156494, Fundo claro #F0FEFD */
+.ulj{color:#163b55;font:14px/1.5 'Segoe UI',sans-serif}
+.ulj *{box-sizing:border-box}
+.ulj button{display:inline-flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid #a9ccde;padding:8px 13px;font:600 14px 'Segoe UI',sans-serif;color:#156494;background:#fff;min-height:40px;cursor:pointer}
+.ulj button:disabled{opacity:.55;cursor:default}
+.ulj .qprincipal{color:#fff;background:#156494;border-color:#156494}
+.ulj input{border:1px solid #99c3d6;color:#12344c;border-radius:8px;font-size:15px;padding:9px 10px;width:100%;background:#f8fcff;min-height:40px}
+.ulj :focus-visible{outline:2px solid #0196AA;outline-offset:1px}
+.ulj [role=status]{border-left:3px solid #0196AA;background:#F0FEFD;padding:10px}
+.ulj fieldset{border:0;margin:12px 0 0;padding:0;min-width:0}
+.ulj h3{color:#156494;font-size:15px;margin:14px 0 2px;overflow-wrap:anywhere}
+.ulj h4{color:#156494;font-size:14px;margin:0}
+.ulj small{font-size:12px;color:#517087}
+.ulj label{display:block;color:#174766;font:600 13px/1.4 "Segoe UI",sans-serif}
+.ulj select{width:100%;min-width:0;height:40px;margin:6px 0 0;padding:8px;border:1px solid #99c3d6;border-radius:8px;background:#F0FEFD;color:#163b55}
+.ulj input{margin:6px 0 0}
+.ulj-busca{display:flex;gap:8px;align-items:center}
+.ulj-busca input{margin:0;flex:1}
+.ulj .ulj-novo{margin:10px 0 0;width:100%;border-style:dashed;border-color:#0196AA;background:#F0FEFD}
+.ulj-lista{max-height:46vh;overflow:auto;margin:12px 0}
+.ulj .ulj-lista button{display:grid;gap:2px;width:100%;text-align:left;justify-content:stretch;padding:9px 10px;margin-bottom:6px;border-color:#cce4ed;border-left:3px solid #0196AA}
+.ulj-lista button:hover{background:#F0FEFD}
+.ulj .ulj-lista button.inativo{border-left-color:#9fb4bd;opacity:.75}
+.ulj-lista b{font-size:13px;color:#156494;overflow-wrap:anywhere}
+.ulj-lista em{font-style:normal;margin-left:6px;padding:1px 7px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:11px}
+.ulj-form{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;margin-top:8px}
+.ulj-cheia{grid-column:1/-1}
+.ulj-check{display:flex;align-items:center;gap:8px;margin-top:8px}
+.ulj .ulj-check input{width:18px;height:18px;min-height:0;margin:0;accent-color:#0196AA}
+.ulj-acoes{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.ulj-nota{font-size:12.5px;color:#526c7d;margin:6px 0}
+.ulj-ok{border-left:3px solid #0196AA;background:#F0FEFD;color:#156494;padding:8px 10px;font-weight:600}
+.ulj-erro{margin:8px 0;padding:10px;background:#fff2e8;color:#923a1a;border-left:3px solid #ce5b26;overflow-wrap:anywhere}
+.ulj-perm{margin-top:14px;padding-top:12px;border-top:1px solid #cce4ed}
+.ulj-titulo{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.ulj-filtros{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.ulj-filtros input{grid-column:1/-1}
+.ulj-permlista{max-height:44vh;overflow:auto;margin:8px 0;border:1px solid #cce4ed;border-radius:10px}
+.ulj-permlista label{display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border-bottom:1px solid #e7f1f4;font-weight:400;cursor:pointer}
+.ulj-permlista label:last-child{border-bottom:0}
+.ulj-permlista label.on{background:#F0FEFD}
+.ulj .ulj-permlista input{width:18px;height:18px;min-height:0;margin:2px 0 0;flex:none;accent-color:#0196AA}
+.ulj-permlista span{display:flex;flex-direction:column;min-width:0}
+.ulj-permlista b{font-size:12.5px;color:#163b55;overflow-wrap:anywhere}
+.ulj-permlista small{font-size:11.5px;color:#526c7d;overflow-wrap:anywhere}
+.ulj-permlista i{font-style:normal;font-size:10.5px;color:#0196AA;font-weight:600}
+.ulj-copiar{display:grid;grid-template-columns:1fr;gap:6px;margin-top:10px}
+
+@media(max-width:520px){.ulj-form,.ulj-filtros{grid-template-columns:1fr}.ulj input{font-size:16px}}

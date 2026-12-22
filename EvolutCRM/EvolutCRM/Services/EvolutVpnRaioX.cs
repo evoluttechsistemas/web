@@ -101,7 +101,7 @@ public sealed partial class EvolutVpnService
             catch (SqlException) when (!ct.IsCancellationRequested) { r.Indisponivel.Add(nome); }
         }
 
-        // Versão e último backup já aparecem no cabeçalho do ticket: o raio-x lê só validade e bloqueio
+        // A versão já aparece no cabeçalho do ticket: aqui só validade e bloqueio
         await Parte("sistema", async () =>
         {
             var p = await db.QueryFirstOrDefaultAsync<LinhaParametros>(Cmd("""
@@ -111,6 +111,25 @@ public sealed partial class EvolutVpnService
             r.Validade = p.ValidadeSistema;
             r.Bloqueado = string.Equals(p.SistemaBloqueado?.Trim(), "S", StringComparison.OrdinalIgnoreCase);
         });
+
+        // Último backup: o registro do próprio SQL Server é o confiável; a data gravada pelo sistema fica de reserva
+        await Parte("backup", async () =>
+        {
+            r.UltimoBackup = await db.ExecuteScalarAsync<DateTime?>(Cmd("""
+                SELECT MAX(backup_finish_date) FROM msdb.dbo.backupset WHERE database_name=DB_NAME() AND type IN ('D','I');
+                """));
+        });
+        if (r.UltimoBackup == null)
+        {
+            try
+            {
+                r.UltimoBackup = await db.ExecuteScalarAsync<DateTime?>(Cmd("""
+                    SELECT TOP 1 UltimoBackup FROM dbo.Parametros_tb WITH (NOLOCK);
+                    """));
+                r.Indisponivel.Remove("backup");
+            }
+            catch (SqlException) when (!ct.IsCancellationRequested) { }
+        }
 
         await Parte("notas pendentes", async () =>
         {

@@ -1,0 +1,275 @@
+﻿@implements IDisposable
+@inject IJSRuntime JS
+@inject EvolutVpnService Vpn
+@inject ILogger<UsuariosLoja> Log
+@using Microsoft.Data.SqlClient
+
+@* Cadastro e alteração de usuários do banco da loja (Usuario / UsuarioPermissao), igual à tela do Comercial desktop.
+   Fica na lateral da Query, ao lado dos Parâmetros. A senha atual nunca é lida nem mostrada. *@
+<div class="ulj">
+    @if(erro.Length>0){<p class="ulj-erro" role="alert">@erro</p>}
+    <fieldset disabled="@(ocupado||Bloqueado)">
+    @if(detalhe==null && !novo){
+        <form class="ulj-busca" @onsubmit="()=>Buscar()" @onsubmit:preventDefault>
+            <input type="search" maxlength="50" placeholder="Nome ou código do usuário" @bind="filtro" @bind:event="oninput" aria-label="Buscar usuário" />
+            <button class="qprincipal" type="submit">Buscar</button>
+        </form>
+        @if(PodeAlterar){<button class="ulj-novo" @onclick="Novo">+ Novo usuário</button>}
+        @if(lista is {} l){
+            <div class="ulj-lista">
+                @foreach(var u in l.Usuarios){
+                    <button class="@(u.Inativo?"inativo":"")" @onclick="AcaoAbrir(u.Codigo)">
+                        <b>@u.Usuario @if(u.Inativo){<em>Inativo</em>}</b>
+                        <small>Cód. @u.Codigo · @(u.CodEmp>0?(u.Empresa??$"Empresa {u.CodEmp}"):"Todas as empresas")@(u.CodVendedor>0?$" · {u.Vendedor??$"Vendedor {u.CodVendedor}"}":"")</small>
+                    </button>
+                }
+            </div>
+            @if(l.Usuarios.Count==0){<p class="ulj-nota">Nenhum usuário encontrado.</p>}
+            @if(l.Mais){<p class="ulj-nota">Mostrando os 300 primeiros. Refine a busca.</p>}
+        }else if(ocupado){<p role="status">Buscando usuários da loja…</p>}
+    }else{
+        <button @onclick="VoltarLista">← Voltar à lista</button>
+        <h3>@(novo?"Novo usuário":detalhe!.Usuario)</h3>
+        @if(detalhe!=null){
+            <small>Cód. @detalhe.Codigo@(string.IsNullOrWhiteSpace(detalhe.UltimaGravacao)?"":$" · última gravação: {detalhe.UltimaGravacao}")</small>
+        }
+        <div class="ulj-form">
+            @if(novo){
+                <label class="ulj-cheia">Usuário
+                    <input maxlength="15" autocomplete="off" spellcheck="false" @bind="usuario" @bind:event="oninput" @bind:after="NormalizarUsuario" placeholder="SEM ESPAÇO" />
+                </label>
+            }
+            <label>Senha
+                <input type="password" maxlength="30" autocomplete="new-password" @bind="senha" @bind:event="oninput" placeholder="@(novo?"":"em branco = mantém")" />
+            </label>
+            <label>Confirmar senha
+                <input type="password" maxlength="30" autocomplete="new-password" @bind="confirma" @bind:event="oninput" />
+            </label>
+            <label class="ulj-cheia">Empresa
+                <select @bind="codEmp">
+                    <option value="0">Todas as empresas</option>
+                    @foreach(var e in lista?.Empresas??[]){<option value="@e.Codigo">@e.Codigo · @e.Nome</option>}
+                </select>
+            </label>
+            <label class="ulj-cheia">Vendedor
+                <select @bind="codVendedor">
+                    <option value="0">Nenhum</option>
+                    @foreach(var v in lista?.Vendedores??[]){<option value="@v.Codigo">@v.Nome (@v.Codigo)</option>}
+                </select>
+            </label>
+            <label>% máx. desconto vendas
+                <input type="number" min="0" max="100" step="0.01" @bind="descVenda" />
+            </label>
+            <label>% máx. desconto baixa receber
+                <input type="number" min="0" max="100" step="0.01" @bind="descReceber" />
+            </label>
+            <label class="ulj-check ulj-cheia"><input type="checkbox" @bind="inativo" /> Usuário inativo</label>
+        </div>
+        @if(PodeAlterar){
+            <div class="ulj-acoes">
+                <button class="qprincipal" @onclick="Salvar">@(novo?"Cadastrar usuário":"Salvar alterações")</button>
+                @if(detalhe!=null){<button @onclick="GerarCracha" title="Gera um novo código de crachá e baixa a imagem">Gerar crachá</button>}
+            </div>
+            <p class="ulj-nota">Usuário e senha ficam em maiúsculas, como no Comercial. @(novo?"As permissões são criadas desmarcadas.":"")</p>
+        }
+        @if(aviso.Length>0){<p class="ulj-ok" role="status">@aviso</p>}
+
+        @if(detalhe!=null){
+            <div class="ulj-perm">
+                <div class="ulj-titulo">
+                    <h4>Permissões</h4>
+                    <small>@detalhe.Permissoes.Count(x=>x.Valor) de @detalhe.Permissoes.Count marcadas</small>
+                </div>
+                <div class="ulj-filtros">
+                    <select @bind="tipo" @bind:after="TrocarTipo" aria-label="Tipo">
+                        <option value="">Todos os tipos</option>
+                        @foreach(var t in detalhe.Permissoes.Select(x=>x.Tipo).Distinct().Order()){<option value="@t">@t</option>}
+                    </select>
+                    <select @bind="grupo" aria-label="Grupo">
+                        <option value="">Todos os grupos</option>
+                        @foreach(var g in detalhe.Permissoes.Where(x=>tipo==""||x.Tipo==tipo).Select(x=>x.Grupo).Distinct().Order()){<option value="@g">@g</option>}
+                    </select>
+                    <input type="search" placeholder="Filtrar permissão" @bind="filtroPerm" @bind:event="oninput" aria-label="Filtrar permissão" />
+                </div>
+                @{ var visiveis=Visiveis().ToList(); }
+                @if(PodeAlterar && visiveis.Count>0){
+                    <div class="ulj-acoes">
+                        <button @onclick="()=>MarcarVisiveis(true)">Marcar @(visiveis.Count==detalhe.Permissoes.Count?"todas":$"as {visiveis.Count} da lista")</button>
+                        <button @onclick="()=>MarcarVisiveis(false)">Desmarcar @(visiveis.Count==detalhe.Permissoes.Count?"todas":$"as {visiveis.Count} da lista")</button>
+                    </div>
+                }
+                <div class="ulj-permlista">
+                    @foreach(var p in visiveis){
+                        <label class="@(p.Valor?"on":"")">
+                            <input type="checkbox" checked="@p.Valor" disabled="@(!PodeAlterar)" @onchange="AcaoPermissao(p.Codigo)" />
+                            <span>
+                                <b>@(string.IsNullOrWhiteSpace(p.Descricao)?p.Permissao:p.Descricao)</b>
+                                @if(!string.IsNullOrWhiteSpace(p.Observacao)){<small>@p.Observacao</small>}
+                                <i>@p.Tipo · @p.Grupo</i>
+                            </span>
+                        </label>
+                    }
+                    @if(visiveis.Count==0){<p class="ulj-nota">Nenhuma permissão neste filtro.</p>}
+                </div>
+                @if(PodeAlterar && (lista?.Usuarios.Count??0)>1){
+                    <div class="ulj-copiar">
+                        <label>Copiar permissões de
+                            <select @bind="copiarDe">
+                                <option value="0">Escolha o usuário</option>
+                                @foreach(var u in lista!.Usuarios.Where(x=>x.Codigo!=detalhe.Codigo)){<option value="@u.Codigo">@u.Usuario (@u.Codigo)@(u.Inativo?" · inativo":"")</option>}
+                            </select>
+                        </label>
+                        <button disabled="@(copiarDe<=0)" @onclick="Copiar">Copiar para @detalhe.Usuario</button>
+                    </div>
+                }
+            </div>
+        }
+    }
+    </fieldset>
+    @if(ocupado&&(detalhe!=null||novo)){<p role="status">Gravando na loja…</p>}
+</div>
+
+@code {
+    // object: o Catalogo do serviço é interno (não pode ser o tipo de um parâmetro público)
+    [Parameter,EditorRequired] public object Catalogo {get;set;}=default!;
+    [Parameter] public bool Bloqueado {get;set;}
+
+    EvolutVpnService.Catalogo Cat=>(EvolutVpnService.Catalogo)Catalogo;
+    bool PodeAlterar=>Cat.Permissoes.Alterar;
+
+    EvolutVpnService.ListaUsuariosLoja? lista;
+    EvolutVpnService.UsuarioLojaDetalhe? detalhe;
+    bool novo,ocupado,encerrado,inativo;
+    string filtro="",erro="",aviso="",usuario="",senha="",confirma="",tipo="",grupo="",filtroPerm="";
+    int codEmp,codVendedor,copiarDe;
+    decimal descVenda,descReceber;
+    CancellationTokenSource? prazo;
+    readonly Dictionary<int,Func<Task>> acoesAbrir=new();
+    readonly Dictionary<int,Func<Task>> acoesPerm=new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender){
+        // Abre já com a lista (a aba Usuários foi escolhida); OnAfterRender não redesenha sozinho
+        if(firstRender){await Buscar();if(!encerrado)StateHasChanged();}
+    }
+    public void Dispose(){encerrado=true;prazo?.Cancel();}
+
+    Func<Task> AcaoAbrir(int cod){
+        if(!acoesAbrir.TryGetValue(cod,out var f))acoesAbrir[cod]=f=()=>Abrir(cod);
+        return f;
+    }
+    Func<Task> AcaoPermissao(int cod){
+        if(!acoesPerm.TryGetValue(cod,out var f))acoesPerm[cod]=f=()=>Alternar(cod);
+        return f;
+    }
+
+    IEnumerable<EvolutVpnService.PermissaoLojaItem> Visiveis(){
+        if(detalhe==null)return [];
+        var f=filtroPerm.Trim();
+        return detalhe.Permissoes.Where(p=>(tipo==""||p.Tipo==tipo)&&(grupo==""||p.Grupo==grupo)&&(f.Length==0
+            ||(p.Descricao??"").Contains(f,StringComparison.OrdinalIgnoreCase)||p.Permissao.Contains(f,StringComparison.OrdinalIgnoreCase)
+            ||(p.Observacao??"").Contains(f,StringComparison.OrdinalIgnoreCase)));
+    }
+
+    void TrocarTipo()=>grupo="";
+    void NormalizarUsuario()=>usuario=new string(usuario.ToUpperInvariant().Where(c=>!char.IsWhiteSpace(c)).ToArray());
+
+    void LimparForm(){
+        usuario=senha=confirma=aviso="";inativo=false;codEmp=codVendedor=copiarDe=0;descVenda=descReceber=0;
+        tipo=grupo=filtroPerm="";acoesPerm.Clear();
+    }
+    void VoltarLista(){detalhe=null;novo=false;LimparForm();erro="";}
+    void Novo(){detalhe=null;novo=true;LimparForm();erro="";}
+
+    void Preencher(EvolutVpnService.UsuarioLojaDetalhe d){
+        detalhe=d;novo=false;senha=confirma="";inativo=d.Inativo;codEmp=d.CodEmp;codVendedor=d.CodVendedor;
+        descVenda=d.DescVenda;descReceber=d.DescReceber;acoesPerm.Clear();
+    }
+
+    Task Buscar()=>Rodar(async ct=>{
+        lista=await Vpn.ListarUsuariosLoja(Cat,filtro,ct);
+        acoesAbrir.Clear();
+    });
+
+    Task Abrir(int cod)=>Rodar(async ct=>{
+        LimparForm();
+        Preencher(await Vpn.AbrirUsuarioLoja(Cat,cod,ct));
+    });
+
+    Task Salvar(){
+        if(senha!=confirma){erro="As senhas digitadas não conferem.";return Task.CompletedTask;}
+        if(novo&&senha.Length==0){erro="Informe a senha do novo usuário.";return Task.CompletedTask;}
+        var e=new EvolutVpnService.EdicaoUsuarioLoja(detalhe?.Codigo??0,novo?usuario:detalhe!.Usuario,senha.Length>0?senha:null,
+            inativo,codEmp,codVendedor,descVenda,descReceber);
+        bool eraNovo=novo;
+        return Rodar(async ct=>{
+            var cod=await Vpn.SalvarUsuarioLoja(Cat,e,ct);
+            Preencher(await Vpn.AbrirUsuarioLoja(Cat,cod,ct));
+            aviso=eraNovo?"Usuário cadastrado. Marque as permissões abaixo.":"Alteração gravada.";
+            lista=await Vpn.ListarUsuariosLoja(Cat,filtro,ct);
+            acoesAbrir.Clear();
+        });
+    }
+
+    Task Alternar(int codPerm){
+        var p=detalhe?.Permissoes.FirstOrDefault(x=>x.Codigo==codPerm);
+        if(p==null||!PodeAlterar)return Task.CompletedTask;
+        bool valor=!p.Valor;
+        return Rodar(async ct=>{
+            await Vpn.MarcarPermissoesLoja(Cat,detalhe!.Codigo,[codPerm],valor,ct);
+            p.Valor=valor;
+        },manterAviso:true);
+    }
+
+    Task MarcarVisiveis(bool valor){
+        var alvo=Visiveis().Where(p=>p.Valor!=valor).ToList();
+        if(alvo.Count==0||detalhe==null)return Task.CompletedTask;
+        return Rodar(async ct=>{
+            await Vpn.MarcarPermissoesLoja(Cat,detalhe.Codigo,alvo.Select(x=>x.Codigo).ToList(),valor,ct);
+            foreach(var p in alvo)p.Valor=valor;
+            aviso=$"{alvo.Count} permissão(ões) {(valor?"marcada(s)":"desmarcada(s)")}.";
+        });
+    }
+
+    Task Copiar(){
+        if(detalhe==null||copiarDe<=0)return Task.CompletedTask;
+        var de=copiarDe;var nomeDe=lista?.Usuarios.FirstOrDefault(x=>x.Codigo==de)?.Usuario??de.ToString();
+        return Rodar(async ct=>{
+            int n=await Vpn.CopiarPermissoesLoja(Cat,de,detalhe.Codigo,ct);
+            Preencher(await Vpn.AbrirUsuarioLoja(Cat,detalhe.Codigo,ct));
+            copiarDe=0;
+            aviso=n==0?$"As permissões já eram iguais às de {nomeDe}.":$"{n} permissão(ões) copiada(s) de {nomeDe}.";
+        });
+    }
+
+    Task GerarCracha()=>Rodar(async ct=>{
+        var c=await Vpn.GerarCrachaLoja(Cat,detalhe!.Codigo,ct);
+        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/usuarios-loja.js?v=1");
+        await js.InvokeVoidAsync("baixarCracha",ct,c.Nome,c.Barras);
+        detalhe.TemCracha=true;
+        aviso="Novo crachá gerado (o crachá anterior deixa de valer). A imagem foi baixada.";
+    });
+
+    async Task Rodar(Func<CancellationToken,Task> executar,bool manterAviso=false){
+        if(ocupado||encerrado||Bloqueado)return;
+        ocupado=true;erro="";
+        if(!manterAviso)aviso="";
+        using var tempo=new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        prazo=tempo;
+        try{await executar(tempo.Token);}
+        catch(UnauthorizedAccessException){erro="Sessão ou permissão insuficiente para esta operação.";}
+        catch(EvolutVpnService.Aviso e){erro=e.Message;}
+        catch(OperationCanceledException){erro=encerrado?"":"Tempo esgotado. Confira a VPN e tente de novo.";}
+        catch(Exception e){
+            Log.LogWarning("Falha no cadastro de usuários da loja. Tipo {Tipo}, SQL {Numero}",e.GetType().Name,(e as SqlException)?.Number);
+            erro=(e as SqlException)?.Number switch{
+                2627 or 2601=>"Já existe um registro com essa chave.",
+                8152 or 2628=>"Um dos valores excede o tamanho da coluna no banco da loja.",
+                547=>"Uma restrição do banco da loja impediu a gravação.",
+                1205 or 1222=>"Outra operação estava usando o cadastro de usuários. Tente novamente.",
+                -2=>"Tempo esgotado na loja. Tente novamente.",
+                _=>"Não foi possível concluir. Confira a VPN, a configuração da loja e a auditoria do Help."
+            };
+        }
+        finally{prazo=null;ocupado=false;}
+    }
+}

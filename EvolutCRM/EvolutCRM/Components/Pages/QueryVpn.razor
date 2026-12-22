@@ -26,10 +26,19 @@
                     <div class="qbarra">
                         <h2>Editor SQL</h2>
                         <button @onclick="()=>Editar(string.Empty)" disabled="@ocupado">Limpar editor</button>
+                        <button @onclick="ExportarTributacao" disabled="@ocupado" title="Produtos com tributação, reforma tributária, benefício fiscal e EAN (view vw_ProdutoTributacao)">↓ Tributação (contador)</button>
                         @if(ocupado){<button @onclick="Cancelar" disabled="@gravando">Cancelar</button>}
                         else{<button class="qprincipal" @onclick="()=>Executar(false)" disabled="@(string.IsNullOrWhiteSpace(texto))" title="Executar (F5 ou Ctrl+E)">▶ Executar / revisar <kbd>F5</kbd></button>}
                     </div>
-                    @if(catalogo.Permissoes.Alterar||catalogo.Permissoes.Excluir){
+                    <div class="qmassa qlivre @(livre?"on":"")">
+                        <label title="Qualquer comando do SQL Server, como no Management Studio">
+                            <input type="checkbox" role="switch" @bind="livre" @bind:after="LimparResultado" disabled="@ocupado" />
+                            <span class="qmassa-chave" aria-hidden="true"></span>
+                            SQL completo <b>@(livre?"ON":"OFF")</b>
+                        </label>
+                        @if(livre){<small>Qualquer comando do SQL Server: JOIN, funções, CTE, vários comandos, INSERT, UPDATE, CREATE, EXEC… Separe lotes com GO. Comando que altera o banco pede confirmação. Desligue para usar a prévia e o desfazer das alterações.</small>}
+                    </div>
+                    @if(!livre && (catalogo.Permissoes.Alterar||catalogo.Permissoes.Excluir)){
                         <div class="qmassa @(massa?"on":"")">
                             <label title="Deixa UPDATE e DELETE alcançarem vários registros (sem exigir a chave no WHERE)">
                                 <input type="checkbox" role="switch" @bind="massa" @bind:after="LimparResultado" disabled="@ocupado" />
@@ -39,12 +48,23 @@
                             @if(massa){<small>UPDATE e DELETE podem atingir vários registros (até @QueryComando.LimiteMassa.ToString("N0") por vez). A prévia mostra quantos; os valores antigos ficam guardados no log do Help.</small>}
                         </div>
                     }
-                    <textarea placeholder="SELECT * FROM Empresa" aria-label="Editor SQL" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="6000" rows="6"
+                    @if(!livre){
+                    <div class="qmassa qtodas @(todas?"on":"")">
+                        <label title="@($"SELECT sem o limite de 200 linhas (até {QueryComando.LimiteTodas:N0})")">
+                            <input type="checkbox" role="switch" @bind="todas" @bind:after="LimparResultado" disabled="@ocupado" />
+                            <span class="qmassa-chave" aria-hidden="true"></span>
+                            Todas as linhas <b>@(todas?"ON":"200")</b>
+                        </label>
+                        @if(todas){<small>O SELECT traz todos os registros (até @QueryComando.LimiteTodas.ToString("N0")). A tela mostra os @LimiteTela primeiros. O Excel só é gerado quando você clicar em <b>Exportar Excel</b>, e aí leva todos.</small>}
+                    </div>
+                    }
+                    <textarea placeholder="SELECT * FROM Empresa" aria-label="Editor SQL" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="200000" rows="6"
                         @ref="editor" @bind="texto" @bind:event="oninput" @bind:after="AposDigitar" disabled="@ocupado"></textarea>
                     @* @bind (e não value + @oninput): o Blazor não devolve um texto velho para o campo enquanto a pessoa digita.
                        Com value + @oninput, digitando rápido o texto voltava atrás e apagava letras. *@
                     <details class="qguia">
-                        <summary>Ajuda · F5 executa · 1 comando por vez · até 200 linhas · conexão 15 s · leitura 8 s</summary>
+                        <summary>@(livre?"Ajuda · F5 executa · SQL completo: qualquer comando, lotes com GO · até 100.000 linhas por resultado":"Ajuda · F5 executa · 1 comando por vez · até 200 linhas (ou todas) · conexão 15 s · leitura 8 s")</summary>
+                        @if(livre){<p>Com <b>SQL completo</b> ligado, o comando roda como no Management Studio: JOIN, funções, CTE, subconsultas, vários comandos e lotes separados por GO. Comando que altera o banco (INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, EXEC…) pede confirmação e precisa da permissão de alteração ou exclusão. Erros aparecem com a mensagem do SQL Server. Tudo fica na auditoria do Help.</p>}
                         <p>Ao digitar, o editor sugere tabelas, colunas e comandos: <b>Tab</b> ou <b>Enter</b> completa, <b>↑ ↓</b> escolhe, <b>Esc</b> fecha e <b>Ctrl+Espaço</b> abre a lista.</p>
                         <p>Use TOP, WHERE, AND, LIKE, IS NULL e ORDER BY. Não são aceitos comentários, junções, funções ou comandos em lote.</p>
                         <code>SELECT TOP 50 Codigo, Nome FROM Cliente WHERE Nome LIKE 'MAR%' ORDER BY Nome</code>
@@ -54,6 +74,71 @@
                     </details>
                 </section>
                 @if(ocupado){<p role="status">@(gravando?"Confirmando operação…":"Consultando a loja…")</p>}
+                @if(confirmaLivre is {} conf){
+                    <section class="qaviso qaviso-massa" role="alert">
+                        <b>Este comando altera o banco da loja · @Servidor.Empresa · @catalogo.Destino.Banco</b>
+                        <div>Encontrado no comando: <b>@string.Join(", ",conf.Comandos)</b></div>
+                        @if(conf.Exclusao){<div>Tem exclusão. O Help não consegue desfazer depois.</div>}
+                        <small>Roda direto, como no Management Studio, sem prévia. Confira o WHERE antes de confirmar.</small>
+                        <div class="qbarra">
+                            <button class="qprincipal" disabled="@ocupado" @onclick="()=>ExecutarLivre(true)">Executar no banco da loja</button>
+                            <button disabled="@ocupado" @onclick="()=>confirmaLivre=null">Cancelar</button>
+                        </div>
+                    </section>
+                }
+                @if(resultadoLivre is {} rl){
+                    <section>
+                        <div class="qbarra"><h2>Resultado · SQL completo</h2><small>@(rl.Tempo.TotalSeconds<1?$"{rl.Tempo.TotalMilliseconds:N0} ms":$"{rl.Tempo.TotalSeconds:N1} s")</small></div>
+                        @if(rl.Erro.Length>0){<pre class="qerro-sql" role="alert">@rl.Erro</pre>}
+                        @if(celula is {} detalheLivre){
+                            <div class="qvalor" role="region" aria-label="Conteúdo da célula">
+                                <div class="qbarra"><b>@detalheLivre.Nome · linha @detalheLivre.Linha</b>
+                                    <button @onclick="()=>celula=null">Fechar</button>
+                                </div>
+                                <pre>@detalheLivre.Valor</pre>
+                            </div>
+                        }
+                        @for(int g=0;g<rl.Grades.Count;g++){
+                            var grade=rl.Grades[g];
+                            int indice=g;
+                            <div class="qbarra qgrade-topo"><b>@(rl.Grades.Count>1?$"Resultado {g+1} · ":"")@grade.Linhas.Count.ToString("N0") linha(s)</b>
+                                @if(grade.Linhas.Count>0){<button class="qprincipal" disabled="@ocupado" @onclick="()=>ExportarLivre(indice)">↓ Exportar Excel</button>}
+                            </div>
+                            @if(grade.Cortada){<p class="qnota">Resultado cortado em @grade.Linhas.Count.ToString("N0") linhas (limite do Help). Filtre para ver o restante.</p>}
+                            @if(grade.Linhas.Count>LimiteTela){<p class="qnota">A tela mostra as @LimiteTela primeiras; o <b>Exportar Excel</b> leva as @grade.Linhas.Count.ToString("N0").</p>}
+                            @if(grade.Abreviada){<p class="qnota">Textos com mais de 4.000 caracteres foram abreviados.</p>}
+                            <div class="qdados qresultado" tabindex="0" role="region" aria-label="Resultado @(g+1)"><table>
+                                <thead><tr>@foreach(var c in grade.Colunas){<th>@c</th>}</tr></thead>
+                                <tbody>
+                                @for(int i=0;i<Math.Min(grade.Linhas.Count,LimiteTela);i++){
+                                    int linha=i+1;
+                                    var valores=grade.Linhas[i];
+                                    <tr>
+                                    @for(int j=0;j<valores.Length;j++){
+                                        string nome=grade.Colunas[j];
+                                        string? valor=valores[j];
+                                        <td>
+                                        @if(valor==null){<span class="qnulo">NULL</span>}
+                                        else if(valor.Length>28 || valor.Contains('\n') || valor.Contains('\r') || valor.Contains('\t')){
+                                            <button class="qexpandir" title="Ver conteúdo de @nome" @onclick="()=>celula=(nome,linha,valor)">@valor</button>
+                                        }
+                                        else{<span>@valor</span>}
+                                        </td>
+                                    }
+                                    </tr>
+                                }
+                                </tbody>
+                            </table></div>
+                        }
+                        @if(rl.Mensagens.Count>0){
+                            <details class="qmensagens" open="@(rl.Grades.Count==0)">
+                                <summary>Mensagens (@rl.Mensagens.Count)</summary>
+                                <pre>@string.Join("\n",rl.Mensagens)</pre>
+                            </details>
+                        }
+                        @if(rl.Grades.Count==0 && rl.Erro.Length==0 && rl.Mensagens.Count==0){<p role="status">Comando executado.</p>}
+                    </section>
+                }
                 @if(resultado!=null){
                     <section>
                         <div class="qbarra"><h2>@(resultado.Revisao==null?"Resultado":"Revise antes de confirmar") · @resultado.Comando.Tabela</h2>
@@ -68,7 +153,8 @@
                         @if(resultado.Dados is {} dados){
                             @if(resultado.Revisao==null){
                                 @if(dados.VolumeAtingido){<p class="qnota">Limite de volume atingido. Use um filtro ou selecione menos colunas.</p>}
-                                else if(dados.Linhas.Count==resultado.Comando.Limite){<p class="qnota">A consulta atingiu o limite de @resultado.Comando.Limite linhas. Pode haver mais registros.</p>}
+                                else if(dados.Linhas.Count==resultado.Comando.Limite){<p class="qnota">A consulta atingiu o limite de @resultado.Comando.Limite.ToString("N0") linhas. Pode haver mais registros.</p>}
+                                @if(dados.Linhas.Count>LimiteTela){<p class="qnota">@dados.Linhas.Count.ToString("N0") registros carregados. A tela mostra os @LimiteTela primeiros; o <b>Exportar Excel</b> leva todos.</p>}
                                 @if(dados.TextoAbreviado){<p class="qnota">Alguns textos foram abreviados em 256 caracteres na consulta e no Excel.</p>}
                                 @if(celula is {} detalhe){
                                     <div class="qvalor" role="region" aria-label="Conteúdo da célula">
@@ -81,7 +167,7 @@
                                 <div class="qdados qresultado" tabindex="0" role="region" aria-label="Resultados da consulta"><table>
                                     <thead><tr>@foreach(var c in dados.Colunas){<th>@c</th>}</tr></thead>
                                     <tbody>
-                                    @for(int i=0;i<dados.Linhas.Count;i++){
+                                    @for(int i=0;i<Math.Min(dados.Linhas.Count,LimiteTela);i++){
                                         int linha=i+1;
                                         var valores=dados.Linhas[i];
                                         <tr>
@@ -189,11 +275,17 @@
                 </section>
             }
             </div>
-            <section class="qparam" aria-label="Parâmetros do cliente">
+            <section class="qparam" aria-label="@(abaLateral=="usuarios"?"Usuários do cliente":"Parâmetros do cliente")">
                 <div class="qbarra">
-                    <h2>Parâmetros</h2>
+                    <div class="qabas" role="tablist">
+                        <button role="tab" aria-selected="@(abaLateral=="param")" class="@(abaLateral=="param"?"on":"")" @onclick='()=>abaLateral="param"'>Parâmetros</button>
+                        <button role="tab" aria-selected="@(abaLateral=="usuarios")" class="@(abaLateral=="usuarios"?"on":"")" @onclick='()=>abaLateral="usuarios"'>Usuários</button>
+                    </div>
                     <small>@(catalogo.Permissoes.Alterar?"Consulta e alteração":"Somente consulta")</small>
                 </div>
+                @if(abaLateral=="usuarios"){
+                    <UsuariosLoja Catalogo="catalogo" Bloqueado="ocupado" />
+                }else{
                 <fieldset disabled="@ocupado">
                 @if(paramSelecionado is not {} item){
                     <form @onsubmit="()=>BuscarParam(0)" @onsubmit:preventDefault>
@@ -247,6 +339,7 @@
                 }
                 @if(avisoParam.Length>0){<p role="status">@avisoParam</p>}
                 </fieldset>
+                }
             </section>
         </div>
     }
@@ -282,13 +375,16 @@
             motivo=palavra="";
         }
     }
-    void LimparResultado(){celula=null;resultado=null;revisaoAlterada=false;textoExecutado="";erro=motivo=palavra="";}
+    void LimparResultado(){celula=null;resultado=null;resultadoLivre=null;confirmaLivre=null;revisaoAlterada=false;textoExecutado="";erro=motivo=palavra="";}
     void Cancelar(){cancelado=true;prazo?.Cancel();}
     public void Dispose(){encerrado=true;Cancelar();cancelaSugestoes?.Cancel();_=modulo?.DisposeAsync().AsTask().ContinueWith(_=>{});refAtalho?.Dispose();}
     // F5 (ou Ctrl+E), como no Management Studio: o query-vpn.js segura a tecla (não recarrega a página) e chama aqui
     DotNetObjectReference<QueryVpn>? refAtalho;
     // Alteração em massa: sempre começa desligada ao abrir a Query
     bool massa;
+    // Todas as linhas: SELECT sem o limite de 200; a tela desenha só o começo (o Excel leva tudo)
+    bool todas;
+    const int LimiteTela=500;
     // Desfazer alterações em massa (valores de antes guardados no Help)
     List<EvolutVpnService.MassaFeita>? historico;
     bool verHistorico;
@@ -355,10 +451,42 @@
         await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=5");
         await js.InvokeVoidAsync("baixar",ct,arquivo,$"Query-{Servidor.Codigo}-{atual.Comando.Tabela}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx");
     });
+    // Excel da tributação para o contador (view vw_ProdutoTributacao da loja, ou a mesma consulta pelo Help)
+    Task ExportarTributacao()=>Rodar(async ct=>{
+        var arquivo=await Vpn.ExcelTributacao(catalogo!,ct);
+        using var conteudo=new DotNetStreamReference(new MemoryStream(arquivo.Bytes));
+        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=5");
+        await js.InvokeVoidAsync("baixar",ct,conteudo,$"Tributacao-{Servidor.Codigo}-{DateTime.Now:yyyyMMdd-HHmm}.xlsx");
+        erro="";
+    },longa:true);
     Task Carregar()=>Rodar(async ct=>{
         catalogo=await Vpn.AbrirEditor(Empresa,Servidor.Codigo,Servidor.Id,ct,Ticket);
     });
+    // SQL completo: roda o texto como está; comando que altera o banco volta pedindo confirmação
+    bool livre=true;
+    EvolutVpnService.ResultadoLivre? resultadoLivre,confirmaLivre;
+    string textoLivre="";
+    Task ExecutarLivre(bool confirmado){
+        if(ocupado||catalogo==null||string.IsNullOrWhiteSpace(texto))return Task.CompletedTask;
+        if(confirmado&&(confirmaLivre==null||textoLivre!=texto))return Task.CompletedTask;
+        var comando=texto;
+        LimparResultado();
+        textoExecutado=textoLivre=comando;
+        return Rodar(async ct=>{
+            var r=await Vpn.RodarSqlLivre(catalogo,comando,confirmado,ct);
+            if(r.PrecisaConfirmar)confirmaLivre=r;
+            else resultadoLivre=r;
+        },confirmado,segundos:confirmado?330:150);
+    }
+    Task ExportarLivre(int indice)=>Rodar(async ct=>{
+        var grade=resultadoLivre!.Grades[indice];
+        var bytes=await Vpn.ExcelSqlLivre(catalogo!,grade,textoExecutado,ct);
+        using var arquivo=new DotNetStreamReference(new MemoryStream(bytes));
+        await using var js=await JS.InvokeAsync<IJSObjectReference>("import",ct,"./js/query-vpn.js?v=5");
+        await js.InvokeVoidAsync("baixar",ct,arquivo,$"Query-{Servidor.Codigo}-SQL-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx");
+    });
     Task Executar(bool confirmar){
+        if(livre&&!confirmar)return ExecutarLivre(false);
         if(ocupado||catalogo==null)return Task.CompletedTask;
         var previa=resultado?.Revisao;
         bool confirmaMassa=confirmar&&previa?.Massa==true;
@@ -368,13 +496,13 @@
         string justificativa=confirmaMassa?"Alteração em massa confirmada na Query":motivo,comando=texto;
         LimparResultado();
         textoExecutado=comando;
-        bool emMassa=massa;
-        return Rodar(async ct=>resultado=await Vpn.RodarQuery(catalogo,comando,confirmar?previa:null,justificativa,ct,emMassa),confirmar);
+        bool emMassa=massa,emTodas=todas&&!confirmar;
+        return Rodar(async ct=>resultado=await Vpn.RodarQuery(catalogo,comando,confirmar?previa:null,justificativa,ct,emMassa,emTodas),confirmar,emTodas);
     }
-    async Task Rodar(Func<CancellationToken,Task> executar,bool gravar=false){
+    async Task Rodar(Func<CancellationToken,Task> executar,bool gravar=false,bool longa=false,int segundos=0){
         if(ocupado||encerrado)return;
         cancelado=false;ocupado=true;gravando=gravar;erro="";
-        using var tempo=new CancellationTokenSource(TimeSpan.FromSeconds(gravar?90:40));
+        using var tempo=new CancellationTokenSource(TimeSpan.FromSeconds(segundos>0?segundos:longa?180:gravar?90:40));
         prazo=tempo;
         try{await executar(tempo.Token);}
         catch(UnauthorizedAccessException){catalogo=null;VoltarParam();paginaParam=null;gruposParam=[];LimparResultado();erro="Sessão ou permissão insuficiente para esta operação.";}
@@ -397,6 +525,7 @@
         }
         finally{prazo=null;ocupado=gravando=false;}
     }
+    string abaLateral="param";
     EvolutVpnService.PaginaParam? paginaParam;
     EvolutVpnService.ParamLoja? paramSelecionado;
     EvolutVpnService.RevisaoParam? revisaoParam;

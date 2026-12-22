@@ -13,7 +13,8 @@ public sealed partial class EvolutVpnService
         SELECT r.RedeId Rede,ip.Ip,
             REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(c.Cpf,''),'.',''),'/',''),'-',''),' ','') Cnpj,
             CONVERT(bit,CASE WHEN v.Liberado=1 AND cr.AplicadaUtc IS NOT NULL AND
-                (SELECT COUNT(*) FROM dbo.EvolutVPN_Dispositivo p WHERE p.RedeId=r.RedeId AND p.Tipo='Servidor')=1
+                (SELECT COUNT(*) FROM dbo.EvolutVPN_Dispositivo p WHERE p.RedeId=r.RedeId AND p.Tipo='Servidor'
+                    AND EXISTS(SELECT 1 FROM dbo.EvolutVPN_EnderecoIP pi WHERE pi.DispositivoId=p.DispositivoId))=1
                 THEN 1 ELSE 0 END) Liberado,
             ISNULL(b.Banco,N'') Banco,ISNULL(b.Porta,1433) Porta,ISNULL(b.Instancia,N'') Instancia,
             ISNULL(b.Ativo,CONVERT(bit,0)) Ativo,ISNULL(b.Versao,0) Versao,

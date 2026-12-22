@@ -21,6 +21,9 @@ internal sealed class QueryComando
     /// <summary>Em massa: colunas cujos valores antigos são guardados no Help para poder desfazer.</summary>
     internal string[] ColunasDesfazer {get;private set;}=[];
     internal const int LimiteMassa=20000;
+    /// <summary>Botão "Todas as linhas": SELECT sem o limite de 200 (até este teto e ~40 MB de texto).</summary>
+    internal const int LimiteTodas=100000;
+    internal bool Todas {get;}
     internal List<object?> Valores {get;}=new();
     internal Dictionary<string,string> Mudancas {get;}=new(StringComparer.OrdinalIgnoreCase);
     internal string[] Campos {get;private set;}=[];
@@ -36,9 +39,11 @@ internal sealed class QueryComando
     private static readonly Regex Lex=new(
         @"\G(?:\s+|[nN]?'(?:[^']|'')*'|\[[\p{L}_][\p{L}\p{Nd}_]*\]|[\p{L}_][\p{L}\p{Nd}_]*|-?[0-9]+(?:\.[0-9]+)?|<>|>=|<=|!=|[(),.*;=<>])",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(200));
-    internal QueryComando(string texto,bool massa=false)
+    internal QueryComando(string texto,bool massa=false,bool todas=false)
     {
         Massa=massa;
+        Todas=todas;
+        if(todas)limite=LimiteTodas;
         if(string.IsNullOrWhiteSpace(texto)||texto.Length>6000)throw Erro("Informe um comando de até 6.000 caracteres.");
         int cursor=0;
         foreach(Match m in Lex.Matches(texto)){
@@ -86,7 +91,9 @@ internal sealed class QueryComando
             Operacao=Acao.Consultar;
             if(Aceitar("TOP")){
                 bool parenteses=Aceitar("(");
-                if(!int.TryParse(Atual,out limite)||limite<1||limite>200)throw Erro("TOP deve ser de 1 a 200.");
+                int teto=Todas?LimiteTodas:200;
+                if(!int.TryParse(Atual,out limite)||limite<1||limite>teto)
+                    throw Erro(Todas?$"TOP deve ser de 1 a {LimiteTodas:N0}.":"TOP deve ser de 1 a 200. Para mais linhas, ligue Todas as linhas.");
                 pos++;if(parenteses)Exigir(")");
             }
             if(!Aceitar("*")){do{pedidos.Add(Nome());}while(Aceitar(","));}
@@ -175,7 +182,8 @@ internal sealed class QueryComando
             largura+=8+(texto?(longo?corte*2:c.Bytes):32);
             projecao.Add(longo?"LEFT(CONVERT(nvarchar(max),"+Id(nome)+"),"+corte+") AS "+Id(nome):Id(nome));
         }
-        int maximo=Math.Min(262144/ largura,5000/Campos.Length);
+        // Todas as linhas (só consulta): teto de linhas e de volume bem maiores; a tela mostra só o começo
+        int maximo=Todas&&!escrita?Math.Min(LimiteTodas,40_000_000/largura):Math.Min(262144/ largura,5000/Campos.Length);
         if(maximo<(escrita?2:1))throw Erro("Registro muito largo. Selecione menos colunas.");
         Limite=massa?Math.Min(20,maximo):escrita?2:Math.Min(limite,maximo);
         Leitura="SELECT TOP ("+Limite+") "+string.Join(",",projecao)+" FROM "+alvo+onde+ordem+

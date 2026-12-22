@@ -39,9 +39,24 @@ public class ImagemArmazenamentoService
 
     // data:image/png;base64,....  — vale para atributo HTML, CSS e texto JSON
     // (no JSON o '+' pode vir como \u002B e a '/' como \/).
+    // Também pega imagem colada SEM o tipo (data:;base64,... ou data:application/octet-stream;base64,...):
+    // o editor mostra (o navegador descobre o tipo), mas a página pública não aceita data: e ela sumia.
+    // Nesses casos o tipo é descoberto pelos primeiros bytes do arquivo.
     private static readonly Regex RegexDataUri = new(
-        @"data:(?<mime>image/[a-z0-9.+-]+);base64,(?<b64>(?:[A-Za-z0-9+/=]|\\u002[Bb]|\\u003[Dd]|\\/|\s)+)",
+        @"data:(?<mime>image/[a-z0-9.+-]+|application/octet-stream)?;base64,(?<b64>(?:[A-Za-z0-9+/=]|\\u002[Bb]|\\u003[Dd]|\\/|\s)+)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>Tipo da imagem pelos primeiros bytes (PNG, JPG, GIF, WebP, BMP); null se não for imagem conhecida.</summary>
+    private static string? MimePelosBytes(byte[] d)
+    {
+        if (d.Length >= 8 && d[0] == 0x89 && d[1] == 0x50 && d[2] == 0x4E && d[3] == 0x47) return "image/png";
+        if (d.Length >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) return "image/jpeg";
+        if (d.Length >= 6 && d[0] == 0x47 && d[1] == 0x49 && d[2] == 0x46 && d[3] == 0x38) return "image/gif";
+        if (d.Length >= 12 && d[0] == 0x52 && d[1] == 0x49 && d[2] == 0x46 && d[3] == 0x46
+            && d[8] == 0x57 && d[9] == 0x45 && d[10] == 0x42 && d[11] == 0x50) return "image/webp";
+        if (d.Length >= 2 && d[0] == 0x42 && d[1] == 0x4D) return "image/bmp";
+        return null;
+    }
 
     public static string? ExtensaoDoMime(string? mime) => (mime ?? "").ToLowerInvariant() switch
     {
@@ -95,7 +110,7 @@ public class ImagemArmazenamentoService
     public async Task<(string Texto, bool Alterado)> ExtrairBase64Async(string? texto, string subpasta, string? prefixoUrl = null)
     {
         if (string.IsNullOrEmpty(texto) || !GravaEmArquivo
-            || texto.IndexOf("data:image", StringComparison.OrdinalIgnoreCase) < 0)
+            || texto.IndexOf(";base64,", StringComparison.OrdinalIgnoreCase) < 0)
             return (texto ?? "", false);
 
         var sb = new StringBuilder(texto.Length / 4);
@@ -108,7 +123,8 @@ public class ImagemArmazenamentoService
             try
             {
                 var mime = m.Groups["mime"].Value;
-                if (ExtensaoDoMime(mime) != null)
+                bool semTipo = !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+                if (semTipo || ExtensaoDoMime(mime) != null)
                 {
                     var b64 = m.Groups["b64"].Value
                         .Replace("\\u002B", "+").Replace("\\u002b", "+")
@@ -116,7 +132,11 @@ public class ImagemArmazenamentoService
                         .Replace("\\/", "/");
                     if (b64.Any(char.IsWhiteSpace))
                         b64 = new string(b64.Where(c => !char.IsWhiteSpace(c)).ToArray());
-                    url = await SalvarAsync(Convert.FromBase64String(b64), mime, subpasta, prefixoUrl);
+                    var dados = Convert.FromBase64String(b64);
+                    // Sem tipo: só vira arquivo se os bytes forem de uma imagem conhecida
+                    if (semTipo) mime = MimePelosBytes(dados) ?? "";
+                    if (mime.Length > 0)
+                        url = await SalvarAsync(dados, mime, subpasta, prefixoUrl);
                 }
             }
             catch (Exception ex)

@@ -189,6 +189,17 @@
                                         </div>
                                     </div>
                                 }
+                                else if(confirmarId==d.Id && removendo && d.Tipo=="Servidor")
+                                {
+                                    <div class="aviso" role="alert">
+                                        <strong>Remover o servidor @d.Nome (@d.Ip) de @d.Empresa?</strong>
+                                        <p>O servidor sairá da lista. O código e o acesso ao banco pela Query e pelo raio-x serão revogados, e a senha SQL guardada será apagada. A central retirará o servidor do túnel na próxima sincronização. Para voltar, cadastre um novo servidor.</p>
+                                        <div class="comandos">
+                                            <button class="excluir" disabled="@ocupado" @onclick="()=>Remover(d)">Confirmar remoção</button>
+                                            <button class="leve" disabled="@ocupado" @onclick="Ocultar">Cancelar</button>
+                                        </div>
+                                    </div>
+                                }
                                 else if(confirmarId==d.Id && removendo && d.Tipo=="Estacao")
                                 {
                                     <div class="aviso" role="alert">
@@ -235,6 +246,16 @@
                                         else if(d.Tipo=="Estacao")
                                         {
                                             <button class="leve excluir" disabled="@ocupado" @onclick="()=>PrepararRemocao(d)">Remover estação</button>
+                                        }
+                                        else
+                                        {
+                                            @* Servidor: só depois de remover as estações da loja (elas acessam o banco por ele) *@
+                                            var estacoes=painel.Itens.Where(x=>x.Codigo==d.Codigo && x.Tipo=="Estacao").ToList();
+                                            <button class="leve excluir" disabled="@(ocupado||estacoes.Count>0)" @onclick="()=>PrepararRemocao(d)"
+                                                title="@(estacoes.Count>0?"Remova antes as estações: "+string.Join(", ",estacoes.Select(x=>$"{x.Nome} ({x.Ip})")):"Remover este servidor")">Remover servidor</button>
+                                            @if(estacoes.Count>0){
+                                                <small class="dica-remover">Para remover o servidor, remova antes @(estacoes.Count==1?"a estação":$"as {estacoes.Count} estações") desta loja: @string.Join(", ",estacoes.Select(x=>x.Nome)).</small>
+                                            }
                                         }
                                     </div>
                                 }
@@ -446,12 +467,15 @@
     }
     Task Remover(EvolutVpnService.Equipamento d) => Executar(async () =>
     {
-        await Vpn.RemoverEstacao(empresa,d.Id,d.Versao,d.Ip);
+        if(d.Tipo=="Servidor") await Vpn.RemoverServidor(empresa,d.Id,d.Versao,d.Ip);
+        else await Vpn.RemoverEstacao(empresa,d.Id,d.Versao,d.Ip);
         detalheId=0;
         painel=await Vpn.Listar(empresa);
         leitura=DateTime.UtcNow;
         falhaLeitura=false;
-        mensagem=$"Estação {d.Nome} ({d.Ip}) removida. Aguarde a sincronização da central.";
+        mensagem=d.Tipo=="Servidor"
+            ? $"Servidor {d.Nome} ({d.Ip}) removido. Aguarde a sincronização da central."
+            : $"Estação {d.Nome} ({d.Ip}) removida. Aguarde a sincronização da central.";
     });
     void PrepararReinstalacao(EvolutVpnService.Equipamento d)
     {

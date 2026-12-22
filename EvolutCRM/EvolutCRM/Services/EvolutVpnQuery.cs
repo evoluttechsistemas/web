@@ -137,11 +137,14 @@ public sealed partial class EvolutVpnService
     private static async Task<Grade> LerQuery(SqlConnection db,SqlTransaction? tx,QueryComando q,CancellationToken ct){
         bool consulta=q.Operacao==QueryComando.Acao.Consultar;
         using var tempo=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        tempo.CancelAfter(TimeSpan.FromSeconds(8));
+        bool todas=consulta&&q.Todas;
+        tempo.CancelAfter(TimeSpan.FromSeconds(todas?100:8));
         ct=tempo.Token;
         if(consulta)await db.ExecuteAsync(new CommandDefinition(
-            "SET DEADLOCK_PRIORITY LOW; SET QUERY_GOVERNOR_COST_LIMIT 5;",commandTimeout:4,cancellationToken:ct));
-        using var cmd=PrepararQuery(db,tx,q,q.Leitura);
+            // Sem o limite de custo estimado (o 5 barrava até um WHERE simples numa tabela grande sem índice).
+            // A proteção da loja continua: TOP/limite de linhas, MAXDOP 1, prioridade baixa e o tempo de leitura (8 s ou 100 s).
+            "SET DEADLOCK_PRIORITY LOW; SET QUERY_GOVERNOR_COST_LIMIT 0;",commandTimeout:4,cancellationToken:ct));
+        using var cmd=PrepararQuery(db,tx,q,q.Leitura,todas?100:8);
         await using var r=await cmd.ExecuteReaderAsync(ct);
         var linhas=new List<string[]>();int tamanho=0;bool limitada=false,abreviado=false,volume=false;
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -166,7 +169,7 @@ public sealed partial class EvolutVpnService
                 tamanho+=s.Length+16;
                 valores[i]=s;
             }
-            if(tamanho>300000){limitada=volume=true;break;}
+            if(tamanho>(todas?40_000_000:300000)){limitada=volume=true;break;}
             linhas.Add(valores);
         }
         if(q.Operacao!=QueryComando.Acao.Consultar&&!q.Massa&&(linhas.Count!=1||limitada))
@@ -202,17 +205,17 @@ public sealed partial class EvolutVpnService
         return bytes;
     }
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int,byte> EmUso=new();
-    internal async Task<ResultadoQuery> RodarQuery(Catalogo catalogo,string texto,Previa? confirmar,string motivo,CancellationToken ct,bool massa=false){
+    internal async Task<ResultadoQuery> RodarQuery(Catalogo catalogo,string texto,Previa? confirmar,string motivo,CancellationToken ct,bool massa=false,bool todas=false){
         int servidor=catalogo.Destino.Id;
         if(!EmUso.TryAdd(servidor,0))throw new Aviso("Já há uma consulta neste servidor. Aguarde a conclusão.");
-        try{return await ProcessarQuery(catalogo,texto,confirmar,motivo,ct,massa);}
+        try{return await ProcessarQuery(catalogo,texto,confirmar,motivo,ct,massa,todas);}
         finally{EmUso.TryRemove(servidor,out _);}
     }
-    private async Task<ResultadoQuery> ProcessarQuery(Catalogo catalogo,string texto,Previa? confirmar,string motivo,CancellationToken ct,bool massa=false){
+    private async Task<ResultadoQuery> ProcessarQuery(Catalogo catalogo,string texto,Previa? confirmar,string motivo,CancellationToken ct,bool massa=false,bool todas=false){
         string etapa="validação no Help";
         try{
             var a=catalogo.Destino;
-            var q=new QueryComando(texto,confirmar?.Massa??massa);
+            var q=new QueryComando(texto,confirmar?.Massa??massa,todas&&confirmar==null);
             var tabela=q.Tabela;
             if(!Regex.IsMatch(tabela,@"^[\p{L}_][\p{L}\p{Nd}_]*\z")||tabela.Length>128)throw new Aviso("Nome de tabela inválido.");
             await AutorizarQuery(a.Empresa,a.Usuario,q.Operacao,catalogo.Ticket,a.Cliente,ct);

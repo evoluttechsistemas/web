@@ -115,8 +115,9 @@ public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estad
                 INSERT dbo.EvolutVPN_Rede(CodEmp,CodCliente) VALUES(@Emp,@codigo);
                 SET @rede=SCOPE_IDENTITY();
             END;
-            IF @tipo='Servidor' AND EXISTS(SELECT 1 FROM dbo.EvolutVPN_Dispositivo WITH(UPDLOCK,HOLDLOCK)
-                WHERE RedeId=@rede AND Tipo='Servidor')
+            -- Servidor removido (sem IP) não conta: a loja pode cadastrar outro
+            IF @tipo='Servidor' AND EXISTS(SELECT 1 FROM dbo.EvolutVPN_Dispositivo s WITH(UPDLOCK,HOLDLOCK)
+                WHERE s.RedeId=@rede AND s.Tipo='Servidor' AND EXISTS(SELECT 1 FROM dbo.EvolutVPN_EnderecoIP ipx WHERE ipx.DispositivoId=s.DispositivoId))
             BEGIN
                 SELECT -1;
                 RETURN;
@@ -168,8 +169,8 @@ public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estad
             SELECT @rede=RedeId FROM dbo.EvolutVPN_Dispositivo WHERE DispositivoId=@id AND Tipo='Estacao';
             IF @rede IS NOT NULL
             BEGIN
-                SELECT @servidor=CASE WHEN COUNT(*)=1 THEN MAX(DispositivoId) END
-                FROM dbo.EvolutVPN_Dispositivo WITH(UPDLOCK,HOLDLOCK) WHERE RedeId=@rede AND Tipo='Servidor';
+                SELECT @servidor=CASE WHEN COUNT(*)=1 THEN MAX(s.DispositivoId) END
+                FROM dbo.EvolutVPN_Dispositivo s WITH(UPDLOCK,HOLDLOCK) WHERE s.RedeId=@rede AND s.Tipo='Servidor' AND EXISTS(SELECT 1 FROM dbo.EvolutVPN_EnderecoIP ipx WHERE ipx.DispositivoId=s.DispositivoId);
                 IF @servidor IS NULL OR NOT EXISTS(SELECT 1 FROM dbo.EvolutVPN_Dispositivo
                     WHERE DispositivoId=@servidor AND BloqueioSolicitado=0 AND ChavePublica IS NOT NULL)
                 BEGIN
@@ -222,8 +223,8 @@ public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estad
               AND e.Tipo='Estacao' AND s.Tipo='Servidor'
               AND (@autorizar=0 OR (e.BloqueioSolicitado=0 AND s.BloqueioSolicitado=0
                   AND e.ChavePublica IS NOT NULL AND s.ChavePublica IS NOT NULL
-                  AND 1=(SELECT COUNT(*) FROM dbo.EvolutVPN_Dispositivo WITH(HOLDLOCK)
-                         WHERE RedeId=e.RedeId AND Tipo='Servidor')
+                  AND 1=(SELECT COUNT(*) FROM dbo.EvolutVPN_Dispositivo s2 WITH(HOLDLOCK)
+                         WHERE s2.RedeId=e.RedeId AND s2.Tipo='Servidor' AND EXISTS(SELECT 1 FROM dbo.EvolutVPN_EnderecoIP ipx WHERE ipx.DispositivoId=s2.DispositivoId))
                   AND EXISTS(SELECT 1 FROM dbo.Cliente c WHERE c.CodEmp=@Emp AND c.Codigo=r.CodCliente
                       AND ISNULL(c.Inativo,'N')<>'S')));
             IF @rede IS NULL RETURN;
@@ -285,6 +286,55 @@ public sealed partial class EvolutVpnService(IConfiguration cfg, UserState estad
             SELECT 1;
             """,new {ctx.Emp,ctx.Usuario,id,versao,ip},tx);
         if(ok!=1) throw new Aviso("A estação mudou ou já foi removida. Atualize a lista.");
+        await tx.CommitAsync();
+    }
+
+    /// <summary>
+    /// Remove o servidor da loja (já instalado). Só é aceito quando a loja não tem mais nenhuma estação:
+    /// as estações acessam o banco pelo servidor. Mesmo tratamento da estação removida: o cadastro fica
+    /// no histórico (sem IP, sem chave, credencial revogada) e a central o retira do túnel na sincronização.
+    /// A configuração do banco (EvolutComercial) é desativada e a senha guardada é apagada.
+    /// </summary>
+    public async Task RemoverServidor(int empresa, int id, long versao, string ip)
+    {
+        var ctx=await Validar(empresa,true);
+        await using var db=Abrir();
+        await db.OpenAsync();
+        await using var tx=await db.BeginTransactionAsync();
+        var ok=await db.QuerySingleOrDefaultAsync<int>("""
+            SET NOCOUNT ON;
+            SET XACT_ABORT ON;
+            SET ARITHABORT ON;
+            DECLARE @rede int;
+            SELECT @rede=d.RedeId FROM dbo.EvolutVPN_Dispositivo d WITH(UPDLOCK,HOLDLOCK)
+            JOIN dbo.EvolutVPN_Rede r ON r.RedeId=d.RedeId
+            JOIN dbo.EvolutVPN_EnderecoIP e WITH(UPDLOCK,HOLDLOCK) ON e.DispositivoId=d.DispositivoId
+            WHERE d.DispositivoId=@id AND r.CodEmp=@Emp AND d.Tipo='Servidor' AND e.Ip=@ip;
+            IF @rede IS NULL OR @versao<=0 OR @versao<>ISNULL((SELECT MAX(LogId)
+                FROM dbo.EvolutVPN_Log WITH(UPDLOCK,HOLDLOCK) WHERE DispositivoId=@id),0) BEGIN SELECT 0; RETURN; END;
+            -- ainda há estação (instalada ou aguardando instalação) nesta loja
+            IF EXISTS(SELECT 1 FROM dbo.EvolutVPN_Dispositivo x WITH(UPDLOCK,HOLDLOCK)
+                JOIN dbo.EvolutVPN_EnderecoIP xi WITH(UPDLOCK,HOLDLOCK) ON xi.DispositivoId=x.DispositivoId
+                WHERE x.RedeId=@rede AND x.Tipo='Estacao') BEGIN SELECT -1; RETURN; END;
+            UPDATE dbo.EvolutVPN_TokenInstalacao SET RevogadoUtc=GETUTCDATE()
+                WHERE DispositivoId=@id AND UsadoUtc IS NULL AND RevogadoUtc IS NULL;
+            UPDATE dbo.EvolutVPN_Autorizacao SET Ativa=0
+                WHERE RedeId=@rede AND Ativa=1 AND (Origem=@id OR Destino=@id);
+            UPDATE dbo.EvolutVPN_Credencial SET RevogadaUtc=GETUTCDATE(),AplicadaUtc=NULL WHERE DispositivoId=@id;
+            UPDATE dbo.EvolutVPN_Comercial SET Ativo=0,SenhaProtegida=NULL WHERE DispositivoId=@id;
+            UPDATE dbo.EvolutVPN_Dispositivo
+                SET BloqueioSolicitado=1,ChavePublica=NULL,
+                    Nome=LEFT(N'[Removido '+CONVERT(nvarchar(12),@id)+N'] '+Nome,80)
+                WHERE DispositivoId=@id AND RedeId=@rede AND Tipo='Servidor';
+            IF @@ROWCOUNT<>1 BEGIN SELECT 0; RETURN; END;
+            DELETE FROM dbo.EvolutVPN_EnderecoIP WHERE DispositivoId=@id AND Ip=@ip;
+            IF @@ROWCOUNT<>1 BEGIN SELECT 0; RETURN; END;
+            INSERT dbo.EvolutVPN_Log(DispositivoId,Usuario,Acao)
+                VALUES(@id,@Usuario,N'Servidor removido · '+@ip);
+            SELECT 1;
+            """,new {ctx.Emp,ctx.Usuario,id,versao,ip},tx);
+        if(ok==-1) throw new Aviso("Remova antes as estações desta loja. As estações acessam o banco pelo servidor.");
+        if(ok!=1) throw new Aviso("O servidor mudou ou já foi removido. Atualize a lista.");
         await tx.CommitAsync();
     }
 
