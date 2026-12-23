@@ -6,8 +6,8 @@ namespace EvolutCRM.Services;
 internal static class EncerramentoWhatsApp
 {
     internal const string Pergunta = "Seu atendimento foi finalizado. 💙\n\n" +
-        "*Como você avalia o atendimento prestado pelo nosso suporte?*\n\n" +
-        "1 - BOM 👍\n2 - RUIM 👎\n\nResponda com 1 ou 2. Se quiser, acrescente um comentário como em “1 - Atendimento rápido”.";
+        "Como você avalia o atendimento prestado pelo nosso suporte?\n\n" +
+        "1 - BOM 👍\n2 - RUIM 👎\n\nResponda com 1 ou 2. Se quiser, acrescente um comentário.";
 
     internal static async Task ProcessarAsync(SqlConnection conn, ParametroDinamicoService parametros,
         Func<SqlConnection,int,int,Task<int>> instancia, ILogger logger)

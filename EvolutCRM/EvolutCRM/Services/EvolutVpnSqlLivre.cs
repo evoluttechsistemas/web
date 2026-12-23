@@ -11,13 +11,18 @@ namespace EvolutCRM.Services;
 
 // SQL completo na Query: roda o texto como está no SQL Server da loja (JOIN, funções, CTE, INSERT, CREATE,
 // EXEC, vários comandos, lotes separados por GO...), como no Management Studio.
-// Continua: permissão do Help (consulta / alteração / exclusão), confirmação antes de comandos que alteram o banco,
-// auditoria no Help e a conferência de que o banco é o configurado para a loja.
+// Continua: permissão do Help (consulta / alteração / exclusão), modo seguro (sem WHERE / TRUNCATE / DROP TABLE só com
+// "Alteração em massa"), prévia das linhas afetadas antes de alterar, auditoria no Help e a conferência do banco da loja.
 public sealed partial class EvolutVpnService
 {
     internal sealed record GradeLivre(string[] Colunas, List<string?[]> Linhas, bool Cortada, bool Abreviada);
     internal sealed record ResultadoLivre(List<GradeLivre> Grades, List<string> Mensagens, string Erro, bool PrecisaConfirmar,
-        string[] Comandos, bool Exclusao, TimeSpan Tempo, bool SomenteLeitura);
+        string[] Comandos, bool Exclusao, TimeSpan Tempo, bool SomenteLeitura)
+    {
+        /// <summary>Prévia: linhas que o comando altera (calculado numa transação desfeita).</summary>
+        public int? Afetadas { get; init; }
+        public bool PreviaFeita { get; init; }
+    }
 
     internal const int LivreLinhasPorGrade = 100_000;
     private const int LivreVolumeTotal = 40_000_000;
@@ -70,7 +75,63 @@ public sealed partial class EvolutVpnService
     internal static List<string> LotesSql(string sql) =>
         LivreLote.Split(sql.Replace("\r\n", "\n")).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
 
-    internal async Task<ResultadoLivre> RodarSqlLivre(Catalogo catalogo, string texto, bool confirmado, CancellationToken ct)
+    // Comandos que mexem fora do banco ou não rodam numa transação: sem prévia (iriam acontecer de verdade)
+    private static readonly Regex LivreSemPrevia = new(
+        @"^(EXEC|EXECUTE|BACKUP|RESTORE|DBCC|KILL|SHUTDOWN|RECONFIGURE|BULK|OPENROWSET|OPENDATASOURCE|OPENQUERY|XP_.*|SP_.*)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex LivreToken = new(@"[A-Za-z_@#][A-Za-z0-9_@#$]*|[()\;,]|[^\sA-Za-z0-9_@#$]", RegexOptions.CultureInvariant);
+    private static readonly HashSet<string> LivreInicio = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SELECT","INSERT","UPDATE","DELETE","MERGE","CREATE","ALTER","DROP","TRUNCATE","EXEC","EXECUTE","DECLARE","SET",
+        "IF","ELSE","BEGIN","END","WHILE","PRINT","RETURN","USE","WITH","COMMIT","ROLLBACK","RAISERROR","THROW","GRANT","DENY","REVOKE"
+    };
+
+    /// <summary>
+    /// Alterações em massa no texto: UPDATE/DELETE sem WHERE, TRUNCATE TABLE e DROP TABLE/DATABASE.
+    /// Lê só os comandos (sem textos e comentários) e respeita parênteses e ';'.
+    /// </summary>
+    internal static List<string> AlteracoesEmMassa(string sql)
+    {
+        var achados = new List<string>();
+        foreach (var lote in LotesSql(sql))
+        {
+            var limpo = SoComandos(lote);
+            var t = LivreToken.Matches(limpo).Select(m => m.Value.ToUpperInvariant()).ToList();
+            int linhaBase = 1;
+            int Linha(int idx)
+            {
+                // linha aproximada do comando no lote (para a mensagem)
+                var m = LivreToken.Matches(limpo)[idx];
+                return linhaBase + limpo[..m.Index].Count(c => c == '\n');
+            }
+            for (int i = 0; i < t.Count; i++)
+            {
+                string tk = t[i], antes = i > 0 ? t[i - 1] : "", depois = i + 1 < t.Count ? t[i + 1] : "";
+                if (tk is "TRUNCATE" && depois == "TABLE") { achados.Add($"TRUNCATE TABLE (linha {Linha(i)})"); continue; }
+                if (tk is "DROP" && depois is "TABLE" or "DATABASE" or "SCHEMA") { if (tk == "DROP") achados.Add($"DROP {depois} (linha {Linha(i)})"); continue; }
+                if (tk is not ("UPDATE" or "DELETE")) continue;
+                // não é comando: ON DELETE/UPDATE (chave estrangeira), FOR/AFTER UPDATE (trigger), GRANT UPDATE, UPDATE(col), UPDATE STATISTICS
+                if (antes is "ON" or "FOR" or "AFTER" or "OF" or "," or "GRANT" or "DENY" or "REVOKE" or "INSTEAD" || depois is "(" or "STATISTICS") continue;
+                bool where = false; int d = 0;
+                for (int j = i + 1; j < t.Count; j++)
+                {
+                    var x = t[j];
+                    if (x == "(") { d++; continue; }
+                    if (x == ")") { if (d == 0) break; d--; continue; }
+                    if (d > 0) continue;
+                    if (x == ";") break;
+                    if (x == "WHERE") { where = true; break; }
+                    if (x == "SET" && tk == "UPDATE") continue;
+                    if (x == "WITH" && j + 1 < t.Count && t[j + 1] == "(") continue; // dica de tabela: WITH (ROWLOCK)
+                    if (LivreInicio.Contains(x)) break;
+                }
+                if (!where) achados.Add($"{tk} sem WHERE (linha {Linha(i)})");
+            }
+        }
+        return achados;
+    }
+
+    internal async Task<ResultadoLivre> RodarSqlLivre(Catalogo catalogo, string texto, bool confirmado, CancellationToken ct, bool massa = false)
     {
         texto = (texto ?? "").Trim();
         if (texto.Length == 0) throw new Aviso("Digite um comando.");
@@ -85,8 +146,20 @@ public sealed partial class EvolutVpnService
             throw new Aviso($"Seu usuário só pode consultar nesta loja. O comando tem {string.Join(", ", comandos)}.");
         if (exclui && !catalogo.Permissoes.Excluir)
             throw new Aviso($"Seu usuário não tem permissão de exclusão nesta loja ({string.Join(", ", comandos.Where(c => LivreExclui.IsMatch(c)))}).");
-        if (altera && !confirmado)
-            return new([], [], "", true, comandos, exclui, TimeSpan.Zero, false);
+        // Modo seguro: alteração sem WHERE, TRUNCATE e DROP TABLE só com "Alteração em massa" ligada
+        if (altera && !massa)
+        {
+            var emMassa = AlteracoesEmMassa(texto);
+            if (emMassa.Count > 0)
+                throw new Aviso("Alteração em massa bloqueada: " + string.Join("; ", emMassa) +
+                    ". Coloque um WHERE ou ligue Alteração em massa para executar assim.");
+        }
+        // Prévia antes de alterar: roda tudo numa transação desfeita e conta as linhas afetadas
+        bool semPrevia = altera && comandos.Any(c => LivreSemPrevia.IsMatch(c));
+        bool previa = altera && !confirmado;
+        if (previa && semPrevia)
+            return new([], ["Prévia indisponível: o comando tem " + string.Join(", ", comandos.Where(c => LivreSemPrevia.IsMatch(c))) +
+                ", que pode agir fora do banco (rodaria de verdade na prévia). Confira antes de executar."], "", true, comandos, exclui, TimeSpan.Zero, false);
 
         var a = catalogo.Destino;
         if (!EmUso.TryAdd(a.Id, 0)) throw new Aviso("Já há uma consulta neste servidor. Aguarde a conclusão.");
@@ -103,18 +176,21 @@ public sealed partial class EvolutVpnService
                     new { a.Banco, a.Instancia }, commandTimeout: 8, cancellationToken: ct)) != 1)
                 throw new Aviso("Banco ou instância diferente da configuração do Help.");
 
-            // Usuário só de consulta: o comando roda dentro de uma transação desfeita no fim (nada fica gravado,
-            // mesmo que algo escape da verificação de comandos)
+            // Prévia e usuário só de consulta: dentro de uma transação desfeita no fim (nada fica gravado)
             bool somenteLeitura = !catalogo.Permissoes.Alterar && !altera;
+            bool desfazer = previa || somenteLeitura;
             var mensagens = new List<string>();
             var grades = new List<GradeLivre>();
+            var contagens = new List<int>();
             db.InfoMessage += (_, e) => { foreach (SqlError x in e.Errors) if (!string.IsNullOrWhiteSpace(x.Message)) mensagens.Add(x.Message); };
 
             await using var log = Abrir();
-            long id = await IniciarLog(log, a, "SQL completo", acao, texto, altera ? "SQL completo confirmado na Query" : "", altera, ct);
+            long id = await IniciarLog(log, a, "SQL completo", previa ? QueryComando.Acao.Consultar : acao, texto,
+                previa ? "Prévia do SQL completo (desfeita)" : altera ? "SQL completo confirmado na Query" + (massa ? " (alteração em massa)" : "") : "",
+                altera && !previa, ct);
             var relogio = System.Diagnostics.Stopwatch.StartNew();
-            int volume = 0, linhasTotal = 0; string erro = "";
-            SqlTransaction? tx = somenteLeitura ? (SqlTransaction)await db.BeginTransactionAsync(ct) : null;
+            int volume = 0, linhasTotal = 0; string erro = ""; bool semTransacao = false;
+            SqlTransaction? tx = desfazer ? (SqlTransaction)await db.BeginTransactionAsync(ct) : null;
             try
             {
                 if (!altera)
@@ -122,7 +198,11 @@ public sealed partial class EvolutVpnService
                 for (int l = 0; l < lotes.Count && erro.Length == 0; l++)
                 {
                     using var cmd = new SqlCommand(lotes[l], db, tx) { CommandTimeout = altera ? 300 : 120 };
-                    cmd.StatementCompleted += (_, e) => mensagens.Add(e.RecordCount == 1 ? "(1 linha afetada)" : $"({e.RecordCount:N0} linhas afetadas)");
+                    cmd.StatementCompleted += (_, e) =>
+                    {
+                        contagens.Add(e.RecordCount);
+                        mensagens.Add(e.RecordCount == 1 ? "(1 linha afetada)" : $"({e.RecordCount:N0} linhas afetadas)");
+                    };
                     try
                     {
                         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -150,20 +230,39 @@ public sealed partial class EvolutVpnService
                     }
                     catch (SqlException e)
                     {
+                        // 226/574/3902...: o comando não roda dentro de transação (CREATE DATABASE, ALTER DATABASE...)
+                        if (previa && e.Errors.Cast<SqlError>().Any(x => x.Number is 226 or 574 or 3902 or 3903 or 3013))
+                            semTransacao = true;
                         // Mostra o erro do SQL Server como no Management Studio
                         erro = string.Join("\n", e.Errors.Cast<SqlError>().Where(x => x.Class > 10)
                             .Select(x => $"Msg {x.Number}, Nível {x.Class}, Linha {x.LineNumber}{(lotes.Count > 1 ? $" (lote {l + 1})" : "")}: {x.Message}"));
                         if (erro.Length == 0) erro = e.Message;
                     }
                 }
-                if (tx != null) { await tx.RollbackAsync(CancellationToken.None); mensagens.Add("Seu usuário só consulta: nada foi gravado."); }
+                if (tx != null)
+                {
+                    try { await tx.RollbackAsync(CancellationToken.None); } catch (InvalidOperationException) { } // o próprio SQL já desfez
+                    if (somenteLeitura && !previa) mensagens.Add("Seu usuário só consulta: nada foi gravado.");
+                }
             }
             finally
             {
                 if (tx != null) await tx.DisposeAsync();
             }
             relogio.Stop();
-            try { await FecharLog(log, id, erro.Length == 0 ? (altera ? "Confirmada" : "Concluída") : "Erro do SQL", linhasTotal); } catch (SqlException) { }
+            try { await FecharLog(log, id, erro.Length > 0 ? "Erro do SQL" : previa ? "Prévia desfeita" : altera ? "Confirmada" : "Concluída", linhasTotal); } catch (SqlException) { }
+
+            if (previa)
+            {
+                if (semTransacao)
+                    return new([], ["Prévia indisponível: o comando não pode rodar dentro de uma transação. Confira antes de executar."],
+                        "", true, comandos, exclui, relogio.Elapsed, false);
+                if (erro.Length > 0) // com erro não pede confirmação: mostra o erro (nada foi gravado)
+                    return new(grades, mensagens.Prepend("Prévia: nada foi gravado.").ToList(), erro, false, comandos, exclui, relogio.Elapsed, false);
+                // Linhas afetadas = contagens dos comandos menos as linhas devolvidas pelos SELECTs
+                int afetadas = Math.Max(0, contagens.Sum() - grades.Sum(g => g.Linhas.Count));
+                return new([], mensagens, "", true, comandos, exclui, relogio.Elapsed, false) { Afetadas = afetadas, PreviaFeita = true };
+            }
             return new(grades, mensagens, erro, false, comandos, exclui, relogio.Elapsed, somenteLeitura);
         }
         finally { EmUso.TryRemove(a.Id, out _); }

@@ -111,3 +111,5 @@
 .queryvpn .qmensagens{margin-top:10px}
 .queryvpn .qmensagens summary{cursor:pointer;color:#156494;font-weight:600}
 .queryvpn .qmensagens pre{margin:6px 0 0;padding:10px;background:#F0FEFD;border:1px solid #cce4ed;border-radius:8px;white-space:pre-wrap;font:12.5px/1.5 Consolas,monospace;color:#163b55;max-height:240px;overflow:auto}
+.queryvpn .qafetadas{margin:6px 0;font-size:15px}
+.queryvpn .qafetadas b{color:#156494}
