@@ -59,13 +59,13 @@
             }
         }
 
-        @* Último backup do banco da loja *@
-        @if(!dados.Indisponivel.Contains("backup") || dados.UltimoBackup!=null){
+        @* Último backup sincronizado com o servidor de backup da EvolutTech (o mesmo do ticket e da tela Backups dos Clientes) *@
+        {
             var b=dados.UltimoBackup;
             var horas=b is { } bb ? (agora-bb).TotalHours : double.MaxValue;
             <div class="rx-item @(horas<=26?"ok":horas<=72?"atencao":"critico")"><i></i><div>
-                <b>@(b==null?"Nenhum backup registrado":"Último backup "+Quando(b.Value,agora))</b>
-                @if(b!=null){<small>@b.Value.ToString("dd/MM/yyyy HH:mm")</small>}</div></div>
+                <b>@(b==null?"Nenhum backup sincronizado":"Backup sincronizado "+Quando(b.Value,agora))</b>
+                @if(b!=null){<small>@b.Value.ToString("dd/MM/yyyy HH:mm")@(string.IsNullOrEmpty(dados.BackupComputador)?"":" · "+dados.BackupComputador)</small>}</div></div>
         }
 
         @* Notas pendentes (VendaC.StatusSAT = 'PENDENTE') *@

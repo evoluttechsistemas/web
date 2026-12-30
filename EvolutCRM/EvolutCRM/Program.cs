@@ -166,6 +166,9 @@ builder.Services.AddSingleton<ReuniaoConviteNotifier>();   // convites chegam na
 
 // Ligações de voz do WhatsApp (serviço HelpLigacao em 127.0.0.1 — appsettings → Ligacao:Url / Ligacao:Token)
 builder.Services.AddSingleton<LigacaoService>();
+// Biblioteca de vídeos (gravações de tela e vídeos guardados dos tickets)
+builder.Services.AddSingleton<VideoBibliotecaService>();
+builder.Services.AddScoped<VideoAnexoPendente>();   // "Enviar" da tela Vídeos para um ticket/card
 builder.Services.AddHostedService(sp => sp.GetRequiredService<LigacaoService>());
 builder.Services.AddScoped<LigacaoTelaState>();          // botão Ligar do ticket → painel de ligação desta tela
 
@@ -299,6 +302,7 @@ AbaService.RegistrarMeta(
 );
 
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Reunioes), "Reuniões", "fas fa-video", "reunioes");
+AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Videos), "Vídeos", "fas fa-film", "videos");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Indicacoes), "Indicações", "fas fa-handshake", "indicacoes");
 AbaService.RegistrarMeta(typeof(EvolutCRM.Components.Pages.Contratos), "Contratos", "fas fa-file-signature", "contratos");
 
@@ -468,6 +472,18 @@ if (!Directory.Exists(uploadsPath))
 // arquivos estáticos padrão (wwwroot)
 app.UseStaticFiles();
 
+// Vídeos da biblioteca ficam em uploads\videos, mas NÃO saem como arquivo estático: podem mostrar dados de
+// cliente, então só abrem pelo link assinado (/api/videos/{codigo}/arquivo)
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/uploads/videos", StringComparison.OrdinalIgnoreCase))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next();
+});
+
 // uploads (fora do wwwroot)
 app.UseStaticFiles(new StaticFileOptions
 {
@@ -599,6 +615,7 @@ _ = Task.Run(async () =>
 app.MapBlogEndpoints();
 app.MapMobileEndpoints();
 app.MapContratoEndpoints();   // página pública do contrato: visualizado, código e assinatura
+app.MapVideoBibliotecaEndpoints();   // biblioteca de vídeos: gravação em pedaços e links assinados
 app.MapIndicacaoEndpoints();   // botão "Indique e ganhe" do sistema desktop
 
 // Download de backup dos clientes: link assinado gerado pela tela Backups dos Clientes (vale 2h).

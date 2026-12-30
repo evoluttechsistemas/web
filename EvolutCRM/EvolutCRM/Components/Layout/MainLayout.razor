@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject IJSRuntime JS
 @inject EvolutCRM.Services.UserState UserState
+@inject EvolutCRM.Services.VideoBibliotecaService VideoBib
 @inject EvolutCRM.Services.CircuitoEstado Circuito
 @inject EvolutCRM.Services.TicketService TicketService
 @inject TicketNotificationState TicketNotify
@@ -813,6 +814,11 @@ else if (_perguntasFinalizacao.Count > 0)
                 UserState.CurrentCompanyId,
                 AssinaturaHelp.AssinarSaida(UserState.CurrentUser ?? "", UserState.CurrentCompanyId));
 
+            // Biblioteca de vídeos: credencial assinada para gravar a tela (atalho Ctrl+Shift+G)
+            await SafeJs("evolutVideos.configurar",
+                VideoBibliotecaEndpoints.CredencialGravacao(UserState.CurrentUser ?? "", UserState.CurrentCompanyId),
+                VideoBib.PodeEditar);
+
             IniciarPolling();
         }
     }
@@ -1142,7 +1148,8 @@ else if (_perguntasFinalizacao.Count > 0)
             var primeiraUltimaAnotacao = TextoDoTicket(primeiroTicket);
 
             if (primeiroTicket.CodSituacao == 6)
-                await SafeJs("crmToast", $"⏳ {primeiroNomeCliente}: aguardando aprovação", "warning");
+                await SafeJs("crmToastAviso", $"⏳ {primeiroNomeCliente}: aguardando aprovação", "warning");
+            // crmToastAviso: aviso no canto da tela só no navegador; no HelpDesktop quem avisa é a notificação do Windows.
             // Aviso vermelho dentro do HELP desligado por enquanto: o aviso do Windows (crmNotifyPopup, logo abaixo)
             // já mostra a mesma mensagem do cliente e aparecia em dobro. Para voltar, é só tirar o comentário.
             // else
@@ -1276,7 +1283,7 @@ else if (_perguntasFinalizacao.Count > 0)
                         DataHora = DateTime.Now
                     });
 
-                await SafeJs("crmToast", $"🆘 {mensagem}", "danger");
+                await SafeJs("crmToastAviso", $"🆘 {mensagem}", "danger");
 
                 // Várias abas do HELP no navegador: beep/pop-up/piscar uma vez só
                 if (await AvisoUnicoAsync($"semresp-{t.Codigo}", 240))
@@ -1596,7 +1603,7 @@ else if (_perguntasFinalizacao.Count > 0)
                     ? $"{nome} entrou no CRM."
                     : $"Entraram {qtd} novos contatos no CRM.";
 
-                await SafeJs("crmToast", $"🆕 Novo contato no CRM! {qtd} novo(s).", "warning");
+                await SafeJs("crmToastAviso", $"🆕 Novo contato no CRM! {qtd} novo(s).", "warning");
                 await SafeJs("crmBlinkStart", "🆕 NOVO CONTATO!", 8);
 
                 await SafeJs(
@@ -1683,7 +1690,7 @@ else if (_perguntasFinalizacao.Count > 0)
         DataHora = DateTime.Now
     });
 
-                await SafeJs("crmToast", $"💬 {nome}: {texto}", "warning");
+                await SafeJs("crmToastAviso", $"💬 {nome}: {texto}", "warning");
                 await SafeJs("crmBlinkStart", $"💬 {nome}", 8);
 
                 await SafeJs(
@@ -1747,7 +1754,7 @@ else if (_perguntasFinalizacao.Count > 0)
             mensagem = $"{descricao} às {horaTexto} ({dataTexto}) - falta cerca de 30 minutos.";
             tipoPainel = "warning";
 
-            await SafeJs("crmToast", mensagem, "warning");
+            await SafeJs("crmToastAviso", mensagem, "warning");
             await SafeJs("crmBeep", 250);
         }
         else if (tipo == "5min")
@@ -1756,7 +1763,7 @@ else if (_perguntasFinalizacao.Count > 0)
             mensagem = $"{descricao} às {horaTexto} ({dataTexto}) - falta cerca de 5 minutos.";
             tipoPainel = "danger";
 
-            await SafeJs("crmToast", mensagem, "danger");
+            await SafeJs("crmToastAviso", mensagem, "danger");
             await SafeJs("crmBeep", 400);
             await SafeJs("crmBlinkStart", "📅 AGENDAMENTO!", 8);
         }
@@ -1766,7 +1773,7 @@ else if (_perguntasFinalizacao.Count > 0)
             mensagem = $"{descricao} estava marcada para {horaTexto} ({dataTexto}) e ainda está pendente.";
             tipoPainel = "danger";
 
-            await SafeJs("crmToast", mensagem, "danger");
+            await SafeJs("crmToastAviso", mensagem, "danger");
             await SafeJs("crmBeep", 450);
             await SafeJs("crmBlinkStart", "📅 AGENDA ATRASADA!", 8);
         }
@@ -1989,7 +1996,7 @@ else if (_perguntasFinalizacao.Count > 0)
             {
                 _servidorAlertado.Remove(s.Chave);
                 await RemoverItemDoGrupo("GRUPO_SERVIDOR", CodigoServidor(s));
-                await SafeJs("crmToast", $"✅ {s.Nome} voltou a responder.", "success");
+                await SafeJs("crmToastAviso", $"✅ {s.Nome} voltou a responder.", "success");
             }
         });
     }
@@ -2025,7 +2032,7 @@ else if (_perguntasFinalizacao.Count > 0)
 
             _servidorAlertado[s.Chave] = agora;
 
-            await SafeJs("crmToast", $"🖥️ {s.Nome} FORA DO AR desde {desde:HH:mm}", "danger");
+            await SafeJs("crmToastAviso", $"🖥️ {s.Nome} FORA DO AR desde {desde:HH:mm}", "danger");
             await SafeJs("crmNotifyPopup", $"🖥️ {s.Nome} fora do ar", mensagem, "/images/logo-evoluttech.png");
             await SafeJs("crmBlinkStart", "🖥️ SERVIDOR FORA DO AR!", 10);
             await SafeJs("crmBeep", 500);
@@ -2189,7 +2196,7 @@ else if (_perguntasFinalizacao.Count > 0)
                     $"Ticket #{agenda.CodTicketChamadoC} venceu em {prazo}. {texto}";
 
                 await SafeJs(
-                    "crmToast",
+                    "crmToastAviso",
                     $"⏰ Agenda vencida no Ticket #{agenda.CodTicketChamadoC}",
                     "danger"
                 );
@@ -2318,7 +2325,7 @@ else if (_perguntasFinalizacao.Count > 0)
                 : ultima.Usuario.Trim();
 
             await SafeJs(
-                "crmToast",
+                "crmToastAviso",
                 $"💬 {usuarioOrigem}: {texto}",
                 "warning"
             );

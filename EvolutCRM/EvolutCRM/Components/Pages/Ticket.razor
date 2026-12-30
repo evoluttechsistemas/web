@@ -36,6 +36,8 @@
 @inject EvolutCRM.Services.AssistenteAtendenteService AssistenteIA
 @inject EvolutCRM.Services.BackupFtpService BackupFtp
 @inject EvolutCRM.Services.LigacaoService Ligacao
+@inject EvolutCRM.Services.VideoBibliotecaService VideoBib
+@inject EvolutCRM.Services.VideoAnexoPendente VideoPendente
 @inject EvolutCRM.Services.LigacaoTelaState LigacaoTela
 
 
@@ -3172,6 +3174,7 @@ else if (EhNovo)
                                 {
                                     <button type="button" class="ticket-tool-btn gravando" title="Parar" @onclick="PararGravacaoTela">⏹</button>
                                 }
+                                <button type="button" class="ticket-tool-btn" title="Vídeos da biblioteca (assistir e anexar)" @onclick="() => _seletorVideos = true">📚</button>
                                 <button class="ticket-tool-btn @(gravandoAudio ? "gravando" : "")" @onclick="AlternarGravacao">
                                     @(gravandoAudio ? "⏹" : "🎤")
                                 </button>
@@ -3193,6 +3196,14 @@ else if (EhNovo)
                             {
                                 <div style="margin-top:6px; font-size:10px; color:#0d47a1; font-weight:800;">
                                     🎥 @VideoGravadoNome
+                                    @if (_bibGravadoSalvo)
+                                    {
+                                        <span class="tvb-ok" style="margin-left:6px;">✓ Na biblioteca</span>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="tvb-btn" style="margin-left:6px;" @onclick="AbrirBibliotecaGravado">📚 Biblioteca</button>
+                                    }
                                     <button type="button" class="btn-voltar"
                                             style="margin-left:6px; padding:2px 8px; font-size:9px;"
                                             @onclick="RemoverVideoGravado">
@@ -3546,7 +3557,18 @@ else
                                         <source src="@h.VideoUrl" type="@(h.VideoMimeType ?? "video/mp4")" />
                                         Seu navegador não suporta vídeo.
                                     </video>
-                                    <div class="video-message-name">🎥 @h.VideoFileName</div>
+                                    <div class="video-message-name">
+                                        🎥 @h.VideoFileName
+                                        @if (_bibMensagensSalvas.Contains(h.Codigo))
+                                        {
+                                            <span class="tvb-ok" style="margin-left:6px;">✓ Na biblioteca</span>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="tvb-btn" style="margin-left:6px;" title="Guardar este vídeo na tela Vídeos para reaproveitar"
+                                                    @onclick="() => AbrirBibliotecaHistorico(h.Codigo)">📚 Salvar na biblioteca</button>
+                                        }
+                                    </div>
                                 </div>
                             }
 
@@ -3947,6 +3969,14 @@ else
                                 padding:4px 8px; background:#eff6ff; border-radius:6px;
                                 font-size:10px; color:#0d47a1; font-weight:800;">
                                 🎥 @VideoGravadoNome
+                                @if (_bibGravadoSalvo)
+                                {
+                                    <span class="tvb-ok">✓ Na biblioteca</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="tvb-btn" @onclick="AbrirBibliotecaGravado">📚 Biblioteca</button>
+                                }
                                 <button type="button" class="btn-remover-midia" @onclick="RemoverVideoGravado">✕</button>
                             </div>
                         }
@@ -4095,6 +4125,11 @@ else
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
                                 </button>
                             }
+
+                            <!-- Vídeos da biblioteca -->
+                            <button type="button" class="tv2-tool" title="Vídeos da biblioteca (assistir e anexar)" aria-label="Vídeos da biblioteca" @onclick="() => _seletorVideos = true">
+                                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><polygon points="10 8.5 14.5 11 10 13.5 10 8.5"/><path d="M7 21h10"/></svg>
+                            </button>
 
                             <!-- Áudio -->
                             @if (!gravandoAudio)
@@ -5481,6 +5516,64 @@ else
     };
 </script>
 
+<VideoSeletor @bind-Visivel="_seletorVideos" CodCliente="@(TicketAtual?.CodCliente ?? 0)" OnEscolher="AnexarDaBibliotecaAsync" />
+
+@* ── Biblioteca de vídeos: salvar o vídeo gravado (ou um do histórico) para reaproveitar ── *@
+@if (_bibVisivel)
+{
+    <div class="tvb-fundo" @onclick="FecharBiblioteca">
+        <div class="tvb-caixa" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
+            <div class="tvb-cab">📚 Salvar na biblioteca de vídeos?</div>
+            <div class="tvb-corpo">
+                <p>@(_bibCodMensagem.HasValue ? "Guarda uma cópia deste vídeo na tela Vídeos para a equipe reaproveitar." : "Além de enviar no ticket, guarda uma cópia na tela Vídeos para a equipe reaproveitar.")</p>
+                <label for="tvb-titulo">Título do vídeo</label>
+                <input id="tvb-titulo" maxlength="200" @bind="_bibTitulo" @bind:event="oninput" @onkeydown="TeclaBiblioteca" />
+                <small>O vídeo fica marcado como “do ticket #@(TicketAtual?.Codigo)”. Antes de mostrar a outro cliente, confira se não aparecem dados deste.</small>
+                @if (_bibErro != null)
+                {
+                    <div class="tvb-erro">@_bibErro</div>
+                }
+            </div>
+            <div class="tvb-rod">
+                <button type="button" class="tvb-sec" @onclick="FecharBiblioteca">Agora não</button>
+                @if (VideoBib.PodeEditar)
+                {
+                    <button type="button" class="tvb-sec" disabled="@_bibSalvando" @onclick="() => SalvarNaBiblioteca(true)"
+                            title="@(_bibCodMensagem.HasValue ? "Salva e abre o editor" : "Salva, abre o editor e o vídeo anexado à mensagem passa a ser o editado")">✂ Editar e salvar</button>
+                }
+                <button type="button" class="tvb-pri" disabled="@_bibSalvando" @onclick="() => SalvarNaBiblioteca(false)">@(_bibSalvando ? "Salvando…" : "Salvar na biblioteca")</button>
+            </div>
+        </div>
+    </div>
+    <style>
+        .tvb-fundo{position:fixed;inset:0;z-index:4000;background:rgba(9,30,45,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+        .tvb-caixa{width:min(460px,100%);background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 22px 55px rgba(0,0,0,.3)}
+        .tvb-cab{background:linear-gradient(135deg,#156494,#0196AA);color:#fff;font-weight:800;font-size:15px;padding:14px 18px}
+        .tvb-corpo{background:#F0FEFD;padding:16px 18px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:#12344c}
+        .tvb-corpo p{margin:0;color:#4a6b7c}
+        .tvb-corpo label{font-weight:700;color:#156494;font-size:12px}
+        .tvb-corpo input{border:1px solid #9fd3dc;border-radius:9px;padding:9px 11px;font-size:14px;outline:0}
+        .tvb-corpo input:focus{border-color:#0196AA;box-shadow:0 0 0 3px rgba(1,150,170,.16)}
+        .tvb-corpo small{color:#6b8796;font-size:11.5px}
+        .tvb-erro{color:#b42318;font-size:12px;font-weight:600}
+        .tvb-rod{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e3f1f3}
+        .tvb-rod button{border:0;border-radius:9px;padding:8px 15px;font-weight:700;font-size:13px;cursor:pointer}
+        .tvb-sec{background:#eef6f8;color:#156494}
+        .tvb-pri{background:#156494;color:#fff}.tvb-pri:hover{background:#0196AA}.tvb-pri:disabled{opacity:.6;cursor:default}
+        .tvb-btn{border:1px solid #9fd3dc;background:#fff;color:#156494;border-radius:7px;padding:2px 8px;font-size:10px;font-weight:800;cursor:pointer}
+        .tvb-btn:hover{border-color:#0196AA;color:#0196AA}
+        .tvb-ok{color:#0196AA;font-size:10px;font-weight:800}
+    </style>
+}
+else
+{
+    <style>
+        .tvb-btn{border:1px solid #9fd3dc;background:#fff;color:#156494;border-radius:7px;padding:2px 8px;font-size:10px;font-weight:800;cursor:pointer}
+        .tvb-btn:hover{border-color:#0196AA;color:#0196AA}
+        .tvb-ok{color:#0196AA;font-size:10px;font-weight:800}
+    </style>
+}
+
 @code {
 
     private bool _mostrarPopoverVersoes = false;
@@ -5585,6 +5678,150 @@ private bool _finalizandoViaF2ComInsight = false;
     private byte[]? VideoGravado;
     private string VideoGravadoNome = "";
     private string VideoGravadoMime = "";
+
+    // ── Biblioteca de vídeos ──
+    private bool _bibVisivel, _bibSalvando, _bibGravadoSalvo;
+    private int? _bibCodMensagem;           // null = vídeo que acabou de ser gravado; senão, mensagem do histórico
+    private string _bibTitulo = "";
+    private string? _bibErro;
+    private readonly HashSet<int> _bibMensagensSalvas = new();
+
+    private string TituloPadraoBiblioteca() =>
+        TicketAtual == null ? "" : $"Ticket #{TicketAtual.Codigo} - {(TicketAtual.Assunto ?? "").Trim()}".Trim(' ', '-');
+
+    private void AbrirBibliotecaGravado()
+    {
+        if (VideoGravado == null) return;
+        _bibCodMensagem = null;
+        _bibTitulo = TituloPadraoBiblioteca();
+        _bibErro = null;
+        _bibVisivel = true;
+    }
+
+    private void AbrirBibliotecaHistorico(int codMensagem)
+    {
+        _bibCodMensagem = codMensagem;
+        _bibTitulo = TituloPadraoBiblioteca();
+        _bibErro = null;
+        _bibVisivel = true;
+    }
+
+    private void FecharBiblioteca()
+    {
+        if (_bibSalvando) return;
+        _bibVisivel = false;
+    }
+
+    private async Task TeclaBiblioteca(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await SalvarNaBiblioteca(false);
+        else if (e.Key == "Escape") FecharBiblioteca();
+    }
+
+    // ── Vídeos da biblioteca: escolher e anexar à mensagem (botão 📚 ou "Enviar" da tela Vídeos) ──
+    private bool _seletorVideos;
+
+    private Task AnexarDaBibliotecaAsync(VideoBibliotecaService.VideoItem v) => AnexarVideoBibliotecaAsync(v.Codigo);
+
+    private async Task AnexarVideoBibliotecaAsync(int codigo)
+    {
+        var a = await VideoBib.LerArquivoAsync(codigo, UserState.CurrentCompanyId);
+        if (a is null)
+        {
+            await JS.InvokeVoidAsync("crmToast", "Vídeo não encontrado na biblioteca.", "danger");
+            return;
+        }
+        VideoGravado = a.Value.Dados;
+        VideoGravadoMime = a.Value.Mime;
+        VideoGravadoNome = a.Value.Nome;
+        _bibGravadoSalvo = true;   // já está na biblioteca
+        await JS.InvokeVoidAsync("crmToast", $"🎬 Vídeo anexado à mensagem ({VideoBibliotecaService.Tamanho(a.Value.Dados.LongLength)}). Confira e envie.", "success");
+        StateHasChanged();
+    }
+
+    private void AoChegarVideoPendente() => _ = InvokeAsync(async () =>
+    {
+        try { await VerificarVideoPendenteAsync(); StateHasChanged(); } catch { /* aba fechada */ }
+    });
+
+    private async Task VerificarVideoPendenteAsync()
+    {
+        if (VideoPendente.Consumir("ticket", TicketAtual?.Codigo ?? 0) is int cod) await AnexarVideoBibliotecaAsync(cod);
+    }
+
+    private sealed record ResultadoEdicaoVideo(bool Editado, int Codigo);
+
+    private async Task SalvarNaBiblioteca(bool editar)
+    {
+        if (_bibSalvando || TicketAtual == null) return;
+        int codigoVideo;
+        var doGravado = _bibCodMensagem is null;
+        _bibSalvando = true;
+        _bibErro = null;
+        try
+        {
+            var usuario = (UserState.CurrentUser ?? "").Trim().ToUpperInvariant();
+            var cliente = string.IsNullOrWhiteSpace(TicketAtual.ApelidoCliente) ? TicketAtual.NomeCliente : TicketAtual.ApelidoCliente;
+            int? codCliente = TicketAtual.CodCliente > 0 ? TicketAtual.CodCliente : null;
+            if (_bibCodMensagem is int codMsg)
+            {
+                codigoVideo = await VideoBib.SalvarDoHistoricoAsync(codMsg, TicketAtual.Codigo, _bibTitulo, usuario, UserState.CurrentCompanyId, codCliente, cliente);
+                _bibMensagensSalvas.Add(codMsg);
+            }
+            else
+            {
+                if (VideoGravado == null) { _bibVisivel = false; return; }
+                codigoVideo = await VideoBib.SalvarDoTicketAsync(VideoGravado, VideoGravadoMime, _bibTitulo, usuario, UserState.CurrentCompanyId,
+                    TicketAtual.Codigo, codCliente, cliente);
+                _bibGravadoSalvo = true;
+            }
+            _bibVisivel = false;
+            _bibSalvando = false;
+            if (!editar)
+            {
+                await JS.InvokeVoidAsync("crmToast", "📚 Vídeo salvo na biblioteca.", "success");
+                return;
+            }
+
+            // Editor (cortes / áreas borradas). Sem limite de tempo: a pessoa pode levar minutos editando.
+            StateHasChanged();
+            var r = await JS.InvokeAsync<ResultadoEdicaoVideo?>("evolutVideos.editar", TimeSpan.FromHours(3),
+                new { codigo = codigoVideo, link = VideoBibliotecaEndpoints.LinkArquivo(codigoVideo), titulo = _bibTitulo, podeSubstituir = true });
+            if (r?.Editado != true)
+            {
+                await JS.InvokeVoidAsync("crmToast", "📚 Vídeo salvo na biblioteca (sem edição).", "success");
+                return;
+            }
+            // O vídeo anexado à mensagem (ainda não enviado) passa a ser o editado
+            var codEditado = r.Codigo > 0 ? r.Codigo : codigoVideo;
+            if (doGravado && VideoGravado != null && await VideoBib.LerArquivoAsync(codEditado, UserState.CurrentCompanyId) is { } editado)
+            {
+                VideoGravado = editado.Dados;
+                VideoGravadoMime = editado.Mime;
+                VideoGravadoNome = editado.Nome;
+                await JS.InvokeVoidAsync("crmToast", "✂ Vídeo editado: salvo na biblioteca e já anexado à mensagem.", "success");
+            }
+            else
+            {
+                await JS.InvokeVoidAsync("crmToast", "✂ Vídeo editado e salvo na biblioteca.", "success");
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (VideoBibliotecaService.Aviso a)
+        {
+            _bibErro = a.Message;
+        }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[VIDEOS] Erro ao salvar vídeo do ticket {TicketAtual?.Codigo}: {ex.Message}");
+            _bibErro = "Não foi possível salvar o vídeo na biblioteca.";
+            if (!_bibVisivel) { try { await JS.InvokeVoidAsync("crmToast", "Não foi possível concluir a edição do vídeo.", "danger"); } catch { } }
+        }
+        finally
+        {
+            _bibSalvando = false;
+        }
+    }
     private bool AlterandoCliente = false;
 
     private bool ClienteNaoSelecionado()
@@ -6058,6 +6295,7 @@ private bool _finalizandoViaF2ComInsight = false;
 
     private void RemoverVideoGravado()
     {
+        _bibGravadoSalvo = false;
         VideoGravado = null;
         VideoGravadoNome = "";
         VideoGravadoMime = "";
@@ -6090,8 +6328,12 @@ private bool _finalizandoViaF2ComInsight = false;
             VideoGravadoMime = retorno.MimeType;
 
             GravandoTela = false;
+            _bibGravadoSalvo = false;
 
             await JS.InvokeVoidAsync("crmToast", "✅ Vídeo anexado à mensagem.", "success");
+
+            // Pergunta se quer guardar também na biblioteca de vídeos (para reaproveitar depois)
+            AbrirBibliotecaGravado();
         }
         catch (Exception ex)
         {
@@ -6414,6 +6656,7 @@ private bool _finalizandoViaF2ComInsight = false;
     {
         // Guarda a rota da aba deste ticket logo ao abrir (é a aba ativa nesse momento)
         _minhaRotaAba ??= Abas.RotaAtiva;
+        VideoPendente.Chegou += AoChegarVideoPendente;
 
         await CarregarClassificacoesTicketAsync();
 
@@ -7191,6 +7434,7 @@ private bool _finalizandoViaF2ComInsight = false;
 
     public void Dispose()
     {
+        VideoPendente.Chegou -= AoChegarVideoPendente;
         try { _ = JS.InvokeVoidAsync("removerAtalhoF3"); }
     catch { }
 
@@ -8145,6 +8389,9 @@ CodTipo == 5 ? NomeWhatsApp : null
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // "Enviar" da tela Vídeos: anexa o vídeo escolhido quando este ticket abre
+        if (TicketAtual != null) await VerificarVideoPendenteAsync();
+
         if (firstRender)
         {
             try { _noHelpDesktop = await JS.InvokeAsync<bool>("crmNoDesktop"); } catch { _noHelpDesktop = false; }

@@ -1,0 +1,40 @@
+﻿/* Seletor da biblioteca de vídeos — paleta EvolutTech: Azul #156494, Turquesa #0196AA, Fundo claro #F0FEFD */
+.vs-fundo { position: fixed; inset: 0; z-index: 4100; background: rgba(9, 30, 45, .6); display: flex; align-items: center; justify-content: center; padding: 16px; font-family: 'Segoe UI', system-ui, sans-serif; }
+.vs-caixa { width: min(1080px, 100%); height: min(680px, 100%); background: #fff; border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0, 0, 0, .35); color: #12344c; }
+.vs-cab { display: flex; align-items: center; gap: 12px; padding: 13px 18px; background: linear-gradient(135deg, #156494, #0196AA); color: #fff; }
+.vs-cab b { font-size: 16px; }
+.vs-cab span { font-size: 12.5px; opacity: .9; }
+.vs-fechar { margin-left: auto; border: 0; background: rgba(255, 255, 255, .18); color: #fff; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 14px; }
+.vs-fechar:hover { background: rgba(255, 255, 255, .3); }
+.vs-barra { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 18px; background: #F0FEFD; border-bottom: 1px solid #d6ecf0; }
+.vs-busca { flex: 1 1 280px; display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #b9e0e6; border-radius: 10px; padding: 0 12px; color: #156494; }
+.vs-busca:focus-within { border-color: #0196AA; box-shadow: 0 0 0 3px rgba(1, 150, 170, .15); }
+.vs-busca input { flex: 1; border: 0; outline: 0; background: transparent; padding: 9px 0; font: 500 13.5px 'Segoe UI', system-ui, sans-serif; color: #12344c; }
+.vs-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.vs-chip { border: 1px solid #b9e0e6; background: #fff; color: #156494; border-radius: 999px; padding: 6px 12px; font: 700 12px 'Segoe UI', system-ui, sans-serif; cursor: pointer; }
+.vs-chip:hover { border-color: #0196AA; color: #0196AA; }
+.vs-chip.on { background: #156494; border-color: #156494; color: #fff; }
+.vs-corpo { flex: 1; display: flex; min-height: 0; }
+.vs-lista { flex: 1; overflow: auto; padding: 14px 16px; background: #F0FEFD; }
+.vs-grade { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.vs-card { background: #fff; border: 1px solid #d3ecf0; border-radius: 11px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; gap: 3px; padding-bottom: 9px; transition: border-color .15s, box-shadow .15s; }
+.vs-card:hover { border-color: #0196AA; box-shadow: 0 8px 18px rgba(21, 100, 148, .12); }
+.vs-card.on { border-color: #0196AA; box-shadow: 0 0 0 2px #0196AA; }
+.vs-thumb { position: relative; aspect-ratio: 16 / 9; background: #0f2a3a; }
+.vs-thumb img, .vs-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.vs-dur { position: absolute; right: 6px; bottom: 6px; background: rgba(10, 30, 45, .82); color: #fff; font: 700 10.5px 'Segoe UI', system-ui, sans-serif; border-radius: 5px; padding: 1px 6px; }
+.vs-tit { padding: 4px 10px 0; font-size: 13px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vs-meta { padding: 0 10px; font-size: 11.5px; color: #6b8796; }
+.vs-pag { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; font-size: 12.5px; color: #4a6b7c; }
+.vs-pag button { border: 1px solid #a9ccde; background: #fff; color: #156494; border-radius: 8px; padding: 5px 12px; font-weight: 700; cursor: pointer; }
+.vs-pag button:disabled { opacity: .45; cursor: default; }
+.vs-previa { width: 380px; flex: none; border-left: 1px solid #d6ecf0; padding: 14px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.vs-previa video { width: 100%; border-radius: 10px; background: #000; max-height: 240px; }
+.vs-previa > b { font-size: 14.5px; color: #12344c; }
+.vs-previa .vs-meta { padding: 0; }
+.vs-aviso { font-size: 12px; color: #8a5a00; background: #fff6e0; border: 1px solid #f2d79a; border-radius: 8px; padding: 7px 9px; }
+.vs-anexar { margin-top: auto; border: 0; border-radius: 10px; padding: 11px 14px; font: 800 14px 'Segoe UI', system-ui, sans-serif; background: #156494; color: #fff; cursor: pointer; }
+.vs-anexar:hover:not(:disabled) { background: #0196AA; }
+.vs-anexar:disabled { opacity: .6; cursor: default; }
+.vs-vazio { color: #6b8796; font-size: 13.5px; text-align: center; padding: 40px 10px; line-height: 1.6; }
+@media (max-width: 800px) { .vs-previa { width: 260px; } }

@@ -30,7 +30,7 @@
 <body>
     <Routes @rendermode="InteractiveServer" />
 
-    <script src="/js/crm-notify.js?v=6"></script>
+    <script src="/js/crm-notify.js?v=@VersaoCss"></script>
     <script src="/js/ticket-audio.js"></script>
     <script src="/js/ticket-player.js?v=2"></script>
     <script src="/js/ligacao-arrastar.js?v=1"></script>
@@ -38,6 +38,9 @@
     <script src="/js/assistente-ia.js?v=1"></script>
     <script src="_framework/blazor.web.js" autostart="false"></script>
     <script src="/js/screen-recorder.js"></script>
+    @* ?v= muda a cada publicação: o navegador/HelpDesktop não fica com a versão antiga em cache *@
+    <script src="/js/video-editor.js?v=@VersaoCss"></script>
+    <script src="/js/video-biblioteca.js?v=@VersaoCss"></script>
     <script src="/js/vendor/opus/recorder.min.js?v=8.0.5"></script>
     <script src="/js/ticketAudio.js?v=2"></script>
     <script src="/js/chat-audio.js?v=3"></script>
@@ -386,7 +389,7 @@
 </html>
 
 @code {
-    // Muda a cada publicação (data da DLL): o navegador/HelpDesktop não fica com o CSS das telas antigo em cache
+    // Muda a cada publicação (data da DLL): o navegador/HelpDesktop não fica com o CSS das telas (e scripts marcados) antigos em cache
     private static readonly string VersaoCss =
         System.IO.File.GetLastWriteTimeUtc(typeof(App).Assembly.Location).Ticks.ToString();
 }

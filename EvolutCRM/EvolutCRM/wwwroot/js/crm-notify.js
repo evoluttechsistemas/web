@@ -305,6 +305,17 @@
 
 
     // ============================
+    // 🔕 Avisos de acontecimentos (mensagem nova, agenda, servidor fora…)
+    // No HelpDesktop quem avisa é a notificação do Windows: o aviso no canto inferior direito da tela
+    // ficava em dobro, então lá ele não aparece. No navegador continua igual.
+    // As respostas do próprio uso (salvo, enviado, erro…) continuam no crmToast normal.
+    // ============================
+    window.crmToastAviso = function (text, type) {
+        try { if (window.chrome && window.chrome.webview) return; } catch { }
+        window.crmToast(text, type);
+    };
+
+    // ============================
     // ✅ DEBUG opcional
     // ============================
     window.crmNotifyDebug = function () {

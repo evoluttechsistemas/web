@@ -1,0 +1,486 @@
+﻿@page "/videos"
+@implements IAsyncDisposable
+@inject VideoBibliotecaService VideosSvc
+@inject UserState UserState
+@inject AdminService AdminService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject TicketService TicketSvc
+@inject VideoAnexoPendente VideoPendente
+
+<PageTitle>Vídeos</PageTitle>
+
+<div class="vb">
+    <header class="vb-topo">
+        <div>
+            <h1>Vídeos</h1>
+            <p>Gravações de tela, vídeos dos tickets e vídeos enviados do computador, para toda a equipe reaproveitar.</p>
+        </div>
+        <div class="vb-gravar">
+            <div class="vb-botoes">
+                <button type="button" class="vb-btn-enviar" onclick="evolutVideos.escolherArquivos()" title="Envie vídeos que já estão no seu computador (pode escolher vários)">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg>
+                    Enviar do computador
+                </button>
+                <button type="button" class="vb-btn-gravar" onclick="evolutVideos.iniciar()">
+                    <span class="vb-rec"></span> Gravar vídeo
+                </button>
+            </div>
+            <span class="vb-atalho">Gravar em qualquer tela: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> · ou arraste vídeos do computador para esta tela</span>
+        </div>
+    </header>
+
+    <div class="vb-filtros">
+        <label class="vb-busca">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5" /><path d="m20.5 20.5-4.2-4.2" /></svg>
+            <input type="search" placeholder="Buscar por título, cliente, quem gravou ou nº do ticket"
+                   value="@_busca" @oninput="BuscaDigitada" />
+        </label>
+        <div class="vb-chips">
+            @foreach (var (valor, rotulo) in Filtros)
+            {
+                <button type="button" class="vb-chip @(_filtro == valor ? "on" : "")" @onclick="() => TrocarFiltro(valor)">@rotulo</button>
+            }
+        </div>
+    </div>
+
+    @if (_carregando && _itens.Count == 0)
+    {
+        <div class="vb-estado">Carregando vídeos…</div>
+    }
+    else if (_erro != null)
+    {
+        <div class="vb-estado erro">@_erro</div>
+    }
+    else if (_itens.Count == 0)
+    {
+        <div class="vb-estado">
+            <strong>@(string.IsNullOrWhiteSpace(_busca) && _filtro == "TODOS" ? "Nenhum vídeo ainda" : "Nenhum vídeo encontrado")</strong>
+            <span>Grave a tela com “Gravar vídeo” (ou Ctrl+Shift+G), envie vídeos do computador (ou arraste para esta tela) ou guarde um vídeo de ticket pelo botão “Salvar na biblioteca”.</span>
+        </div>
+    }
+    else
+    {
+        <div class="vb-contagem">@_total vídeo@(_total == 1 ? "" : "s")</div>
+        <ul class="vb-grade">
+            @foreach (var v in _itens)
+            {
+                <li class="vb-card" @key="v.Codigo">
+                    @if (_admin || string.Equals(v.Usuario, Usuario, StringComparison.OrdinalIgnoreCase))
+                    {
+                        <button type="button" class="vb-lixo" title="Excluir vídeo" aria-label="Excluir vídeo" @onclick="() => PedirExclusao(v)">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" /></svg>
+                        </button>
+                    }
+                    <button type="button" class="vb-card-btn" @onclick="() => Abrir(v)">
+                        <div class="vb-thumb">
+                            @if (v.TemMiniatura)
+                            {
+                                <img src="@VideoBibliotecaEndpoints.LinkMiniatura(v.Codigo)" alt="" loading="lazy" />
+                            }
+                            else
+                            {
+                                <video preload="metadata" muted playsinline src="@(VideoBibliotecaEndpoints.LinkArquivo(v.Codigo) + "#t=1")"></video>
+                            }
+                            <span class="vb-play" aria-hidden="true">▶</span>
+                            @if (VideosSvc.Convertendo(v.Codigo))
+                            {
+                                <span class="vb-conv">Convertendo para MP4…</span>
+                            }
+                            @if (v.DuracaoSeg > 0)
+                            {
+                                <span class="vb-dur">@VideoBibliotecaService.Duracao(v.DuracaoSeg)</span>
+                            }
+                        </div>
+                        <div class="vb-card-corpo">
+                            @if (v.Origem == "TICKET")
+                            {
+                                <span class="vb-tag ticket">Ticket @(v.CodTicket is > 0 ? "#" + v.CodTicket : "")@(string.IsNullOrWhiteSpace(v.NomeCliente) ? "" : " · " + v.NomeCliente)</span>
+                            }
+                            else if (v.Origem == "ARQUIVO")
+                            {
+                                <span class="vb-tag arquivo">Do computador</span>
+                            }
+                            else
+                            {
+                                <span class="vb-tag">Gravação</span>
+                            }
+                            <span class="vb-titulo">@v.Titulo</span>
+                            <span class="vb-meta">@v.Usuario · @v.DataHora.ToString("dd/MM/yyyy HH:mm") · @VideoBibliotecaService.Tamanho(v.TamanhoBytes)</span>
+                        </div>
+                    </button>
+                </li>
+            }
+        </ul>
+
+        @if (TotalPaginas > 1)
+        {
+            <nav class="vb-paginas" aria-label="Páginas">
+                <button type="button" disabled="@(_pagina <= 1)" @onclick="() => IrPara(_pagina - 1)">← Anterior</button>
+                <span>Página @_pagina de @TotalPaginas</span>
+                <button type="button" disabled="@(_pagina >= TotalPaginas)" @onclick="() => IrPara(_pagina + 1)">Próxima →</button>
+            </nav>
+        }
+    }
+</div>
+
+@if (_excluir != null)
+{
+    <div class="vb-modal-fundo" @onclick="() => _excluir = null">
+        <div class="vb-confirmar" @onclick:stopPropagation="true" role="alertdialog" aria-modal="true">
+            <b>Excluir este vídeo?</b>
+            <span>“@_excluir.Titulo” sai da biblioteca para todos. O arquivo fica guardado 30 dias no servidor, caso precise recuperar.</span>
+            @if (_msgExcluir != null)
+            {
+                <span class="vb-msg">@_msgExcluir</span>
+            }
+            <div class="vb-acoes">
+                <button type="button" class="vb-b" @onclick="() => _excluir = null">Cancelar</button>
+                <button type="button" class="vb-b perigo" @onclick="ConfirmarExclusao">Sim, excluir</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_aberto != null)
+{
+    var podeEditar = _admin || string.Equals(_aberto.Usuario, Usuario, StringComparison.OrdinalIgnoreCase);
+    <div class="vb-modal-fundo" @onclick="Fechar">
+        <div class="vb-modal" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
+            <div class="vb-modal-cab">
+                @if (_editando)
+                {
+                    <input class="vb-titulo-edit" maxlength="200" @bind="_tituloEdit" @bind:event="oninput" @onkeydown="TeclaTitulo" />
+                    <button type="button" class="vb-b pri" @onclick="SalvarTitulo">Salvar</button>
+                    <button type="button" class="vb-b" @onclick="() => _editando = false">Cancelar</button>
+                }
+                else
+                {
+                    <h2>@_aberto.Titulo</h2>
+                    @if (podeEditar)
+                    {
+                        <button type="button" class="vb-b" title="Renomear" @onclick="ComecarEdicao">✎ Renomear</button>
+                    }
+                }
+                <button type="button" class="vb-fechar" aria-label="Fechar" @onclick="Fechar">✕</button>
+            </div>
+            <video class="vb-player" controls autoplay playsinline src="@VideoBibliotecaEndpoints.LinkArquivo(_aberto.Codigo)"></video>
+            <div class="vb-modal-rod">
+                <span class="vb-meta">
+                    @_aberto.Usuario · @_aberto.DataHora.ToString("dd/MM/yyyy HH:mm") · @VideoBibliotecaService.Tamanho(_aberto.TamanhoBytes)
+                    @if (_aberto.Origem == "TICKET" && _aberto.CodTicket is > 0)
+                    {
+                        <text> · </text><a href="/ticket/@_aberto.CodTicket">Ticket #@_aberto.CodTicket@(string.IsNullOrWhiteSpace(_aberto.NomeCliente) ? "" : " · " + _aberto.NomeCliente)</a>
+                    }
+                </span>
+                @if (_msg != null)
+                {
+                    <span class="vb-msg">@_msg</span>
+                }
+                <div class="vb-acoes">
+                    <button type="button" class="vb-b pri" @onclick="AbrirEnvio" title="Anexar este vídeo numa conversa de ticket ou card">📤 Enviar</button>
+                    <a class="vb-b" href="@VideoBibliotecaEndpoints.LinkDownload(_aberto.Codigo)" download>⬇ Baixar</a>
+                    @if (VideosSvc.PodeEditar)
+                    {
+                        <button type="button" class="vb-b" @onclick="Editar" title="@(podeEditar ? "Abrir no editor" : "Abrir no editor (a edição vira um novo vídeo)")">✂ Editar</button>
+                    }
+                    @if (podeEditar)
+                    {
+                        @if (_confirmarExclusao)
+                        {
+                            <span class="vb-confirma">Excluir este vídeo?</span>
+                            <button type="button" class="vb-b perigo" @onclick="Excluir">Sim, excluir</button>
+                            <button type="button" class="vb-b" @onclick="() => _confirmarExclusao = false">Não</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="vb-b perigo-leve" @onclick="() => _confirmarExclusao = true">Excluir</button>
+                        }
+                    }
+                </div>
+            </div>
+            @if (_envio)
+            {
+                <div class="vb-enviar">
+                    <span>Enviar para</span>
+                    <div class="vb-seg">
+                        <button type="button" class="@(_envDestino == "ticket" ? "on" : "")" @onclick='() => _envDestino = "ticket"'>Ticket</button>
+                        <button type="button" class="@(_envDestino == "card" ? "on" : "")" @onclick='() => _envDestino = "card"'>Card (comercial)</button>
+                    </div>
+                    <input type="number" min="1" placeholder="nº" @bind="_envNumero" @bind:event="oninput" @onkeydown="TeclaEnvio" />
+                    <button type="button" class="vb-b pri" disabled="@_envBuscando" @onclick="IrEnviar">@(_envBuscando ? "Abrindo…" : "Abrir e anexar")</button>
+                    <button type="button" class="vb-b" @onclick="() => _envio = false">Cancelar</button>
+                    <small>Abre a conversa com o vídeo já anexado; é só conferir e enviar. Na própria conversa também tem o botão 📚.</small>
+                    @if (_envErro != null)
+                    {
+                        <span class="vb-msg">@_envErro</span>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private const int PorPagina = 12;
+    private static readonly (string, string)[] Filtros =
+        [("TODOS", "Todos"), ("GRAVACAO", "Gravações"), ("ARQUIVO", "Do computador"), ("TICKET", "Dos tickets"), ("MEUS", "Meus vídeos")];
+
+    private List<VideoBibliotecaService.VideoItem> _itens = [];
+    private int _total, _pagina = 1;
+    private string _busca = "", _filtro = "TODOS";
+    private bool _carregando = true, _admin;
+    private string? _erro, _msg;
+    private VideoBibliotecaService.VideoItem? _aberto;
+    private bool _editando, _confirmarExclusao;
+    private string _tituloEdit = "";
+    private CancellationTokenSource? _espera;
+    private bool _reatualizando;
+    private DotNetObjectReference<Videos>? _ref;
+
+    private string Usuario => (UserState.CurrentUser ?? "").Trim().ToUpperInvariant();
+    private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_total / (double)PorPagina));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var tentativas = 0;
+        while (!UserState.IsReady && tentativas < 100) { await Task.Delay(50); tentativas++; }
+        try { _admin = await AdminService.UsuarioTemPermissaoAsync(Usuario, "ADMIN_ACESSAR"); } catch { _admin = false; }
+        await Carregar();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _ref = DotNetObjectReference.Create(this);
+        try { await JS.InvokeVoidAsync("evolutVideos.registrarPagina", _ref); } catch { }
+    }
+
+    /// <summary>Chamado pelo JS quando uma gravação termina de ser salva.</summary>
+    [JSInvokable]
+    public async Task VideoSalvo(int codigo)
+    {
+        _pagina = 1;
+        await InvokeAsync(Carregar);
+    }
+
+    private async Task Carregar()
+    {
+        _carregando = true;
+        _erro = null;
+        try
+        {
+            if (!UserState.IsReady) { _erro = "Usuário não identificado. Atualize a página."; return; }
+            var (itens, total) = await VideosSvc.ListarAsync(UserState.CurrentCompanyId, _busca,
+                _filtro is "GRAVACAO" or "TICKET" or "ARQUIVO" ? _filtro : "", _filtro == "MEUS" ? Usuario : null, _pagina, PorPagina);
+            if (itens.Count == 0 && total > 0 && _pagina > 1)
+            {
+                _pagina = Math.Max(1, (int)Math.Ceiling(total / (double)PorPagina));
+                (itens, total) = await VideosSvc.ListarAsync(UserState.CurrentCompanyId, _busca,
+                    _filtro is "GRAVACAO" or "TICKET" or "ARQUIVO" ? _filtro : "", _filtro == "MEUS" ? Usuario : null, _pagina, PorPagina);
+            }
+            _itens = itens;
+            _total = total;
+            // Vídeo do computador sendo convertido: atualiza a lista sozinho até terminar
+            if (_itens.Any(v => VideosSvc.Convertendo(v.Codigo)) && !_reatualizando)
+            {
+                _reatualizando = true;
+                _ = Task.Delay(5000).ContinueWith(_ => InvokeAsync(async () => { _reatualizando = false; await Carregar(); }));
+            }
+        }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[VIDEOS] Erro ao listar: {ex.Message}");
+            _erro = "Não foi possível carregar os vídeos.";
+        }
+        finally
+        {
+            _carregando = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task BuscaDigitada(ChangeEventArgs e)
+    {
+        _busca = e.Value?.ToString() ?? "";
+        _espera?.Cancel();
+        _espera = new CancellationTokenSource();
+        var token = _espera.Token;
+        try { await Task.Delay(400, token); } catch (TaskCanceledException) { return; }
+        _pagina = 1;
+        await Carregar();
+    }
+
+    private async Task TrocarFiltro(string f)
+    {
+        _filtro = f;
+        _pagina = 1;
+        await Carregar();
+    }
+
+    private async Task IrPara(int p)
+    {
+        _pagina = Math.Clamp(p, 1, TotalPaginas);
+        await Carregar();
+        try { await JS.InvokeVoidAsync("window.scrollTo", 0, 0); } catch { }
+    }
+
+    // ── Enviar: abre o ticket/card com o vídeo já anexado à mensagem ──
+    private bool _envio, _envBuscando;
+    private string _envDestino = "ticket";
+    private int? _envNumero;
+    private string? _envErro;
+
+    private void AbrirEnvio()
+    {
+        if (_aberto == null) return;
+        _envio = true;
+        _envErro = null;
+        _envDestino = "ticket";
+        _envNumero = _aberto.CodTicket is > 0 ? _aberto.CodTicket : null;
+    }
+
+    private async Task TeclaEnvio(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await IrEnviar();
+    }
+
+    private async Task IrEnviar()
+    {
+        if (_aberto == null || _envBuscando) return;
+        _envErro = null;
+        if (_envNumero is not > 0) { _envErro = "Informe o número."; return; }
+        var n = _envNumero.Value;
+        _envBuscando = true;
+        try
+        {
+            if (_envDestino == "ticket" && await TicketSvc.BuscarChamadoAsync(n) is null)
+            {
+                _envErro = $"Ticket #{n} não encontrado.";
+                return;
+            }
+            VideoPendente.Definir(_envDestino, n, _aberto.Codigo);
+            Fechar();
+            Nav.NavigateTo($"/{_envDestino}/{n}");
+        }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[VIDEOS] Erro ao abrir envio: {ex.Message}");
+            _envErro = "Não foi possível abrir.";
+        }
+        finally
+        {
+            _envBuscando = false;
+        }
+    }
+
+    private void Abrir(VideoBibliotecaService.VideoItem v)
+    {
+        _envio = false;
+        _aberto = v;
+        _editando = _confirmarExclusao = false;
+        _msg = null;
+    }
+
+    private void Fechar()
+    {
+        _aberto = null;
+        _editando = _confirmarExclusao = false;
+        _msg = null;
+    }
+
+    private void ComecarEdicao()
+    {
+        _tituloEdit = _aberto?.Titulo ?? "";
+        _editando = true;
+    }
+
+    private async Task TeclaTitulo(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await SalvarTitulo();
+        else if (e.Key == "Escape") _editando = false;
+    }
+
+    private async Task SalvarTitulo()
+    {
+        if (_aberto == null) return;
+        try
+        {
+            await VideosSvc.RenomearAsync(_aberto.Codigo, UserState.CurrentCompanyId, _tituloEdit, Usuario, _admin);
+            _aberto = _aberto with { Titulo = _tituloEdit.Trim() };
+            _editando = false;
+            _msg = null;
+            await Carregar();
+        }
+        catch (VideoBibliotecaService.Aviso a) { _msg = a.Message; }
+        catch (Exception ex) { LogHelper.Log($"[VIDEOS] Erro ao renomear: {ex.Message}"); _msg = "Não foi possível renomear."; }
+    }
+
+    private sealed record ResultadoEdicao(bool Editado, int Codigo);
+
+    private async Task Editar()
+    {
+        if (_aberto == null) return;
+        var v = _aberto;
+        var dono = _admin || string.Equals(v.Usuario, Usuario, StringComparison.OrdinalIgnoreCase);
+        Fechar();
+        StateHasChanged();
+        try
+        {
+            var r = await JS.InvokeAsync<ResultadoEdicao?>("evolutVideos.editar", TimeSpan.FromHours(3),
+                new { codigo = v.Codigo, link = VideoBibliotecaEndpoints.LinkArquivo(v.Codigo), titulo = v.Titulo, duracao = v.DuracaoSeg ?? 0, podeSubstituir = dono });
+            if (r?.Editado == true)
+            {
+                await Carregar();
+                try { await JS.InvokeVoidAsync("crmToast", "✂ Vídeo editado.", "success"); } catch { }
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (Exception ex) { LogHelper.Log($"[VIDEOS] Erro no editor: {ex.Message}"); }
+    }
+
+    // ── Excluir direto pela lista (lixeira no card) ──
+    private VideoBibliotecaService.VideoItem? _excluir;
+    private string? _msgExcluir;
+
+    private void PedirExclusao(VideoBibliotecaService.VideoItem v)
+    {
+        _excluir = v;
+        _msgExcluir = null;
+    }
+
+    private async Task ConfirmarExclusao()
+    {
+        if (_excluir == null) return;
+        try
+        {
+            await VideosSvc.ExcluirAsync(_excluir.Codigo, UserState.CurrentCompanyId, Usuario, _admin);
+            _excluir = null;
+            await Carregar();
+            try { await JS.InvokeVoidAsync("crmToast", "Vídeo excluído.", "success"); } catch { }
+        }
+        catch (VideoBibliotecaService.Aviso a) { _msgExcluir = a.Message; }
+        catch (Exception ex) { LogHelper.Log($"[VIDEOS] Erro ao excluir: {ex.Message}"); _msgExcluir = "Não foi possível excluir."; }
+    }
+
+    private async Task Excluir()
+    {
+        if (_aberto == null) return;
+        try
+        {
+            await VideosSvc.ExcluirAsync(_aberto.Codigo, UserState.CurrentCompanyId, Usuario, _admin);
+            Fechar();
+            await Carregar();
+            try { await JS.InvokeVoidAsync("crmToast", "Vídeo excluído.", "success"); } catch { }
+        }
+        catch (VideoBibliotecaService.Aviso a) { _msg = a.Message; _confirmarExclusao = false; }
+        catch (Exception ex) { LogHelper.Log($"[VIDEOS] Erro ao excluir: {ex.Message}"); _msg = "Não foi possível excluir."; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _espera?.Cancel();
+        try { await JS.InvokeVoidAsync("evolutVideos.removerPagina"); } catch { }
+        _ref?.Dispose();
+    }
+}

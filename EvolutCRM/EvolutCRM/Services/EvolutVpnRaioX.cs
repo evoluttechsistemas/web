@@ -22,6 +22,7 @@ public sealed partial class EvolutVpnService
         public DateTime? Validade { get; set; }
         public bool Bloqueado { get; set; }
         public DateTime? UltimoBackup { get; set; }
+        public string? BackupComputador { get; set; }
         public DateTime? UltimaVenda { get; set; }
         public int VendasHoje { get; set; }
         public bool VendasHojeLimite { get; set; }
@@ -54,10 +55,28 @@ public sealed partial class EvolutVpnService
 
         // Estado do cliente (cadastro do HELP) para a SEFAZ — funciona até sem EvolutVPN
         string ufCadastro;
+        (DateTime? Data, string? Computador) backup = default;
         await using (var help = Abrir())
+        {
             ufCadastro = await help.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
                 "SELECT ISNULL(UF,'') FROM dbo.Cliente WITH (NOLOCK) WHERE CodEmp=@emp AND Codigo=@cliente",
                 new { emp, cliente }, commandTimeout: 6, cancellationToken: ct)) ?? "";
+            // Último backup SINCRONIZADO com o servidor de backup da EvolutTech (mesmo registro da tela
+            // Backups dos Clientes e do ticket), e não o backup local do SQL da loja
+            try
+            {
+                backup = await help.QueryFirstOrDefaultAsync<(DateTime? Data, string? Computador)>(new CommandDefinition("""
+                    DECLARE @cnpj varchar(20), @cpf varchar(20);
+                    SELECT @cnpj=CnpjLimpo, @cpf=CpfLimpo FROM dbo.Cliente WITH (NOLOCK) WHERE Codigo=@cliente AND CodEmp=@emp;
+                    SELECT TOP 1 b.DataHoraUltimaSincronizacao, b.Computador
+                    FROM dbo.ControleBackupCliente b WITH (NOLOCK)
+                    WHERE b.CodEmp=@emp AND (b.CodCliente=CONVERT(varchar(20),@cliente)
+                        OR (LEN(b.CnpjLimpo) IN (11,14) AND b.CnpjLimpo IN (ISNULL(@cnpj,'-'),ISNULL(@cpf,'-'))))
+                    ORDER BY b.DataHoraUltimaSincronizacao DESC;
+                    """, new { emp, cliente }, commandTimeout: 6, cancellationToken: ct));
+            }
+            catch (SqlException) when (!ct.IsCancellationRequested) { }
+        }
 
         async Task<SefazDisponibilidade.Status?> Sefaz(string uf)
         {
@@ -65,10 +84,12 @@ public sealed partial class EvolutVpnService
             catch (Exception) when (!ct.IsCancellationRequested) { return null; }
         }
 
-        if (servidor == null) return new RaioXCliente { TemVpn = false, LidoEm = DateTime.UtcNow, Sefaz = await Sefaz(ufCadastro) };
+        if (servidor == null) return new RaioXCliente { TemVpn = false, LidoEm = DateTime.UtcNow, Sefaz = await Sefaz(ufCadastro),
+            UltimoBackup = backup.Data, BackupComputador = backup.Computador?.Trim() };
 
         var estadoVpn = servidor.EstadoVpn(DateTime.UtcNow);
-        var r = new RaioXCliente { TemVpn = true, Servidor = servidor, EstadoVpn = estadoVpn, Online = estadoVpn == "Conectado", UltimoSinal = servidor.Handshake, LidoEm = DateTime.UtcNow };
+        var r = new RaioXCliente { TemVpn = true, Servidor = servidor, EstadoVpn = estadoVpn, Online = estadoVpn == "Conectado", UltimoSinal = servidor.Handshake, LidoEm = DateTime.UtcNow,
+            UltimoBackup = backup.Data, BackupComputador = backup.Computador?.Trim() };
         if (!r.Online) { r.Sefaz = await Sefaz(ufCadastro); return r; }
 
         var chave = (emp, servidor.Id);
@@ -111,25 +132,6 @@ public sealed partial class EvolutVpnService
             r.Validade = p.ValidadeSistema;
             r.Bloqueado = string.Equals(p.SistemaBloqueado?.Trim(), "S", StringComparison.OrdinalIgnoreCase);
         });
-
-        // Último backup: o registro do próprio SQL Server é o confiável; a data gravada pelo sistema fica de reserva
-        await Parte("backup", async () =>
-        {
-            r.UltimoBackup = await db.ExecuteScalarAsync<DateTime?>(Cmd("""
-                SELECT MAX(backup_finish_date) FROM msdb.dbo.backupset WHERE database_name=DB_NAME() AND type IN ('D','I');
-                """));
-        });
-        if (r.UltimoBackup == null)
-        {
-            try
-            {
-                r.UltimoBackup = await db.ExecuteScalarAsync<DateTime?>(Cmd("""
-                    SELECT TOP 1 UltimoBackup FROM dbo.Parametros_tb WITH (NOLOCK);
-                    """));
-                r.Indisponivel.Remove("backup");
-            }
-            catch (SqlException) when (!ct.IsCancellationRequested) { }
-        }
 
         await Parte("notas pendentes", async () =>
         {

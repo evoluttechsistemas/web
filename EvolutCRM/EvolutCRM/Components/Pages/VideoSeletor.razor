@@ -1,0 +1,197 @@
+﻿@* Seletor da biblioteca de vídeos: abre dentro do ticket / card para assistir e anexar um vídeo à mensagem. *@
+@inject VideoBibliotecaService VideosSvc
+@inject UserState UserState
+
+@if (Visivel)
+{
+    <div class="vs-fundo" @onclick="Fechar">
+        <div class="vs-caixa" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
+            <div class="vs-cab">
+                <b>📚 Vídeos da biblioteca</b>
+                <span>Escolha um vídeo para anexar @Destino</span>
+                <button type="button" class="vs-fechar" aria-label="Fechar" @onclick="Fechar">✕</button>
+            </div>
+            <div class="vs-barra">
+                <label class="vs-busca">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5" /><path d="m20.5 20.5-4.2-4.2" /></svg>
+                    <input type="search" placeholder="Buscar por título, cliente, quem gravou ou nº do ticket" value="@_busca" @oninput="Digitou" />
+                </label>
+                <div class="vs-chips">
+                    @foreach (var (valor, rotulo) in Filtros)
+                    {
+                        if (valor == "CLIENTE" && CodCliente <= 0) continue;
+                        <button type="button" class="vs-chip @(_filtro == valor ? "on" : "")" @onclick="() => Filtrar(valor)">@rotulo</button>
+                    }
+                </div>
+            </div>
+            <div class="vs-corpo">
+                <div class="vs-lista">
+                    @if (_carregando && _itens.Count == 0)
+                    {
+                        <div class="vs-vazio">Carregando…</div>
+                    }
+                    else if (_itens.Count == 0)
+                    {
+                        <div class="vs-vazio">@(_filtro == "CLIENTE" ? "Nenhum vídeo deste cliente na biblioteca." : "Nenhum vídeo encontrado.")</div>
+                    }
+                    else
+                    {
+                        <ul class="vs-grade">
+                            @foreach (var v in _itens)
+                            {
+                                <li class="vs-card @(_sel?.Codigo == v.Codigo ? "on" : "")" @key="v.Codigo" @onclick="() => Selecionar(v)" @ondblclick="() => Escolher(v)">
+                                    <div class="vs-thumb">
+                                        @if (v.TemMiniatura)
+                                        {
+                                            <img src="@VideoBibliotecaEndpoints.LinkMiniatura(v.Codigo)" alt="" loading="lazy" />
+                                        }
+                                        else
+                                        {
+                                            <video preload="metadata" muted playsinline src="@(VideoBibliotecaEndpoints.LinkArquivo(v.Codigo) + "#t=1")"></video>
+                                        }
+                                        @if (v.DuracaoSeg > 0)
+                                        {
+                                            <span class="vs-dur">@VideoBibliotecaService.Duracao(v.DuracaoSeg)</span>
+                                        }
+                                    </div>
+                                    <span class="vs-tit">@v.Titulo</span>
+                                    <span class="vs-meta">@(v.Origem == "TICKET" && v.CodTicket > 0 ? $"Ticket #{v.CodTicket} · " : "")@v.Usuario · @v.DataHora.ToString("dd/MM/yy")</span>
+                                </li>
+                            }
+                        </ul>
+                        @if (TotalPaginas > 1)
+                        {
+                            <div class="vs-pag">
+                                <button type="button" disabled="@(_pagina <= 1)" @onclick="() => Ir(_pagina - 1)">←</button>
+                                <span>@_pagina / @TotalPaginas</span>
+                                <button type="button" disabled="@(_pagina >= TotalPaginas)" @onclick="() => Ir(_pagina + 1)">→</button>
+                            </div>
+                        }
+                    }
+                </div>
+                <div class="vs-previa">
+                    @if (_sel == null)
+                    {
+                        <div class="vs-vazio">Clique num vídeo para assistir aqui.<br /><small>Duplo clique anexa direto.</small></div>
+                    }
+                    else
+                    {
+                        <video @key="_sel.Codigo" controls autoplay playsinline src="@VideoBibliotecaEndpoints.LinkArquivo(_sel.Codigo)"></video>
+                        <b>@_sel.Titulo</b>
+                        <span class="vs-meta">
+                            @_sel.Usuario · @_sel.DataHora.ToString("dd/MM/yyyy HH:mm") · @VideoBibliotecaService.Tamanho(_sel.TamanhoBytes)@(_sel.DuracaoSeg > 0 ? " · " + VideoBibliotecaService.Duracao(_sel.DuracaoSeg) : "")
+                        </span>
+                        @if (_sel.Origem == "TICKET" && !string.IsNullOrWhiteSpace(_sel.NomeCliente))
+                        {
+                            <span class="vs-aviso">Gravado no atendimento de <b>@_sel.NomeCliente</b>. Antes de enviar a outro cliente, confira se não aparecem dados dele.</span>
+                        }
+                        @if (_sel.TamanhoBytes > 64L * 1024 * 1024)
+                        {
+                            <span class="vs-aviso">Vídeo grande: pode demorar para enviar no WhatsApp. No editor, exporte em 720p para ficar menor.</span>
+                        }
+                        <button type="button" class="vs-anexar" disabled="@_anexando" @onclick="() => Escolher(_sel)">
+                            @(_anexando ? "Anexando…" : "📎 Anexar à mensagem")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visivel { get; set; }
+    [Parameter] public EventCallback<bool> VisivelChanged { get; set; }
+    /// <summary>Vídeo escolhido (a tela anexa à mensagem).</summary>
+    [Parameter] public EventCallback<VideoBibliotecaService.VideoItem> OnEscolher { get; set; }
+    /// <summary>Cliente do ticket/card: mostra o filtro "Deste cliente".</summary>
+    [Parameter] public int CodCliente { get; set; }
+    [Parameter] public string Destino { get; set; } = "à mensagem";
+
+    private const int PorPagina = 9;
+    private static readonly (string, string)[] Filtros =
+        [("TODOS", "Todos"), ("CLIENTE", "Deste cliente"), ("GRAVACAO", "Gravações"), ("TICKET", "Dos tickets"), ("MEUS", "Meus")];
+
+    private bool _eraVisivel, _carregando, _anexando;
+    private List<VideoBibliotecaService.VideoItem> _itens = [];
+    private VideoBibliotecaService.VideoItem? _sel;
+    private int _total, _pagina = 1;
+    private string _busca = "", _filtro = "TODOS";
+    private CancellationTokenSource? _espera;
+
+    private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_total / (double)PorPagina));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Visivel && !_eraVisivel)
+        {
+            _sel = null;
+            _pagina = 1;
+            _anexando = false;
+            await Carregar();
+        }
+        _eraVisivel = Visivel;
+    }
+
+    private async Task Carregar()
+    {
+        _carregando = true;
+        try
+        {
+            var usuario = (UserState.CurrentUser ?? "").Trim().ToUpperInvariant();
+            var (itens, total) = await VideosSvc.ListarAsync(UserState.CurrentCompanyId, _busca,
+                _filtro is "GRAVACAO" or "TICKET" ? _filtro : "", _filtro == "MEUS" ? usuario : null, _pagina, PorPagina,
+                _filtro == "CLIENTE" ? CodCliente : null);
+            _itens = itens;
+            _total = total;
+        }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[VIDEOS] Erro ao listar no seletor: {ex.Message}");
+            _itens = [];
+            _total = 0;
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private async Task Digitou(ChangeEventArgs e)
+    {
+        _busca = e.Value?.ToString() ?? "";
+        _espera?.Cancel();
+        _espera = new CancellationTokenSource();
+        var token = _espera.Token;
+        try { await Task.Delay(350, token); } catch (TaskCanceledException) { return; }
+        _pagina = 1;
+        await Carregar();
+    }
+
+    private async Task Filtrar(string f) { _filtro = f; _pagina = 1; await Carregar(); }
+    private async Task Ir(int p) { _pagina = Math.Clamp(p, 1, TotalPaginas); await Carregar(); }
+    private void Selecionar(VideoBibliotecaService.VideoItem v) => _sel = v;
+
+    private async Task Escolher(VideoBibliotecaService.VideoItem v)
+    {
+        if (_anexando) return;
+        _anexando = true;
+        try
+        {
+            await OnEscolher.InvokeAsync(v);
+            await Fechar();
+        }
+        finally
+        {
+            _anexando = false;
+        }
+    }
+
+    private async Task Fechar()
+    {
+        _sel = null;
+        Visivel = false;
+        _eraVisivel = false;
+        await VisivelChanged.InvokeAsync(false);
+    }
+}

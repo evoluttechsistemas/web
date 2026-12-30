@@ -18,6 +18,8 @@
 @inject EvolutCRM.Abas.AbaService Abas
 @inject EvolutCRM.Services.LigacaoService Ligacao
 @inject EvolutCRM.Services.LigacaoTelaState LigacaoTela
+@inject EvolutCRM.Services.VideoBibliotecaService VideoBib
+@inject EvolutCRM.Services.VideoAnexoPendente VideoPendente
 @implements IDisposable
 
 @* ===================================================================
@@ -3382,6 +3384,11 @@ textarea[id^="obsAnotacao_"] {
                             </button>
                         }
 
+                        <!-- Vídeos da biblioteca -->
+                        <button type="button" class="tv2-tool" title="Vídeos da biblioteca (assistir e anexar)" aria-label="Vídeos da biblioteca" @onclick="() => _seletorVideos = true">
+                            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><polygon points="10 8.5 14.5 11 10 13.5 10 8.5"/><path d="M7 21h10"/></svg>
+                        </button>
+
                         <!-- Áudio -->
                         @if (!gravandoAudio)
                         {
@@ -3831,8 +3838,42 @@ textarea[id^="obsAnotacao_"] {
                         OnUsarNaResposta="UsarRespostaDoAssistente" />
 }
 
+<VideoSeletor @bind-Visivel="_seletorVideos" CodCliente="@(cardModel?.CodCliente ?? 0)" OnEscolher="AnexarDaBibliotecaAsync" />
+
 @code {
     [Parameter] public int? id { get; set; }
+
+    // ── Vídeos da biblioteca: escolher e anexar à mensagem (botão 📚 ou "Enviar" da tela Vídeos) ──
+    private bool _seletorVideos;
+
+    private Task AnexarDaBibliotecaAsync(VideoBibliotecaService.VideoItem v) => AnexarVideoBibliotecaAsync(v.Codigo);
+
+    private async Task AnexarVideoBibliotecaAsync(int codigo)
+    {
+        var a = await VideoBib.LerArquivoAsync(codigo, UserState.CurrentCompanyId);
+        if (a is null)
+        {
+            await JS.InvokeVoidAsync("crmToast", "Vídeo não encontrado na biblioteca.", "danger");
+            return;
+        }
+        VideoGravado = a.Value.Dados;
+        VideoGravadoMime = a.Value.Mime;
+        VideoGravadoNome = a.Value.Nome;
+        await JS.InvokeVoidAsync("crmToast", $"🎬 Vídeo anexado à mensagem ({VideoBibliotecaService.Tamanho(a.Value.Dados.LongLength)}). Confira e envie.", "success");
+        StateHasChanged();
+    }
+
+    private void AoChegarVideoPendente() => _ = InvokeAsync(async () =>
+    {
+        try { await VerificarVideoPendenteAsync(); StateHasChanged(); } catch { /* aba fechada */ }
+    });
+
+    private async Task VerificarVideoPendenteAsync()
+    {
+        if (VideoPendente.Consumir("card", id ?? 0) is int cod) await AnexarVideoBibliotecaAsync(cod);
+    }
+
+    protected override void OnInitialized() => VideoPendente.Chegou += AoChegarVideoPendente;
 
     // ── Identificadores únicos por instância (o sistema de abas pode manter vários cards abertos) ──
     private readonly string _uid = Guid.NewGuid().ToString("N")[..8];
@@ -4060,6 +4101,9 @@ textarea[id^="obsAnotacao_"] {
         if (Carregando || !PodeVisualizarCRM)
             return;
 
+        // "Enviar" da tela Vídeos: anexa o vídeo escolhido quando este card abre
+        await VerificarVideoPendenteAsync();
+
         try
         {
             if (!_jsCarregado)
@@ -4103,6 +4147,7 @@ textarea[id^="obsAnotacao_"] {
 
     public void Dispose()
     {
+        VideoPendente.Chegou -= AoChegarVideoPendente;
         _timerCard?.Dispose();
         _ctsMensagem?.Cancel();
         _ref?.Dispose();
