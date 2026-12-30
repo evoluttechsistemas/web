@@ -12,8 +12,10 @@ namespace HelpDesktop
 {
     public partial class MainWindow : Window
     {
-        private const string CrmUrl = "https://help.evoluttech.com/";
-        private const string CrmOrigem = "https://help.evoluttech.com";
+        // Produção por padrão. Para testar com o HELP rodando no seu computador: HelpDesktop.exe --url=https://localhost:7279/
+        // (no Visual Studio: perfil "HELP local" do launchSettings.json)
+        private static string CrmUrl => App.UrlHelp;
+        private static string CrmOrigem => App.UrlHelp.TrimEnd('/');
         private const string GrupoAvisos = "help";
 
         // Avisos mostrados no Windows, para repassar o clique à página (abre o ticket certo)
@@ -31,6 +33,7 @@ namespace HelpDesktop
         // Atalhos globais
         private const int AtalhoTrazer = 0xB001;   // Ctrl+Alt+H
         private const int AtalhoPrint = 0xB002;    // Ctrl+Alt+P
+        private const int AtalhoGravar = 0xB003;   // Ctrl+Shift+G (gravar a tela para a biblioteca de vídeos)
 
         public MainWindow()
         {
@@ -98,7 +101,12 @@ namespace HelpDesktop
                 WebView.CoreWebView2.NotificationReceived += CoreWebView2_NotificationReceived;
 
                 // Página recarregando: zera o contador (o HELP manda o número de novo ao carregar)
-                WebView.CoreWebView2.NavigationStarting += (_, _) => { _paginaCarregada = false; AtualizarSelo(0); };
+                WebView.CoreWebView2.NavigationStarting += (_, _) =>
+                {
+                    _paginaCarregada = false;
+                    AtualizarSelo(0);
+                    SairModoCompacto(voltarAoProgramaAnterior: false);   // página recarregou no meio da escolha
+                };
                 WebView.CoreWebView2.NavigationCompleted += async (_, args) =>
                 {
                     if (!args.IsSuccess) return;
@@ -349,6 +357,135 @@ namespace HelpDesktop
             }));
         }
 
+        // ── Gravação de tela (Ctrl+Shift+G) de qualquer programa ──
+        // Começar: o HELP vem para a frente só para escolher a tela; depois minimiza e a pessoa volta ao que estava fazendo.
+        // Terminar: o HELP vem para a frente para dar nome ao vídeo.
+        private async void AlternarGravacao()
+        {
+            if (WebView.CoreWebView2 == null || !_paginaCarregada)
+            {
+                AvisoSimples("Gravação de tela", "Espere o HELP terminar de carregar e tente de novo.");
+                return;
+            }
+
+            // Atalho apertado com outro programa na frente: o HELP aparece como uma janelinha no meio da tela,
+            // por cima do programa, só para escolher a tela (ou dar nome ao vídeo). Depois volta como estava.
+            var deFora = !IsActive;
+            if (deFora)
+            {
+                _janelaAnterior = GetForegroundWindow();
+                EntrarModoCompacto();
+                await Task.Delay(150);   // a página termina de se ajustar ao tamanho novo antes de abrir a escolha
+            }
+
+            try
+            {
+                // userGesture: o navegador só deixa escolher a tela a partir de uma ação da pessoa.
+                // HELP publicado antes desta versão (sem atalhoDesktop): usa iniciar/finalizar direto.
+                var js = "(function(){var v=window.evolutVideos;if(!v)return 'sem-help';" +
+                         $"if(v.atalhoDesktop){{v.atalhoDesktop({(deFora ? "true" : "false")});return 'ok';}}" +
+                         "if(v.gravando())v.finalizar();else v.iniciar();return 'antigo';})()";
+                var comando = JsonSerializer.Serialize(new { expression = js, userGesture = true, returnByValue = true });
+                var resposta = await WebView.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate", comando);
+                if (resposta.Contains("sem-help"))
+                {
+                    SairModoCompacto(voltarAoProgramaAnterior: true);
+                    AvisoSimples("Gravação de tela", "Entre no HELP para gravar a tela.");
+                }
+                else if (resposta.Contains("antigo"))
+                {
+                    // HELP publicado antes desta versão: não sabe usar a janelinha — mostra o HELP inteiro
+                    SairModoCompacto(voltarAoProgramaAnterior: false);
+                    TrazerParaFrente();
+                }
+            }
+            catch (Exception ex)
+            {
+                App.RegistrarErro(ex);
+                SairModoCompacto(voltarAoProgramaAnterior: true);
+            }
+        }
+
+        // ── Janelinha da gravação ──
+        private sealed record EstadoJanela(WindowState Estado, WindowState EstadoAntesDeMinimizar, WindowStyle Estilo,
+            ResizeMode Redimensionar, Rect Limites, bool Topmost);
+        private EstadoJanela? _antesDoCompacto;
+        private IntPtr _janelaAnterior;
+
+        private void EntrarModoCompacto()
+        {
+            _antesDoCompacto ??= new EstadoJanela(WindowState, _estadoAntesDeMinimizar, WindowStyle, ResizeMode,
+                WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds, Topmost);
+
+            var area = AreaDeTrabalhoDoMouse();
+            WindowState = WindowState.Normal;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            Width = Math.Min(760, area.Width - 40);
+            Height = Math.Min(660, area.Height - 40);
+            Left = area.Left + (area.Width - Width) / 2;
+            Top = area.Top + (area.Height - Height) / 2;
+            Show();
+            Topmost = true;
+            Activate();
+        }
+
+        private void SairModoCompacto(bool voltarAoProgramaAnterior)
+        {
+            if (_antesDoCompacto is not { } antes) return;
+            _antesDoCompacto = null;
+
+            Topmost = antes.Topmost;
+
+            // Primeiro devolve o foco ao programa em que a pessoa estava (o HELP volta ao tamanho dele por trás)
+            if (voltarAoProgramaAnterior && _janelaAnterior != IntPtr.Zero)
+                SetForegroundWindow(_janelaAnterior);
+            _janelaAnterior = IntPtr.Zero;
+
+            WindowStyle = antes.Estilo;
+            ResizeMode = antes.Redimensionar;
+            if (!antes.Limites.IsEmpty)
+            {
+                Left = antes.Limites.Left;
+                Top = antes.Limites.Top;
+                Width = antes.Limites.Width;
+                Height = antes.Limites.Height;
+            }
+            WindowState = antes.Estado;
+            _estadoAntesDeMinimizar = antes.EstadoAntesDeMinimizar;
+        }
+
+        // Área livre (sem a barra de tarefas) do monitor onde está o mouse, em unidades do WPF
+        private Rect AreaDeTrabalhoDoMouse()
+        {
+            try
+            {
+                if (GetCursorPos(out var ponto))
+                {
+                    var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                    if (GetMonitorInfo(MonitorFromPoint(ponto, 2 /* o mais próximo */), ref info))
+                    {
+                        var paraWpf = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice
+                                      ?? System.Windows.Media.Matrix.Identity;
+                        return new Rect(paraWpf.Transform(new Point(info.rcWork.Left, info.rcWork.Top)),
+                                        paraWpf.Transform(new Point(info.rcWork.Right, info.rcWork.Bottom)));
+                    }
+                }
+            }
+            catch { }
+            return SystemParameters.WorkArea;
+        }
+
+        [StructLayout(LayoutKind.Sequential)] private struct PONTO { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] private struct RETANGULO { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MONITORINFO { public int cbSize; public RETANGULO rcMonitor; public RETANGULO rcWork; public uint dwFlags; }
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out PONTO ponto);
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(PONTO ponto, uint flags);
+        [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr janela);
+
         // ── Atalhos globais ──
         protected override void OnSourceInitialized(EventArgs e)
         {
@@ -357,6 +494,8 @@ namespace HelpDesktop
             HwndSource.FromHwnd(handle)?.AddHook(ProcessarMensagemWindows);
             RegisterHotKey(handle, AtalhoTrazer, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x48); // H
             RegisterHotKey(handle, AtalhoPrint, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x50);  // P
+            // Se outro programa já usa Ctrl+Shift+G, o registro falha e o atalho continua valendo só dentro do HELP
+            RegisterHotKey(handle, AtalhoGravar, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 0x47); // G
         }
 
         private IntPtr ProcessarMensagemWindows(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -366,6 +505,7 @@ namespace HelpDesktop
                 var id = wParam.ToInt32();
                 if (id == AtalhoTrazer) { TrazerParaFrente(); handled = true; }
                 else if (id == AtalhoPrint) { handled = true; Dispatcher.BeginInvoke(new Action(FazerPrint)); }
+                else if (id == AtalhoGravar) { handled = true; Dispatcher.BeginInvoke(new Action(AlternarGravacao)); }
             }
             return IntPtr.Zero;
         }
@@ -375,6 +515,7 @@ namespace HelpDesktop
             var handle = new WindowInteropHelper(this).Handle;
             UnregisterHotKey(handle, AtalhoTrazer);
             UnregisterHotKey(handle, AtalhoPrint);
+            UnregisterHotKey(handle, AtalhoGravar);
             SystemEvents.PowerModeChanged -= AoMudarEnergia;
             NetworkChange.NetworkAvailabilityChanged -= AoMudarRede;
             base.OnClosed(e);
@@ -406,7 +547,7 @@ namespace HelpDesktop
         }
 
         private const int WM_HOTKEY = 0x0312;
-        private const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_NOREPEAT = 0x4000;
+        private const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_NOREPEAT = 0x4000;
         [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
         [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
@@ -456,6 +597,24 @@ namespace HelpDesktop
                     return;
                 }
 
+                if (doHelp && msg?.type == "gravacao")
+                {
+                    var estavaCompacto = _antesDoCompacto != null;
+                    if (msg.estado == "finalizada" && msg.editar == true)
+                    {
+                        // Vai editar o vídeo: o editor precisa do HELP inteiro
+                        SairModoCompacto(voltarAoProgramaAnterior: false);
+                        if (estavaCompacto) TrazerParaFrente();
+                    }
+                    else
+                    {
+                        SairModoCompacto(voltarAoProgramaAnterior: true);
+                        if (msg.estado == "iniciada" && estavaCompacto)
+                            AvisoSimples("🔴 Gravando a tela", "Pressione Ctrl+Shift+G para terminar.");
+                    }
+                    return;
+                }
+
                 if (doHelp && msg?.type == "janela")
                 {
                     if (RotaPermitida(msg.url) is { } rota)
@@ -497,6 +656,8 @@ namespace HelpDesktop
             public int? codigo { get; set; }
             public string? texto { get; set; }
             public string? url { get; set; }
+            public string? estado { get; set; }
+            public bool? editar { get; set; }
         }
 
         private void AbrirAcessoRemoto(string? codigoAcesso)

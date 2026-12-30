@@ -1,0 +1,15 @@
+{
+  "profiles": {
+    "HELP produção": {
+      "commandName": "Project"
+    },
+    "HELP local (https 7279)": {
+      "commandName": "Project",
+      "commandLineArgs": "--url=https://localhost:7279/"
+    },
+    "HELP local (http 5031)": {
+      "commandName": "Project",
+      "commandLineArgs": "--url=http://localhost:5031/"
+    }
+  }
+}

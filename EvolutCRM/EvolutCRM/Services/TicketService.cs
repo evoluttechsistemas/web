@@ -1608,7 +1608,8 @@ SELECT
     ISNULL(CodMensagemRespondida, 0) AS CodMensagemRespondida,
     ISNULL(TextoMensagemRespondida, '') AS TextoMensagemRespondida,
     ISNULL(UsuarioMensagemRespondida, '') AS UsuarioMensagemRespondida,
-    ISNULL(Interno, 'N') AS Interno
+    ISNULL(Interno, 'N') AS Interno,
+    ISNULL(ReacaoCliente, '') AS ReacaoCliente
 FROM TicketChamadoD
 WHERE CodTicketChamadoC = @Id AND CodEmp = @CodEmp
   AND ISNULL(StatusWhatsApp, '') <> 'ia_processing'
@@ -1680,6 +1681,7 @@ ORDER BY DataHora DESC";
                     TextoMensagemRespondida = rd["TextoMensagemRespondida"]?.ToString(),
                     UsuarioMensagemRespondida = rd["UsuarioMensagemRespondida"]?.ToString(),
                     Interno = rd["Interno"]?.ToString() ?? "N",
+                    ReacaoCliente = rd["ReacaoCliente"]?.ToString() ?? "",
                 });
             }
 
@@ -1751,7 +1753,8 @@ SELECT
     ISNULL(CodMensagemRespondida, 0) AS CodMensagemRespondida,
     ISNULL(TextoMensagemRespondida, '') AS TextoMensagemRespondida,
     ISNULL(UsuarioMensagemRespondida, '') AS UsuarioMensagemRespondida,
-    ISNULL(Interno, 'N') AS Interno
+    ISNULL(Interno, 'N') AS Interno,
+    ISNULL(ReacaoCliente, '') AS ReacaoCliente
 FROM TicketChamadoD
 WHERE CodTicketChamadoC = @Id AND CodEmp = @CodEmp
   AND Codigo > @UltimoCodigo
@@ -1825,6 +1828,7 @@ ORDER BY DataHora DESC";
                     TextoMensagemRespondida = rd["TextoMensagemRespondida"]?.ToString(),
                     UsuarioMensagemRespondida = rd["UsuarioMensagemRespondida"]?.ToString(),
                     Interno = rd["Interno"]?.ToString() ?? "N",
+                    ReacaoCliente = rd["ReacaoCliente"]?.ToString() ?? "",
                 });
             }
 
@@ -1984,7 +1988,8 @@ ORDER BY NomeComputador";
     DateTime? dataHoraAgenda = null,
     bool notificarAgenda = true,
     TicketChamadoDModel? mensagemRespondida = null,
-    bool mensagemInterna = false)
+    bool mensagemInterna = false,
+    Func<Task<string>>? mensagemLinkVideo = null)
         {
             // Áudio para o WhatsApp tem que ser OGG/Opus de verdade (WebM/MP4 "disfarçado" de OGG não abre no celular)
             if (audioBytes != null && audioBytes.Length > 0 && !AudioWhatsApp.EhOggOpus(audioBytes))
@@ -2113,6 +2118,15 @@ WHERE Codigo = @Id AND CodEmp = @CodEmp", conn))
                 mensagens.Add("📅 Agenda criada para este ticket.");
             // Só mídia (sem texto): não grava linha de texto vazia — a mídia é gravada logo abaixo
 
+            // Vídeo grande demais para o WhatsApp: o cliente recebe uma mensagem com o link para assistir
+            // (gerada pela tela, que guarda o vídeo na biblioteca). O vídeo fica só no histórico, como interno.
+            var videoPorLink = false;
+            if (temVideo && deveEnviarWhatsApp && !mensagemInterna && mensagemLinkVideo != null)
+            {
+                mensagens.Add(await mensagemLinkVideo());
+                videoPorLink = true;
+            }
+
             foreach (var msg in mensagens)
             {
                 var ehLinhaAgenda = criarAgenda && dataHoraAgenda.HasValue &&
@@ -2196,7 +2210,17 @@ VALUES
                 await cmdD.ExecuteNonQueryAsync();
             }
 
-            if (temImagem || temVideo || temAudio)
+            // Vídeo grande demais para o WhatsApp: fica só no histórico (interno); o cliente recebeu o link acima
+            if (videoPorLink)
+            {
+                if (temImagem || temAudio)
+                    await InserirMidiaAsync(temImagem, false, temAudio, mensagemInterna, "");
+                await InserirMidiaAsync(false, true, false, true, "🎬 Vídeo grande para o WhatsApp: o cliente recebeu o link para assistir.");
+            }
+            else if (temImagem || temVideo || temAudio)
+                await InserirMidiaAsync(temImagem, temVideo, temAudio, mensagemInterna, "");
+
+            async Task InserirMidiaAsync(bool comImagem, bool comVideo, bool comAudio, bool interno, string texto)
             {
                 using var cmdMidia = new SqlCommand(@"
 INSERT INTO TicketChamadoD
@@ -2212,7 +2236,7 @@ INSERT INTO TicketChamadoD
 )
 VALUES
 (
-    @CodEmp, @Cod, '', GETDATE(), @Usuario,
+    @CodEmp, @Cod, @Msg, GETDATE(), @Usuario,
     @TelefoneWhatsApp, @CodInstancia,
     'S', 'N', NULL,
     @Imagem, @NomeImagem, @Video, @VideoMimeType, @VideoFileName,
@@ -2224,11 +2248,12 @@ VALUES
 
                 AddCodEmp(cmdMidia);
                 cmdMidia.Parameters.AddWithValue("@Cod", ticket.Codigo);
+                cmdMidia.Parameters.Add("@Msg", SqlDbType.NVarChar, -1).Value = texto;
                 AddCodEmp(cmdMidia);
                 cmdMidia.Parameters.AddWithValue("@Usuario", usuario);
 
                 // Mídia interna não vai para o cliente (mesma regra do texto)
-                var deveEnviarMidia = deveEnviarWhatsApp && !mensagemInterna;
+                var deveEnviarMidia = deveEnviarWhatsApp && !interno;
 
                 AddCodEmp(cmdMidia);
                 cmdMidia.Parameters.Add("@TelefoneWhatsApp", SqlDbType.VarChar, 30).Value =
@@ -2242,28 +2267,28 @@ VALUES
 
                 AddCodEmp(cmdMidia);
                 cmdMidia.Parameters.Add("@StatusWhatsApp", SqlDbType.VarChar, 50).Value =
-                    mensagemInterna ? (object)"interno" : DBNull.Value;
+                    interno ? (object)"interno" : DBNull.Value;
 
                 AddCodEmp(cmdMidia);
                 cmdMidia.Parameters.Add("@Interno", SqlDbType.Char, 1).Value =
-                    mensagemInterna ? "S" : "N";
+                    interno ? "S" : "N";
 
                 AddCodEmp(cmdMidia);
-                cmdMidia.Parameters.Add("@Imagem", SqlDbType.VarBinary, -1).Value = temImagem ? imagemBytes! : DBNull.Value;
+                cmdMidia.Parameters.Add("@Imagem", SqlDbType.VarBinary, -1).Value = comImagem ? imagemBytes! : DBNull.Value;
                 AddCodEmp(cmdMidia);
-                cmdMidia.Parameters.Add("@NomeImagem", SqlDbType.NVarChar, 255).Value = temImagem ? nomeImagem! : DBNull.Value;
+                cmdMidia.Parameters.Add("@NomeImagem", SqlDbType.NVarChar, 255).Value = comImagem ? nomeImagem! : DBNull.Value;
                 AddCodEmp(cmdMidia);
-                cmdMidia.Parameters.Add("@Video", SqlDbType.VarBinary, -1).Value = temVideo ? videoBytes! : DBNull.Value;
+                cmdMidia.Parameters.Add("@Video", SqlDbType.VarBinary, -1).Value = comVideo ? videoBytes! : DBNull.Value;
                 AddCodEmp(cmdMidia);
-                cmdMidia.Parameters.Add("@VideoMimeType", SqlDbType.VarChar, 200).Value = temVideo ? videoMimeType! : DBNull.Value;
+                cmdMidia.Parameters.Add("@VideoMimeType", SqlDbType.VarChar, 200).Value = comVideo ? videoMimeType! : DBNull.Value;
                 AddCodEmp(cmdMidia);
-                cmdMidia.Parameters.Add("@VideoFileName", SqlDbType.VarChar, 255).Value = temVideo ? videoFileName! : DBNull.Value;
+                cmdMidia.Parameters.Add("@VideoFileName", SqlDbType.VarChar, 255).Value = comVideo ? videoFileName! : DBNull.Value;
                 AddCodEmp(cmdMidia);
-                cmdMidia.Parameters.Add("@Audio", SqlDbType.VarBinary, -1).Value = temAudio ? audioBytes! : DBNull.Value;
+                cmdMidia.Parameters.Add("@Audio", SqlDbType.VarBinary, -1).Value = comAudio ? audioBytes! : DBNull.Value;
                 AddCodEmp(cmdMidia);
-                cmdMidia.Parameters.Add("@AudioMimeType", SqlDbType.VarChar, 200).Value = temAudio ? audioMimeType! : DBNull.Value;
+                cmdMidia.Parameters.Add("@AudioMimeType", SqlDbType.VarChar, 200).Value = comAudio ? audioMimeType! : DBNull.Value;
                 AddCodEmp(cmdMidia);
-                cmdMidia.Parameters.Add("@AudioFileName", SqlDbType.VarChar, 255).Value = temAudio ? audioFileName! : DBNull.Value;
+                cmdMidia.Parameters.Add("@AudioFileName", SqlDbType.VarChar, 255).Value = comAudio ? audioFileName! : DBNull.Value;
 
                 await cmdMidia.ExecuteNonQueryAsync();
             }
@@ -3676,12 +3701,15 @@ WHERE Codigo = @Id AND CodEmp = @CodEmp", conn);
             return (true, "Ticket salvo com sucesso.");
         }
 
-        public async Task<(int Total, int UltimoCodigo)> ResumoHistoricoAsync(int id)
+        public async Task<(int Total, int UltimoCodigo, int Edicoes)> ResumoHistoricoAsync(int id)
         {
             using var con = new SqlConnection(_conn);
             await con.OpenAsync();
+            // Edicoes: muda quando o cliente edita, apaga ou reage a uma mensagem que já está na tela
             using var cmd = new SqlCommand(@"
-        SELECT COUNT(1), ISNULL(MAX(Codigo),0)
+        SELECT COUNT(1), ISNULL(MAX(Codigo),0),
+               ISNULL(CHECKSUM_AGG(CASE WHEN Alterado = 'S' OR MensagemExcluida = 'S' OR ReacaoCliente IS NOT NULL
+                                        THEN CHECKSUM(Codigo, Alterado, MensagemExcluida, ReacaoCliente, DATALENGTH(Anotacao), Anotacao) END), 0)
         FROM TicketChamadoD
         WHERE CodEmp = @CodEmp
           AND CodTicketChamadoC = @Id
@@ -3690,7 +3718,27 @@ WHERE Codigo = @Id AND CodEmp = @CodEmp", conn);
             cmd.Parameters.AddWithValue("@Id", id);
             using var rd = await cmd.ExecuteReaderAsync();
             await rd.ReadAsync();
-            return (rd.GetInt32(0), rd.GetInt32(1));
+            return (rd.GetInt32(0), rd.GetInt32(1), rd.GetInt32(2));
+        }
+
+        /// <summary>Mensagens editadas/apagadas/com reação do ticket (só o necessário para atualizar a tela aberta).</summary>
+        public async Task<List<(int Codigo, string Anotacao, string Alterado, string MensagemExcluida, string ReacaoCliente)>> BuscarEdicoesHistoricoAsync(int id)
+        {
+            var lista = new List<(int, string, string, string, string)>();
+            using var con = new SqlConnection(_conn);
+            await con.OpenAsync();
+            using var cmd = new SqlCommand(@"
+        SELECT Codigo, ISNULL(Anotacao,''), ISNULL(Alterado,'N'), ISNULL(MensagemExcluida,'N'), ISNULL(ReacaoCliente,'')
+        FROM TicketChamadoD
+        WHERE CodEmp = @CodEmp
+          AND CodTicketChamadoC = @Id
+          AND (Alterado = 'S' OR MensagemExcluida = 'S' OR ReacaoCliente IS NOT NULL)", con);
+            AddCodEmp(cmd);
+            cmd.Parameters.AddWithValue("@Id", id);
+            using var rd = await cmd.ExecuteReaderAsync();
+            while (await rd.ReadAsync())
+                lista.Add((rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetString(4)));
+            return lista;
         }
 
         public async Task MarcarLidoNoWhatsAppAsync(int codTicket, int codInstancia)

@@ -86,6 +86,9 @@ public sealed class VideoBibliotecaService
     private readonly string _conn;
     private readonly string _pasta;
     private readonly string? _ffmpegConfig;
+    private readonly string _urlPublica;
+    private readonly int _diasLinkAssistir;
+    private readonly long _limiteWhatsAppBytes;
     private readonly ConcurrentDictionary<string, Upload> _uploads = new();
     private readonly ConcurrentDictionary<int, EdicaoEstado> _edicoes = new();
     private static readonly string Servidor = Environment.MachineName.Length > 60 ? Environment.MachineName[..60] : Environment.MachineName;
@@ -97,6 +100,9 @@ public sealed class VideoBibliotecaService
         var uploads = cfg["Uploads:PastaFisica"] ?? @"C:\FTP\Site\Help\uploads";
         _pasta = Path.GetFullPath(cfg["Videos:PastaFisica"] ?? Path.Combine(uploads, "videos"));
         _ffmpegConfig = cfg["Videos:Ffmpeg"];
+        _urlPublica = (cfg["App:BaseUrl"] ?? "https://help.evoluttech.com").TrimEnd('/');
+        _diasLinkAssistir = int.TryParse(cfg["Videos:DiasLinkAssistir"], out var dias) && dias > 0 ? dias : 0;   // 0 = não expira
+        _limiteWhatsAppBytes = (long.TryParse(cfg["Videos:LimiteWhatsAppMB"], out var mb) && mb > 0 ? mb : 40) * 1024 * 1024;
         _ = Task.Run(Limpar);
     }
 
@@ -445,7 +451,7 @@ UPDATE dbo.HelpVideo SET Arquivo=@a, Mime='video/mp4', TamanhoBytes=@b, DuracaoS
 
     /// <summary>Guarda na biblioteca o vídeo que acabou de ser gravado no ticket (antes ou depois de enviar).</summary>
     public async Task<int> SalvarDoTicketAsync(byte[] dados, string? mime, string? titulo, string usuario, int codEmp,
-        int codTicket, int? codCliente, string? nomeCliente)
+        int? codTicket, int? codCliente, string? nomeCliente)
     {
         if (dados is not { Length: > 0 }) throw new Aviso("O vídeo está vazio.");
         var tipo = NormalizarMime(mime);
@@ -453,8 +459,8 @@ UPDATE dbo.HelpVideo SET Arquivo=@a, Mime='video/mp4', TamanhoBytes=@b, DuracaoS
         var destino = CaminhoFisico(rel)!;
         Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
         await File.WriteAllBytesAsync(destino, dados);
-        var codigo = await InserirAsync(codEmp, titulo, rel, tipo, dados.LongLength, null, "TICKET", usuario,
-            codTicket, null, codCliente, nomeCliente);
+        var codigo = await InserirAsync(codEmp, titulo, rel, tipo, dados.LongLength, null, codTicket is > 0 ? "TICKET" : "GRAVACAO", usuario,
+            codTicket is > 0 ? codTicket : null, null, codCliente, nomeCliente);
         await ProcessarAsync(codigo, destino);
         return codigo;
     }
@@ -1013,6 +1019,45 @@ WHERE Codigo=@c AND Excluido=0", conn))
         if (nome.Length == 0) nome = "video";
         if (nome.Length > 60) nome = nome[..60];
         return (await File.ReadAllBytesAsync(fis), v.Mime, nome + Path.GetExtension(fis));
+    }
+
+    // ───────────────────────── Vídeo grande: link para assistir ─────────────────────────
+    // O BaileysHelp recebe a mídia em base64 (limite de 64 MB por envio) e o WhatsApp aceita vídeo até 64–100 MB.
+    // Acima de "Videos:LimiteWhatsAppMB" (padrão 40 MB) o cliente recebe uma mensagem com um link assinado
+    // (/assistir/{codigo}), que abre o vídeo no navegador do celular. O link não expira (o cliente pode rever quando quiser);
+    // para limitar, "Videos:DiasLinkAssistir" = quantidade de dias. Vídeo excluído da biblioteca deixa de abrir.
+
+    public long LimiteWhatsAppBytes => _limiteWhatsAppBytes;
+
+    public bool GrandeDemaisParaWhatsApp(long bytes) => bytes > _limiteWhatsAppBytes;
+
+    public string LinkAssistir(int codigo, out DateTime? validoAte)
+    {
+        validoAte = _diasLinkAssistir > 0 ? DateTime.Now.Date.AddDays(_diasLinkAssistir + 1).AddSeconds(-1) : null;
+        var x = validoAte is { } v ? new DateTimeOffset(v).ToUnixTimeSeconds() : 0;   // x=0: sem validade
+        return $"{_urlPublica}/assistir/{codigo}?x={x}&s={AssinaturaHelp.Assinar("video-assistir", $"{codigo}|{x}")}";
+    }
+
+    /// <summary>Texto que vai para o cliente no lugar do vídeo. Também deixa o vídeo em MP4 (o iPhone não toca WEBM).</summary>
+    public async Task<string> MensagemLinkAsync(int codigo, string? tituloParaCliente = null)
+    {
+        var v = await ObterAsync(codigo) ?? throw new Aviso("Vídeo não encontrado na biblioteca.");
+        GarantirMp4(v);
+        var link = LinkAssistir(codigo, out var validoAte);
+        var titulo = string.IsNullOrWhiteSpace(tituloParaCliente) ? v.Titulo : tituloParaCliente.Trim();
+        var dur = Duracao(v.DuracaoSeg);
+        return $"🎬 *{titulo}*{(dur.Length > 0 ? $" ({dur})" : "")}\n" +
+               $"Toque no link para assistir:\n{link}" +
+               (validoAte is { } ate ? $"\n\n_Link válido até {ate:dd/MM/yyyy}._" : "");
+    }
+
+    private void GarantirMp4(VideoArquivo v)
+    {
+        if (v.Mime == "video/mp4" || Ffmpeg() is null || _convertendo.ContainsKey(v.Codigo)) return;
+        var fis = CaminhoFisico(v.Caminho);
+        if (fis is null || !File.Exists(fis)) return;
+        _convertendo[v.Codigo] = DateTime.Now;
+        _ = Task.Run(() => ConverterAsync(v.Codigo, v.CodEmp, fis));
     }
 
     // ───────────────────────── Auxiliares ─────────────────────────

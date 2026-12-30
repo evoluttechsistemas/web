@@ -1,6 +1,9 @@
 ﻿// Biblioteca de vídeos do HELP: grava a tela (com áudio do computador e microfone misturados) e envia ao
 // servidor em pedaços enquanto grava, para não perder tudo se o navegador fechar. Ao finalizar pede o título.
 // Atalho: Ctrl+Shift+G inicia / finaliza. A credencial vem do MainLayout (evolutVideos.configurar).
+// No HELP Desktop o atalho é global (funciona com outro programa na frente): o aplicativo chama atalhoDesktop().
+// Com outro programa na frente, o HELP aparece como uma janelinha no meio da tela só para escolher a tela
+// (ou dar nome ao vídeo) e depois volta como estava — a pessoa continua no programa em que estava.
 window.evolutVideos = (function () {
     "use strict";
 
@@ -163,8 +166,39 @@ window.evolutVideos = (function () {
         });
     }
 
+    // Avisa o HELP Desktop (quando o HELP roda dentro dele)
+    function avisarDesktop(msg) {
+        try { window.chrome && window.chrome.webview && window.chrome.webview.postMessage(msg); } catch { }
+    }
+
+    // ── Janelinha do atalho (HELP Desktop) ──
+    // O aplicativo encolhe a janela do HELP para um quadro no meio da tela; esta camada cobre o HELP por trás,
+    // para aparecer só a escolha da tela (ou o nome do vídeo). fimCompacto avisa o aplicativo para voltar a janela.
+    let compacto = false;
+
+    function mostrarCompacto(texto) {
+        let c = document.getElementById("evv-compacto");
+        if (!c) {
+            c = document.createElement("div");
+            c.id = "evv-compacto";
+            c.style.cssText = "position:fixed;inset:0;z-index:2147482998;background:#F0FEFD;display:flex;flex-direction:column;" +
+                "align-items:center;justify-content:center;gap:6px;font-family:'Segoe UI',system-ui,sans-serif;text-align:center;padding:20px";
+            c.innerHTML = '<div style="font-size:20px;font-weight:700;color:#156494">🎥 Gravação de tela</div><div data-t style="color:#33505e;font-size:14px"></div>';
+            document.body.appendChild(c);
+        }
+        c.querySelector("[data-t]").textContent = texto || "";
+    }
+
+    function fimCompacto(estado, extra) {
+        document.getElementById("evv-compacto")?.remove();
+        compacto = false;
+        avisarDesktop(Object.assign({ type: "gravacao", estado }, extra || {}));
+    }
+
     // ── Gravar ──
-    async function iniciar() {
+    // opcoes.deFora: atalho do HELP Desktop apertado com outro programa na frente — sugere "Tela inteira"
+    // e, quando a gravação começa, o aplicativo minimiza o HELP (a pessoa volta ao que estava fazendo)
+    async function iniciar(opcoes) {
         if (st) { toast("Já existe uma gravação em andamento.", "warning"); return false; }
         if (!cred) { toast("Aguarde o HELP terminar de carregar e tente de novo.", "warning"); return false; }
         if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
@@ -174,8 +208,16 @@ window.evolutVideos = (function () {
 
         let tela, mic = null;
         try {
-            tela = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 } }, audio: true });
-        } catch {
+            const video = { frameRate: { ideal: 30, max: 30 } };
+            if (opcoes && opcoes.deFora) video.displaySurface = "monitor";
+            tela = await navigator.mediaDevices.getDisplayMedia({ video, audio: true });
+        } catch (e) {
+            // Chamado pelo atalho do HELP Desktop e o navegador não aceitou abrir a escolha da tela sem um clique:
+            // mostra um botão — o clique da pessoa libera a escolha.
+            if (e && e.name === "InvalidStateError" && opcoes && opcoes.deFora && !opcoes.cliqueFeito) {
+                pedirClique(opcoes);
+                return "clique";
+            }
             return false; // cancelou a escolha da tela
         }
         try {
@@ -223,7 +265,44 @@ window.evolutVideos = (function () {
         montarBarra();
         window.addEventListener("beforeunload", avisoSaida);
         toast("🎥 Gravando a tela. Ctrl+Shift+G ou Finalizar para terminar.", "success");
+        fimCompacto("iniciada");
         return true;
+    }
+
+    function pedirClique(opcoes) {
+        css();
+        document.getElementById("evv-clique")?.remove();
+        const fundo = document.createElement("div");
+        fundo.id = "evv-clique";
+        fundo.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:rgba(9,40,60,.45);display:flex;align-items:center;justify-content:center";
+        fundo.innerHTML = `
+            <div style="background:#F0FEFD;border:2px solid #0196AA;border-radius:16px;padding:22px 24px;max-width:360px;text-align:center;
+                        box-shadow:0 14px 40px rgba(9,40,60,.35);font-family:inherit">
+              <div style="font-size:17px;font-weight:700;color:#156494;margin-bottom:6px">🎥 Gravar a tela</div>
+              <div style="color:#33505e;font-size:14px;margin-bottom:16px">Clique para escolher a tela que vai ser gravada.</div>
+              <button data-a="ok" style="background:#0196AA;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer;font-size:14px">Escolher a tela</button>
+              <button data-a="nao" style="background:transparent;color:#156494;border:0;padding:10px 12px;cursor:pointer;font-size:14px">Cancelar</button>
+            </div>`;
+        fundo.addEventListener("click", async ev => {
+            const a = ev.target.closest("button")?.dataset.a;
+            if (!a && ev.target !== fundo) return;
+            fundo.remove();
+            if (a === "ok" && await iniciar(Object.assign({}, opcoes, { cliqueFeito: true })) === true) return;
+            fimCompacto("nao-iniciada");
+        });
+        document.body.appendChild(fundo);
+        fundo.querySelector('[data-a="ok"]').focus();
+    }
+
+    // Atalho global do HELP Desktop. deFora = o atalho foi apertado com outro programa na frente
+    // (o aplicativo já trouxe o HELP para a frente, para escolher a tela ou dar nome ao vídeo).
+    async function atalhoDesktop(deFora) {
+        compacto = !!deFora;
+        if (compacto) mostrarCompacto(st ? "Salvando a gravação…" : "Escolha o que vai ser gravado.");
+        if (st) return finalizar();
+        let r = false;
+        try { r = await iniciar({ deFora: compacto }); }
+        finally { if (r === false) fimCompacto("nao-iniciada"); }   // cancelou ou deu erro: a janela volta como estava
     }
 
     function avisoSaida(e) {
@@ -275,6 +354,7 @@ window.evolutVideos = (function () {
         window.removeEventListener("beforeunload", avisoSaida);
         try { cred && await fetch(`/api/videos/gravacao/${atual.id}/cancelar`, { method: "POST", headers: headers() }); } catch { }
         toast("Gravação descartada.", "warning");
+        fimCompacto("descartada");
     }
 
     async function finalizar() {
@@ -290,6 +370,7 @@ window.evolutVideos = (function () {
             window.removeEventListener("beforeunload", avisoSaida);
             try { await fetch(`/api/videos/gravacao/${atual.id}/cancelar`, { method: "POST", headers: headers() }); } catch { }
             toast("Gravação descartada.", "warning");
+            fimCompacto("descartada");
         }
     }
 
@@ -339,10 +420,12 @@ window.evolutVideos = (function () {
                     st = null;
                     window.removeEventListener("beforeunload", avisoSaida);
                     if (comEdicao && r.podeEditar) {
+                        fimCompacto("finalizada", { editar: true });   // o editor precisa da janela inteira
                         const res = await editar({ codigo: r.codigo, link: r.link, titulo: inp.value.trim(), duracao: segundos });
                         toast(res && res.editado ? "✅ Vídeo editado e salvo na biblioteca." : "✅ Vídeo salvo na biblioteca (sem edição).", "success");
                     } else {
                         toast("✅ Vídeo salvo na biblioteca.", "success");
+                        fimCompacto("finalizada");
                     }
                     if (pagina) { try { await pagina.invokeMethodAsync("VideoSalvo", r.codigo); } catch { } }
                     resolve(inp.value.trim());
@@ -539,6 +622,7 @@ window.evolutVideos = (function () {
         editar,
         iniciar,
         finalizar,
+        atalhoDesktop,
         gravando: () => !!st,
         enviarArquivos,
         escolherArquivos: () => {

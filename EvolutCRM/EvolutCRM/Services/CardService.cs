@@ -995,7 +995,8 @@ ORDER BY DataAgendamento DESC, HoraAgendamento DESC";
        CASE WHEN Imagem IS NOT NULL THEN 1 ELSE 0 END AS TemImagem,
        CASE WHEN Audio IS NOT NULL THEN 1 ELSE 0 END AS TemAudio,
        AudioMimeType, Alterado, MensagemExcluida, Usuario,
-       TranscricaoAudio, AudioTranscrito
+       TranscricaoAudio, AudioTranscrito,
+       ISNULL(ReacaoCliente, '') AS ReacaoCliente
 FROM CRMAnotacao
 WHERE CodCRMC = @CodCRMC
 ORDER BY Codigo DESC";
@@ -1029,6 +1030,7 @@ ORDER BY Codigo DESC";
                     Usuario = rd["Usuario"]?.ToString() ?? "",
                     TranscricaoAudio = rd["TranscricaoAudio"] == DBNull.Value ? "" : rd["TranscricaoAudio"]?.ToString() ?? "",
                     AudioTranscrito = rd["AudioTranscrito"] == DBNull.Value ? "N" : rd["AudioTranscrito"]?.ToString() ?? "N",
+                    ReacaoCliente = rd["ReacaoCliente"]?.ToString() ?? "",
                     TemImagem = temImagem,
                     ImagemBytes = null,
                     CaminhoImagem = temImagem
@@ -1053,7 +1055,7 @@ ORDER BY Codigo DESC";
 SELECT COUNT(*),
        ISNULL(MAX(Codigo), 0),
        ISNULL(CHECKSUM_AGG(CHECKSUM(Codigo, StatusWhatsApp, Alterado, MensagemExcluida, AudioTranscrito,
-                                    DATALENGTH(Anotacao), DATALENGTH(TranscricaoAudio))), 0)
+                                    DATALENGTH(Anotacao), DATALENGTH(TranscricaoAudio), ReacaoCliente)), 0)
 FROM CRMAnotacao
 WHERE CodCRMC = @CodCRMC";
 

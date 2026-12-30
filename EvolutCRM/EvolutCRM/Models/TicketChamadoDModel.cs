@@ -36,6 +36,9 @@ namespace EvolutCRM.Models
 
         public string Alterado { get; set; } = "N";
         public bool FoiAlterado => Alterado == "S";
+
+        // Reação que o cliente deu nesta mensagem pelo WhatsApp (👍, ❤️...). Vazio = sem reação.
+        public string ReacaoCliente { get; set; } = "";
         public string TranscricaoAudio { get; set; } = "";
 
         public string VideoUrl { get; set; } = "";

@@ -67,6 +67,8 @@
         public string AudioMimeType { get; set; }
         public string Alterado { get; set; }
         public string MensagemExcluida { get; set; }
+        // Reação que o cliente deu nesta mensagem pelo WhatsApp (👍, ❤️...). Vazio = sem reação.
+        public string ReacaoCliente { get; set; } = "";
         public bool IsNova { get; set; } = false;
         public string Usuario { get; set; }
         public int ScoreTemperatura { get; set; }

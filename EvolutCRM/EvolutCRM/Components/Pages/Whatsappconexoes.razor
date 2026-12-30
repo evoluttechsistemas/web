@@ -563,6 +563,12 @@
                             @if (!Ligacao.ServicoConectado)
                             {
                                 <small class="erro">O serviço de ligações (HelpLigacao) está fora do ar no servidor.</small>
+                                <div class="wa-ligacao-acoes">
+                                    <button class="btn-conectar" disabled="@(ProcessandoLigacao || Ligacao.Reiniciando)" @onclick="ReiniciarServicoLigacaoAsync"
+                                            title="Inicia de novo o serviço HelpLigacao no servidor">
+                                        @(Ligacao.Reiniciando ? "🔄 Iniciando…" : "🔄 Iniciar serviço de ligações")
+                                    </button>
+                                </div>
                             }
                             else if (sl is null)
                             {
@@ -605,6 +611,13 @@
                                     @if (sl is not null)
                                     {
                                         <button class="btn-desconectar" disabled="@ProcessandoLigacao" @onclick="@(() => DesativarLigacaoAsync(inst))">Desativar ligações</button>
+                                    }
+                                    @if (sl is not null && sl.Status != "conectado")
+                                    {
+                                        <button class="btn-conectar" disabled="@(ProcessandoLigacao || Ligacao.Reiniciando)" @onclick="ReiniciarServicoLigacaoAsync"
+                                                title="Reinicia o serviço de ligações no servidor (vale para todos os números)">
+                                            @(Ligacao.Reiniciando ? "🔄 Reiniciando…" : "🔄 Reconectar")
+                                        </button>
                                     }
                                 </div>
                             }
@@ -1032,6 +1045,25 @@
             var erro = await Ligacao.AtivarSessaoAsync(inst.Codigo, inst.Nome);
             Sucesso = erro.Length == 0;
             Mensagem = Sucesso ? $"Ligações de {inst.Nome}: leia o QR que vai aparecer no cartão com o celular desse número." : erro;
+        }
+        finally { ProcessandoLigacao = false; }
+    }
+
+    // Mesmo botão de "Iniciar serviço" do BaileysHelp, para o HelpLigacao (reinicia o serviço do Windows)
+    private async Task ReiniciarServicoLigacaoAsync()
+    {
+        if (Ligacao.ServicoConectado && Ligacao.Sessoes.Any(s => s.EmLigacao) &&
+            !await JS.InvokeAsync<bool>("confirm", "Há ligação em andamento. Reiniciar o serviço de ligações derruba essa ligação. Continuar?"))
+            return;
+        ProcessandoLigacao = true;
+        Mensagem = "Reiniciando o serviço de ligações…";
+        Sucesso = true;
+        StateHasChanged();
+        try
+        {
+            var erro = await Ligacao.ReiniciarServicoAsync(UserState.CurrentUser ?? "");
+            Sucesso = erro.Length == 0;
+            Mensagem = Sucesso ? "Serviço de ligações reiniciado. Os números reconectam em alguns segundos." : erro;
         }
         finally { ProcessandoLigacao = false; }
     }

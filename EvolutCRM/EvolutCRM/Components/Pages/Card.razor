@@ -1227,6 +1227,21 @@ input, select, textarea {
     font-style: italic;
 }
 
+/* Reação do cliente pelo WhatsApp (👍, ❤️...) */
+.msg-reacao-cliente {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #F0FEFD;
+    border: 1px solid rgba(1, 150, 170, .35);
+    box-shadow: 0 1px 2px rgba(21, 100, 148, .12);
+    font-size: 14px;
+    line-height: 20px;
+    width: fit-content;
+}
+
 .msg-status-whats {
     margin-top: 4px !important;
     font-size: 9px !important;
@@ -2971,6 +2986,10 @@ textarea[id^="obsAnotacao_"] {
                                     <div class="msg-editada-label">✏️ editada</div>
                                 }
                             }
+                            @if (!string.IsNullOrEmpty(anot.ReacaoCliente))
+                            {
+                                <div class="msg-reacao-cliente" title="Reação do cliente">@anot.ReacaoCliente</div>
+                            }
 
                             @if (PodeEditarCRM && !editandoEstaMensagem)
                             {
@@ -3859,7 +3878,10 @@ textarea[id^="obsAnotacao_"] {
         VideoGravado = a.Value.Dados;
         VideoGravadoMime = a.Value.Mime;
         VideoGravadoNome = a.Value.Nome;
-        await JS.InvokeVoidAsync("crmToast", $"🎬 Vídeo anexado à mensagem ({VideoBibliotecaService.Tamanho(a.Value.Dados.LongLength)}). Confira e envie.", "success");
+        _videoGravadoCodBib = codigo;
+        var grande = VideoBib.GrandeDemaisParaWhatsApp(a.Value.Dados.LongLength)
+            ? " Como é grande para o WhatsApp, o cliente vai receber um link para assistir." : "";
+        await JS.InvokeVoidAsync("crmToast", $"🎬 Vídeo anexado à mensagem ({VideoBibliotecaService.Tamanho(a.Value.Dados.LongLength)}).{grande} Confira e envie.", "success");
         StateHasChanged();
     }
 
@@ -3918,6 +3940,7 @@ textarea[id^="obsAnotacao_"] {
 
     private bool GravandoTela = false;
     private byte[]? VideoGravado;
+    private int? _videoGravadoCodBib;   // código na biblioteca do vídeo anexado (para mandar o link quando for grande)
     private string VideoGravadoNome = "";
     private string VideoGravadoMime = "";
 
@@ -4226,7 +4249,7 @@ textarea[id^="obsAnotacao_"] {
         return string.Join("|", lista
             .Where(a => !a.IsNova)
             .OrderBy(a => a.Codigo)
-            .Select(a => $"{a.Codigo}:{a.StatusWhatsApp}:{a.Alterado}:{a.MensagemExcluida}:{a.AudioTranscrito}:{(a.Texto ?? "").Length}"));
+            .Select(a => $"{a.Codigo}:{a.StatusWhatsApp}:{a.Alterado}:{a.MensagemExcluida}:{a.AudioTranscrito}:{(a.Texto ?? "").Length}:{a.ReacaoCliente}"));
     }
 
     private async Task RecarregarAnotacoes()
@@ -4576,13 +4599,26 @@ textarea[id^="obsAnotacao_"] {
                 novas.Add(msgAudio);
             }
 
-            // 3) Gravação de tela vai como arquivo de vídeo
+            // 3) Gravação de tela vai como arquivo de vídeo.
+            //    Grande demais para o WhatsApp: o vídeo fica só no histórico (interno) e o cliente recebe um link para assistir.
             if (VideoGravado != null)
             {
-                var msgVideo = CriarAnotacao("");
+                var porLink = !MensagemInterna && VideoBib.GrandeDemaisParaWhatsApp(VideoGravado.LongLength);
+                var msgVideo = CriarAnotacao(porLink ? "🎬 Vídeo grande para o WhatsApp: o cliente recebeu o link para assistir." : "");
                 msgVideo.ImagemBytes = VideoGravado;
                 msgVideo.NomeImagem = VideoGravadoNome;
                 novas.Add(msgVideo);
+                if (porLink)
+                {
+                    msgVideo.StatusWhatsApp = "interno";
+                    var veioDaBiblioteca = _videoGravadoCodBib.HasValue;
+                    _videoGravadoCodBib ??= await VideoBib.SalvarDoTicketAsync(VideoGravado, VideoGravadoMime,
+                        $"Comercial - {(cardModel.Descricao ?? "").Trim()}".Trim(' ', '-'),
+                        (UserState.CurrentUser ?? "").Trim().ToUpperInvariant(), UserState.CurrentCompanyId,
+                        null, null, cardModel.Descricao);
+                    novas.Add(CriarAnotacao(await VideoBib.MensagemLinkAsync(_videoGravadoCodBib.Value,
+                        veioDaBiblioteca ? null : "Vídeo do atendimento")));
+                }
             }
 
             // 4) Só agenda, sem conteúdo: registra uma nota interna no histórico
@@ -4879,6 +4915,7 @@ textarea[id^="obsAnotacao_"] {
 
             VideoGravado = Convert.FromBase64String(retorno.Base64);
             VideoGravadoMime = retorno.MimeType;
+            _videoGravadoCodBib = null;
             VideoGravadoNome = string.IsNullOrWhiteSpace(retorno.FileName)
                 ? $"gravacao_{DateTime.Now:yyyyMMddHHmmss}.webm"
                 : retorno.FileName;
@@ -4895,6 +4932,7 @@ textarea[id^="obsAnotacao_"] {
 
     private void RemoverVideoGravado()
     {
+        _videoGravadoCodBib = null;
         VideoGravado = null;
         VideoGravadoNome = "";
         VideoGravadoMime = "";

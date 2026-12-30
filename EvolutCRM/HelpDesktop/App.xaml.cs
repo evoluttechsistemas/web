@@ -21,9 +21,18 @@ namespace HelpDesktop
         /// <summary>Link evoluthelp:// com que o programa foi aberto (a janela abre direto nele).</summary>
         internal static string? LinkInicial { get; private set; }
 
+        /// <summary>
+        /// Endereço do HELP. Padrão: produção. Para testes: --url=https://localhost:7279/ (só http/https).
+        /// </summary>
+        internal static string UrlHelp { get; private set; } = "https://help.evoluttech.com/";
+
         protected override void OnStartup(StartupEventArgs e)
         {
             var link = e.Args.FirstOrDefault(a => a.StartsWith("evoluthelp:", StringComparison.OrdinalIgnoreCase));
+
+            var url = e.Args.FirstOrDefault(a => a.StartsWith("--url=", StringComparison.OrdinalIgnoreCase))?["--url=".Length..].Trim();
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+                UrlHelp = uri.GetLeftPart(UriPartial.Authority) + "/";
 
             _mutex = new Mutex(true, NomeMutex, out var primeiraInstancia);
 

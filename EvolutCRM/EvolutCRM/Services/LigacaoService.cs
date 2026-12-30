@@ -38,12 +38,15 @@ public class LigacaoService : BackgroundService
     private readonly SemaphoreSlim _envio = new(1, 1);
     private ClientWebSocket? _ws;
     private bool _avisouDesligado;
+    private readonly string _nomeServico;
+    private readonly SemaphoreSlim _reinicio = new(1, 1);
 
     public LigacaoService(IConfiguration cfg)
     {
         _conn = cfg.GetConnectionString("Connection")!;
         _url = (cfg["Ligacao:Url"] ?? "ws://127.0.0.1:3340").TrimEnd('/');
         _token = cfg["Ligacao:Token"] ?? "";
+        _nomeServico = (cfg["Ligacao:ServicoWindows"] ?? "HelpLigacao").Trim();
         Habilitado = !string.IsNullOrWhiteSpace(_token) &&
                      !string.Equals(cfg["Ligacao:Habilitado"], "false", StringComparison.OrdinalIgnoreCase);
     }
@@ -54,6 +57,81 @@ public class LigacaoService : BackgroundService
     public bool ServicoConectado { get; private set; }
 
     public event Action<LigacaoEvento>? OnEvento;
+
+    // ============================================================ serviço do Windows (botão na tela Conexões)
+
+    /// <summary>Reinício do serviço em andamento (a tela mostra "Reiniciando…").</summary>
+    public bool Reiniciando => _reinicio.CurrentCount == 0;
+
+    /// <summary>
+    /// Para e sobe de novo o serviço do Windows do HelpLigacao (mesmo esquema do BaileysHelp: sc.exe),
+    /// e espera o HELP reconectar nele. Precisa da permissão do pool do IIS no serviço (sc sdset), como no BaileysHelp.
+    /// Devolve "" quando deu certo ou o motivo do problema.
+    /// </summary>
+    public async Task<string> ReiniciarServicoAsync(string usuario)
+    {
+        if (!await _reinicio.WaitAsync(0)) return "O serviço de ligações já está sendo reiniciado.";
+        try
+        {
+            LogHelper.Log($"[LIGACAO] {usuario} pediu para reiniciar o serviço {_nomeServico}.");
+            var consulta = Sc($"query \"{_nomeServico}\"");
+            if (consulta.Contains("1060")) return $"O serviço \"{_nomeServico}\" não existe neste servidor.";
+            if (SemPermissao(consulta)) return SemPermissaoMsg;
+
+            if (!consulta.Contains("STOPPED"))
+            {
+                var parada = Sc($"stop \"{_nomeServico}\"");
+                if (SemPermissao(parada)) return SemPermissaoMsg;
+                for (var i = 0; i < 30 && !Sc($"query \"{_nomeServico}\"").Contains("STOPPED"); i++) await Task.Delay(1000);
+            }
+
+            var inicio = Sc($"start \"{_nomeServico}\"");
+            if (SemPermissao(inicio)) return SemPermissaoMsg;
+
+            // O HELP reconecta sozinho em até 5 s depois que o serviço sobe
+            for (var i = 0; i < 45; i++)
+            {
+                await Task.Delay(1000);
+                if (ServicoConectado)
+                {
+                    LogHelper.Log($"[LIGACAO] Serviço {_nomeServico} reiniciado por {usuario}.");
+                    return "";
+                }
+            }
+            return $"O serviço foi iniciado mas ainda não respondeu. Se continuar fora do ar, veja o log em C:\\HelpLigacao\\logs.";
+        }
+        catch (Exception ex)
+        {
+            LogHelper.Log($"[LIGACAO] Falha ao reiniciar o serviço {_nomeServico}: {ex.Message}");
+            return "Não foi possível reiniciar o serviço de ligações: " + ex.Message;
+        }
+        finally
+        {
+            _reinicio.Release();
+            Notificar("servico");
+        }
+    }
+
+    private const string SemPermissaoMsg =
+        "O HELP não tem permissão para reiniciar o serviço de ligações no Windows (é a mesma permissão já dada ao BaileysHelp).";
+
+    private static bool SemPermissao(string saida) =>
+        System.Text.RegularExpressions.Regex.IsMatch(saida, @"(FAILED|FALHA)\s+5:", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static string Sc(string argumentos)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("sc", argumentos)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        var saida = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+        if (!p.WaitForExit(10000)) try { p.Kill(); } catch { }
+        return saida;
+    }
 
     // ============================================================ consultas para as telas
 

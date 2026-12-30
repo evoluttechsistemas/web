@@ -1235,6 +1235,21 @@ input, select, textarea {
     font-style: italic;
 }
 
+/* Reação do cliente pelo WhatsApp (👍, ❤️...) */
+.msg-reacao-cliente {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #F0FEFD;
+    border: 1px solid rgba(1, 150, 170, .35);
+    box-shadow: 0 1px 2px rgba(21, 100, 148, .12);
+    font-size: 14px;
+    line-height: 20px;
+    width: fit-content;
+}
+
 .msg-status-whats {
     margin-top: 4px !important;
     font-size: 9px !important;
@@ -3521,6 +3536,10 @@ else
                                         <div class="msg-editada-label">✏️ editada</div>
                                     }
                                 }
+                                @if (!string.IsNullOrEmpty(h.ReacaoCliente))
+                                {
+                                    <div class="msg-reacao-cliente" title="Reação do cliente">@h.ReacaoCliente</div>
+                                }
 
                                 @if ((podeEditarMensagem && !editandoEstaMensagem) || podeExcluirMensagem)
                                 {
@@ -5678,6 +5697,7 @@ private bool _finalizandoViaF2ComInsight = false;
     private byte[]? VideoGravado;
     private string VideoGravadoNome = "";
     private string VideoGravadoMime = "";
+    private int? _videoGravadoCodBib;   // código na biblioteca do vídeo anexado (para mandar o link quando for grande)
 
     // ── Biblioteca de vídeos ──
     private bool _bibVisivel, _bibSalvando, _bibGravadoSalvo;
@@ -5734,8 +5754,11 @@ private bool _finalizandoViaF2ComInsight = false;
         VideoGravado = a.Value.Dados;
         VideoGravadoMime = a.Value.Mime;
         VideoGravadoNome = a.Value.Nome;
+        _videoGravadoCodBib = codigo;
         _bibGravadoSalvo = true;   // já está na biblioteca
-        await JS.InvokeVoidAsync("crmToast", $"🎬 Vídeo anexado à mensagem ({VideoBibliotecaService.Tamanho(a.Value.Dados.LongLength)}). Confira e envie.", "success");
+        var grande = VideoBib.GrandeDemaisParaWhatsApp(a.Value.Dados.LongLength)
+            ? " Como é grande para o WhatsApp, o cliente vai receber um link para assistir." : "";
+        await JS.InvokeVoidAsync("crmToast", $"🎬 Vídeo anexado à mensagem ({VideoBibliotecaService.Tamanho(a.Value.Dados.LongLength)}).{grande} Confira e envie.", "success");
         StateHasChanged();
     }
 
@@ -5750,6 +5773,30 @@ private bool _finalizandoViaF2ComInsight = false;
     }
 
     private sealed record ResultadoEdicaoVideo(bool Editado, int Codigo);
+
+    /// <summary>
+    /// Vídeo grande demais para o WhatsApp: o cliente recebe um link para assistir no navegador.
+    /// O TicketService só chama quando a mensagem vai mesmo para o WhatsApp (não interna, ticket com WhatsApp).
+    /// Vídeo que ainda não está na biblioteca é guardado lá (o link aponta para o arquivo da biblioteca).
+    /// </summary>
+    private Func<Task<string>>? MensagemLinkVideoGrande()
+    {
+        if (VideoGravado is not { } dados || TicketAtual is not { } ticket || !VideoBib.GrandeDemaisParaWhatsApp(dados.LongLength))
+            return null;
+        var mime = VideoGravadoMime;
+        var titulo = TituloPadraoBiblioteca();
+        var veioDaBiblioteca = _videoGravadoCodBib.HasValue;
+        return async () =>
+        {
+            int? codCliente = ticket.CodCliente > 0 ? ticket.CodCliente : null;
+            var codigo = _videoGravadoCodBib ?? await VideoBib.SalvarDoTicketAsync(dados, mime, titulo,
+                (UserState.CurrentUser ?? "").Trim().ToUpperInvariant(), UserState.CurrentCompanyId, ticket.Codigo, codCliente,
+                string.IsNullOrWhiteSpace(ticket.ApelidoCliente) ? ticket.NomeCliente : ticket.ApelidoCliente);
+            _videoGravadoCodBib = codigo;
+            // Vídeo gravado agora: o título da biblioteca é interno ("Ticket #..."), para o cliente vai um nome neutro
+            return await VideoBib.MensagemLinkAsync(codigo, veioDaBiblioteca ? null : "Vídeo do atendimento");
+        };
+    }
 
     private async Task SalvarNaBiblioteca(bool editar)
     {
@@ -5774,6 +5821,7 @@ private bool _finalizandoViaF2ComInsight = false;
                 codigoVideo = await VideoBib.SalvarDoTicketAsync(VideoGravado, VideoGravadoMime, _bibTitulo, usuario, UserState.CurrentCompanyId,
                     TicketAtual.Codigo, codCliente, cliente);
                 _bibGravadoSalvo = true;
+                _videoGravadoCodBib = codigoVideo;
             }
             _bibVisivel = false;
             _bibSalvando = false;
@@ -5799,6 +5847,7 @@ private bool _finalizandoViaF2ComInsight = false;
                 VideoGravado = editado.Dados;
                 VideoGravadoMime = editado.Mime;
                 VideoGravadoNome = editado.Nome;
+                _videoGravadoCodBib = codEditado;
                 await JS.InvokeVoidAsync("crmToast", "✂ Vídeo editado: salvo na biblioteca e já anexado à mensagem.", "success");
             }
             else
@@ -6296,6 +6345,7 @@ private bool _finalizandoViaF2ComInsight = false;
     private void RemoverVideoGravado()
     {
         _bibGravadoSalvo = false;
+        _videoGravadoCodBib = null;
         VideoGravado = null;
         VideoGravadoNome = "";
         VideoGravadoMime = "";
@@ -6326,6 +6376,7 @@ private bool _finalizandoViaF2ComInsight = false;
             VideoGravado = Convert.FromBase64String(retorno.Base64);
             VideoGravadoNome = retorno.FileName;
             VideoGravadoMime = retorno.MimeType;
+            _videoGravadoCodBib = null;
 
             GravandoTela = false;
             _bibGravadoSalvo = false;
@@ -6879,6 +6930,27 @@ private bool _finalizandoViaF2ComInsight = false;
         bool historicoMudou = resumo.UltimoCodigo != _ultimoCodigoHistorico
                            || resumo.Total != Historico.Count;
 
+        // Cliente editou, apagou ou reagiu a uma mensagem que já está na tela: troca só o texto, sem recarregar a conversa
+        if (resumo.Edicoes != _assinaturaEdicoes)
+        {
+            _assinaturaEdicoes = resumo.Edicoes;
+            bool trocou = false;
+            foreach (var ed in await TicketService.BuscarEdicoesHistoricoAsync(id))
+            {
+                var msgEd = Historico.FirstOrDefault(x => x.Codigo == ed.Codigo);
+                if (msgEd == null || (msgEd.Anotacao == ed.Anotacao && msgEd.Alterado == ed.Alterado
+                                      && msgEd.MensagemExcluida == ed.MensagemExcluida && msgEd.ReacaoCliente == ed.ReacaoCliente))
+                    continue;
+                msgEd.Anotacao = ed.Anotacao;
+                msgEd.Alterado = ed.Alterado;
+                msgEd.MensagemExcluida = ed.MensagemExcluida;
+                msgEd.ReacaoCliente = ed.ReacaoCliente;
+                trocou = true;
+            }
+            if (trocou && !historicoMudou)
+                await InvokeAsync(StateHasChanged);
+        }
+
         // ── Passo 2: se não mudou nada, para aqui — zero queries adicionais ──
         if (!historicoMudou)
         {
@@ -7261,7 +7333,8 @@ private bool _finalizandoViaF2ComInsight = false;
                 DataHoraAgenda,
                 NotificarAgenda,
                 MensagemRespondida,
-                MensagemInterna
+                MensagemInterna,
+                MensagemLinkVideoGrande()
             );
 
             if (!result.Sucesso)
@@ -9324,6 +9397,7 @@ CodTipo == 5 ? NomeWhatsApp : null
     }
 
     private int _ultimoCodigoHistorico = 0;
+    private int _assinaturaEdicoes = 0;   // muda quando o cliente edita/apaga mensagem (ver ResumoHistoricoAsync)
 
     // ── Criar Card a partir do Ticket ─────────────────────────────────────
     private bool mostrarModalCriarCard = false;

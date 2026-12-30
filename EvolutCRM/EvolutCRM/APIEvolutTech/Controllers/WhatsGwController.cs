@@ -410,6 +410,93 @@ VALUES
             }
         }
 
+        // Cliente editou uma mensagem no WhatsApp: o BaileysHelp manda o waid da mensagem ORIGINAL e o texto novo.
+        // Troca o texto no ticket / card e marca como editada (a tela mostra "✏️ editada").
+        // Se a mensagem original não estiver no HELP, devolve atualizadas=0 e o BaileysHelp grava a edição como mensagem nova.
+        [HttpPost("mensagem-editada")]
+        public async Task<IActionResult> MensagemEditada([FromBody] MensagemEditadaDto dto)
+        {
+            var waid = (dto?.Waid ?? "").Trim();
+            var texto = (dto?.Texto ?? "").Trim();
+            if (waid.Length == 0 || texto.Length == 0)
+                return BadRequest(new { status = "ERRO", detalhe = "waid e texto são obrigatórios" });
+            try
+            {
+                using var conn = GetConn();
+                await conn.OpenAsync();
+                int afetados = 0;
+                foreach (var tabela in new[] { "TicketChamadoD", "CRMAnotacao" })
+                {
+                    // Só mensagem recebida do cliente (não mexe em mensagem enviada pela equipe nem em nota interna)
+                    using var cmd = new SqlCommand($@"
+UPDATE {tabela}
+SET Anotacao = @Texto,
+    Alterado = 'S'
+WHERE WaidWhatsApp = @Waid
+  AND ISNULL(EnvioCliente, 'N') = 'S'
+  AND ISNULL(MensagemExcluida, 'N') <> 'S'", conn);
+                    cmd.Parameters.Add("@Texto", SqlDbType.NVarChar, -1).Value = texto.Length > 4000 ? texto[..4000] : texto;
+                    cmd.Parameters.Add("@Waid", SqlDbType.VarChar, 200).Value = waid;
+                    afetados += await cmd.ExecuteNonQueryAsync();
+                }
+
+                _monitor.Log(LogCategory.Tickets, LogSeverity.Info,
+                    $"[WEBHOOK] Mensagem editada pelo cliente — waid={waid} atualizadas={afetados}");
+                return Ok(new { status = "OK", atualizadas = afetados });
+            }
+            catch (Exception ex)
+            {
+                _monitor.LogException(LogCategory.Tickets, ex, $"MensagemEditada waid={waid}");
+                return StatusCode(500, new { status = "ERRO", detalhe = ex.Message });
+            }
+        }
+
+        // Cliente reagiu (👍, ❤️...) a uma mensagem no WhatsApp: guarda a reação na própria mensagem,
+        // em vez de criar uma mensagem em branco. Reação vazia = cliente tirou a reação.
+        [HttpPost("mensagem-reacao")]
+        public async Task<IActionResult> MensagemReacao([FromBody] MensagemReacaoDto dto)
+        {
+            var waid = (dto?.Waid ?? "").Trim();
+            var reacao = (dto?.Reacao ?? "").Trim();
+            if (waid.Length == 0)
+                return BadRequest(new { status = "ERRO", detalhe = "waid é obrigatório" });
+            if (reacao.Length > 30) reacao = reacao[..30];
+            try
+            {
+                using var conn = GetConn();
+                await conn.OpenAsync();
+                int afetados = 0;
+                foreach (var tabela in new[] { "TicketChamadoD", "CRMAnotacao" })
+                {
+                    using var cmd = new SqlCommand($@"
+UPDATE {tabela}
+SET ReacaoCliente = @Reacao
+WHERE WaidWhatsApp = @Waid", conn);
+                    cmd.Parameters.Add("@Reacao", SqlDbType.NVarChar, 30).Value = reacao;
+                    cmd.Parameters.Add("@Waid", SqlDbType.VarChar, 200).Value = waid;
+                    afetados += await cmd.ExecuteNonQueryAsync();
+                }
+                return Ok(new { status = "OK", atualizadas = afetados });
+            }
+            catch (Exception ex)
+            {
+                _monitor.LogException(LogCategory.Tickets, ex, $"MensagemReacao waid={waid}");
+                return StatusCode(500, new { status = "ERRO", detalhe = ex.Message });
+            }
+        }
+
+        public class MensagemReacaoDto
+        {
+            public string Waid { get; set; } = "";
+            public string Reacao { get; set; } = "";
+        }
+
+        public class MensagemEditadaDto
+        {
+            public string Waid { get; set; } = "";
+            public string Texto { get; set; } = "";
+        }
+
         public class MensagemLidaDto
         {
             public string Waid { get; set; } = "";
