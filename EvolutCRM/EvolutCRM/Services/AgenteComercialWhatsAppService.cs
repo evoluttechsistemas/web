@@ -372,7 +372,8 @@ public sealed class AgenteComercialWhatsAppService(
     private static async Task<bool> ReservarHorarioAsync(SqlConnection con, SqlTransaction tx, Atendimento atual,
         DateTime horario, string responsavel, bool instalacao, CancellationToken ct)
     {
-        if (horario != atual.Oferta || horario <= TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
+        if (AgenteComercialAgendaService.FeriadoNacional(horario) is not null ||
+            horario != atual.Oferta || horario <= TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
             TimeZoneInfo.FindSystemTimeZoneById("E. South America Standard Time")))
             return false;
 

@@ -42,6 +42,24 @@ internal sealed class Central(IConfiguration config)
         db.ConnectionString=opcoes.ConnectionString;
     }
 
+    internal async Task<string?> StatusCanal(Loja loja,string slug,int instancia,CancellationToken ct)
+    {
+        await using var db=new SqlConnection();
+        Configurar(db,config.GetConnectionString("Connection"));
+        await db.OpenAsync(ct);
+        await using var cmd=new SqlCommand("""
+            SELECT i.Status FROM dbo.EvolutClubeLoja l
+            JOIN dbo.Cliente c ON c.CodEmp=l.CodEmp AND c.Codigo=l.CodCliente
+            JOIN dbo.WhatsAppInstancia i ON i.CodEmp=l.CodEmp AND i.Codigo=@inst
+            WHERE l.LinkClube=@link AND l.EmpresaLoja=@emp AND l.Ativo=1 AND ISNULL(c.Inativo,'N')<>'S'
+              AND REPLACE(REPLACE(REPLACE(REPLACE(c.Cpf,'.',''),'/',''),'-',''),' ','')=@cnpj
+            """,db);
+        cmd.Parameters.AddWithValue("@inst",instancia);
+        cmd.Parameters.AddWithValue("@link",slug);
+        cmd.Parameters.AddWithValue("@emp",loja.CodEmp);
+        cmd.Parameters.AddWithValue("@cnpj",loja.Cnpj);
+        return (await cmd.ExecuteScalarAsync(ct))?.ToString()?.Trim();
+    }
     internal async Task<Loja?> LojaHelp(string slug,CancellationToken ct)
     {
         if (slug is "api" or "demo" ||
@@ -104,5 +122,3 @@ internal sealed class Central(IConfiguration config)
     }
 
 }
-
-

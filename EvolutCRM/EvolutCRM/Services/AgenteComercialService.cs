@@ -44,7 +44,8 @@ public sealed class AgenteComercialConfiguracao
             _ => true
         };
         var hora = TimeOnly.FromDateTime(horario);
-        return diaAtendido && hora >= Inicio && hora < Fim;
+        return diaAtendido && hora >= Inicio && hora < Fim
+            && AgenteComercialAgendaService.FeriadoNacional(horario) is null;
     }
 
     public string? Validar()
@@ -226,6 +227,7 @@ public sealed class AgenteComercialService(
             Se o cliente pedir uma pessoa, quiser proposta ou contratar, encaminhe para o comercial.
             Demonstração ou demo sem menção a vídeo significa apresentação ao vivo por Meet. A disponibilidade é buscada na agenda do Help.
             Se pedirem demo ao vivo, marque demonstracao como "sugerir". Nunca invente, prometa ou confirme data, vaga ou link.
+            O Help exclui feriados nacionais brasileiros e a Sexta-feira da Paixão do expediente e dos agendamentos. Quando o cliente solicitar um feriado, sugira outro dia via agenda do Help.
             A EvolutTech oferece 10 dias de teste totalmente gratuito, com implantação e suporte gratuitos.
             A cobrança é mensal. Na contratação direta, a primeira mensalidade é cobrada no ato da implantação, e as demais nos meses seguintes.
             Para quem escolhe o teste grátis, a primeira mensalidade só é gerada após os 10 dias, se o cliente optar por continuar.
@@ -334,6 +336,11 @@ public sealed class AgenteComercialService(
         DateTime? preferencia = DateTime.TryParseExact(decisao.Preferencia, "yyyy-MM-ddTHH:mm",
             CultureInfo.InvariantCulture, DateTimeStyles.None, out var desejado) ? desejado : null;
         var confirmar = oferta.HasValue && acao == "aceitar" && (preferencia is null || preferencia == oferta);
+        var diaSolicitado = confirmar ? oferta : preferencia;
+        var feriado = diaSolicitado is DateTime dia ? AgenteComercialAgendaService.FeriadoNacional(dia) : null;
+        var avisoFeriado = feriado is null ? "" : $"O dia {diaSolicitado:dd/MM/yyyy} é feriado de {feriado}. Vamos procurar outro horário.\n\n";
+        if (feriado is not null)
+            confirmar = false;
         DateTime? horario = null;
         try
         {
@@ -360,13 +367,13 @@ public sealed class AgenteComercialService(
         }
 
         if (horario is null)
-            return new($"{ofertaTeste}Vou encaminhar seu pedido para um especialista da EvolutTech verificar um horário para a {assunto}.",
+            return new($"{ofertaTeste}{avisoFeriado}Vou encaminhar seu pedido para um especialista da EvolutTech verificar um horário para a {assunto}.",
                 $"Consultar a disponibilidade e combinar o horário da {assunto}{(instalacao ? "." : " por Meet.")}", perfil.Responsavel, null, instalacao);
 
         var data = horario.Value.ToString("dddd, dd/MM/yyyy, 'às' HH:mm", Brasil);
         return new(instalacao
-                ? $"{ofertaTeste}Quer agendar a instalação para *{data}* (horário de Brasília)?"
-                : $"{ofertaTeste}Posso sugerir uma demonstração ao vivo por Google Meet em *{data}* (horário de Brasília). Esse horário funciona para você?",
+                ? $"{ofertaTeste}{avisoFeriado}Quer agendar a instalação para *{data}* (horário de Brasília)?"
+                : $"{ofertaTeste}{avisoFeriado}Posso sugerir uma demonstração ao vivo por Google Meet em *{data}* (horário de Brasília). Esse horário funciona para você?",
             $"Aguardar a resposta sobre a {assunto} de {data} (horário de Brasília).", "", horario, instalacao);
     }
 

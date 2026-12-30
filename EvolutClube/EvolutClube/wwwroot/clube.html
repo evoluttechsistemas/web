@@ -6,14 +6,20 @@
 <meta name="theme-color" content="#156494">
 <title>EvolutClube</title>
 <link rel="icon" href="/marca.svg">
-<link rel="stylesheet" href="/clube.css">
-<script defer src="/celular.js"></script><script defer src="/clube.js"></script>
+<link rel="stylesheet" href="/clube.css?v=avisos-mobile-2">
+<script defer src="/celular.js"></script><script defer src="/clube.js?v=adesao-whatsapp-1"></script><script defer src="/delivery.js?v=avisos-pedido-1"></script>
 </head>
 <body>
 <div id="vitrine" hidden>
 <div class="topo"><header><img id="logoOfertas" alt="" src="/marca.svg"><strong id="mercado"></strong></header>
 <button id="participar">Ativar cadastro <span>→</span></button></div>
 <div class="faixa"><div><small>CLUBE DE VANTAGENS</small><h1>Ofertas do clube</h1><p id="chamada">Cadastre-se uma vez e informe seu CPF no caixa para economizar.</p></div><img alt="" src="/marca.svg"></div>
+<nav hidden id="compras" aria-label="Compras">
+<button id="modo">Comprar por delivery</button>
+<button id="pedidos">Meus pedidos</button>
+<button id="preferenciaWhats" hidden>Ofertas por WhatsApp</button>
+<button id="conta">Entrar</button>
+</nav>
 <div id="acoes" hidden>
 <button type="button" id="instalar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Instalar app</button>
 <button type="button" id="alertas" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 5 2 7H4c0-2 2-2 2-7M10 20q2 2 4 0M12 2v2"/></svg><span id="rotuloAlerta">Avisar novas ofertas</span></button>
@@ -24,7 +30,57 @@
 <div class="resumo"><b id="quantidade"></b><span id="hora"></span></div>
 <p id="aviso" role="status">Consultando preços…</p>
 <div id="produtos"></div>
+<button hidden id="mais">Ver mais produtos</button>
+<button hidden id="sacola">Ver carrinho</button>
 </div>
+<dialog id="pedido" aria-labelledby="etapa">
+<div class="cabPedido"><h2 id="etapa"></h2><button id="fechar" aria-label="Fechar">×</button></div>
+<p id="feedback" role="status" hidden></p>
+<form id="loginClube" hidden method="post">
+<p>Entre com os dados cadastrados nesta loja.</p>
+<label>CPF<input id="cpfLogin" autocomplete="off" inputmode="numeric" maxlength="14" required></label>
+<label>Celular com DDD<input id="telLogin" type="tel" autocomplete="tel-national" maxlength="20" required></label>
+<button>Entrar</button><button class="sec" type="button" id="novo">Fazer cadastro</button>
+</form>
+<div id="historico" hidden></div>
+<div id="revisao" hidden></div>
+<form id="finalizar" hidden method="post">
+<label>Como deseja receber?<select id="receber"><option value="retirar">Retirar na loja</option><option value="entregar">Entrega em casa</option></select></label>
+<div id="escolhaEndereco" hidden>
+<label><input name="endEscolhido" type="radio" id="usarSalvo" checked><span>Usar endereço cadastrado<small id="resumoEndereco"></small></span></label>
+<label><input name="endEscolhido" type="radio" id="usarNovo"><span>Entregar em outro endereço</span></label>
+</div>
+<fieldset id="destino" hidden disabled>
+<p class="notaSalva">Ao confirmar o pedido, este endereço será salvo no seu cadastro da loja.</p>
+<label>CEP<input id="cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" required></label>
+<label>Rua ou avenida<input id="rua" autocomplete="address-line1" required maxlength="50"></label>
+<div class="dupla"><label>Número<input id="numero" required maxlength="30"></label><label>Bairro<input id="bairro" required maxlength="60"></label></div>
+<label>Complemento (opcional)<input id="complemento" autocomplete="address-line2" maxlength="80" placeholder="Apto, bloco ou casa"></label>
+<div class="dupla cidade"><label>Cidade<input id="cidade" autocomplete="address-level2" required maxlength="70"></label><label>UF<input id="uf" maxlength="2" pattern="[A-Za-z]{2}" required></label></div>
+</fieldset>
+<label id="campoReferencia" hidden>Ponto de referência (opcional)<input id="referencia" maxlength="100" placeholder="Ex. Perto da praça"></label>
+<label>Pagamento ao receber<select id="pagamento"><option>PIX</option><option value="DINHEIRO">Dinheiro</option><option value="DEBITO">Cartão de débito</option><option value="CREDITO">Cartão de crédito</option></select></label>
+<button type="button" id="anotar" class="sec">Adicionar observação ao pedido</button>
+<p id="notaResumo" hidden></p>
+<div id="totais"></div>
+<label id="opcaoAvisoPedido" class="aceite" hidden>
+<input type="checkbox" id="avisarPedido" checked autocomplete="off">
+<span><strong>Acompanhar pedido pelo WhatsApp</strong><br>Só avisos deste pedido, sem ofertas.</span>
+</label>
+<button id="confirmar">Confirmar pedido</button>
+<button type="button" id="editar" class="sec">Voltar ao carrinho</button>
+</form>
+</dialog>
+<dialog id="recado" aria-labelledby="tituloRecado">
+<form method="dialog">
+<h2 id="tituloRecado">Observação do pedido</h2>
+<label for="obs">O que a loja precisa saber?</label>
+<textarea id="obs" rows="5" maxlength="200" placeholder="Ex. Prefiro bananas mais verdes. Preciso de troco para R$ 50."></textarea>
+<small id="contagem">0 / 200</small>
+<button value="salvar">Salvar observação</button>
+<button value="cancelar" class="sec">Voltar sem salvar</button>
+</form>
+</dialog>
 <main id="cadastro">
 <section class="hero">
 <header><img id="logo" src="/marca.svg" alt=""><strong id="loja">EvolutClube</strong></header>
@@ -49,6 +105,10 @@
 <p>A loja usa nome, CPF e celular para cadastrar você e identificar suas compras. O histórico permite analisar hábitos de compra e avaliar ofertas. Para consultar, corrigir seus dados ou sair do clube, procure o atendimento da loja.</p>
 <p>Participar é opcional. A adesão não libera compras no crediário.</p></details>
 <label class="aceite"><input id="aceite" type="checkbox" required><span>Quero participar do clube e concordo com o uso dos meus dados conforme o aviso acima.</span></label>
+<label class="aceite" id="opcaoWhats" hidden>
+<input id="aceiteWhats" type="checkbox" autocomplete="off">
+<span><strong>Quero receber ofertas desta loja pelo WhatsApp.</strong><br>É opcional. Você pode cancelar em “Ofertas por WhatsApp”.</span>
+</label>
 <p id="erro" role="alert" hidden></p>
 <button id="enviar">Ativar meu cadastro <span>→</span></button>
 </form>

@@ -42,6 +42,7 @@ internal sealed class Catalogo
                        CASE WHEN DATALENGTH(p.Imagem) BETWEEN 1 AND 3145728 THEN 1 ELSE 0 END
 
                 """ + Filtro + " ORDER BY p.Descricao,p.Codigo";
+            await Campanhas.Vigencia(cmd,ct,true);
             await using var r=await cmd.ExecuteReaderAsync(ct);
             List<Oferta> ofertas=new();
             while (await r.ReadAsync(ct))

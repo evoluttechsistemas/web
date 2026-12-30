@@ -43,6 +43,38 @@ public sealed class AgenteComercialAgendaService(AgendaService agenda, AdminServ
         return parecidos.Length == 1 ? parecidos[0] : null;
     }
 
+    internal static string? FeriadoNacional(DateTime data)
+    {
+        var fixo = (data.Month, data.Day) switch
+        {
+            (1, 1) => "Confraternização Universal",
+            (4, 21) => "Tiradentes",
+            (5, 1) => "Dia do Trabalho",
+            (9, 7) => "Independência do Brasil",
+            (10, 12) => "Nossa Senhora Aparecida",
+            (11, 2) => "Finados",
+            (11, 15) => "Proclamação da República",
+            (11, 20) => "Dia da Consciência Negra",
+            (12, 25) => "Natal",
+            _ => null
+        };
+        if (fixo is not null) return fixo;
+
+        // Data da Páscoa gregoriana (algoritmo de Meeus/Jones/Butcher).
+        var ano = data.Year;
+        var cicloLunar = ano % 19;
+        var seculo = ano / 100;
+        var anoSeculo = ano % 100;
+        var correcaoSolar = seculo / 4;
+        var correcaoLunar = (seculo - (seculo + 8) / 25 + 1) / 3;
+        var epacta = (19 * cicloLunar + seculo - correcaoSolar - correcaoLunar + 15) % 30;
+        var diaSemana = (32 + 2 * (seculo % 4) + 2 * (anoSeculo / 4) - epacta - anoSeculo % 4) % 7;
+        var ajuste = (cicloLunar + 11 * epacta + 22 * diaSemana) / 451;
+        var indice = epacta + diaSemana - 7 * ajuste + 114;
+        var pascoa = new DateTime(ano, indice / 31, indice % 31 + 1);
+        return data.Date == pascoa.AddDays(-2) ? "Paixão de Cristo" : null;
+    }
+
     internal static DateTime? EncontrarHorario(AgenteComercialConfiguracao perfil, DateTime agora, DateTime ate,
         DateTime? preferencia, DateTime? ofertaAnterior, bool confirmar, IReadOnlyList<DateTime> ocupados)
     {

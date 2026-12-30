@@ -59,6 +59,9 @@ async function carregar() {
         if (loja.logo) el("logoOfertas").src=loja.logo;
         el("ver").hidden=false;
         window.prepararCelular(loja);
+        el("aceiteWhats").checked=false;
+        el("opcaoWhats").hidden=!loja.campanhas || !!loja.somenteDelivery;
+        window.comprasClube.iniciar(loja);
         abrirOfertas();
     } catch {
         mensagem("Loja indisponível", "Não conseguimos acessar o cadastro da loja agora. Tente novamente em alguns minutos.",true);
@@ -99,12 +102,14 @@ form.onsubmit=async e=>{
     if (!cpfValido(cpf)) return erro("Confira os números do CPF.","cpf");
     if (!/^[1-9]\d9\d{8}$/.test(celular)) return erro("Informe o DDD e os nove dígitos do celular.","celular");
     el("erro").hidden=true;
+    const receberWhatsApp=!el("opcaoWhats").hidden && el("aceiteWhats").checked;
     const botao=el("enviar");
+    el("aceiteWhats").disabled=true;
     botao.disabled=true;
     botao.textContent="Ativando…";
     try {
         const resposta=await fetch(api+"/ativar",{method:"POST",headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({nome,cpf,celular,aceite:el("aceite").checked})});
+            body:JSON.stringify({nome,cpf,celular,aceite:el("aceite").checked,receberWhatsApp})});
         if (resposta.status===409) return erro("Confira o CPF informado. Se estiver correto, procure o atendimento da loja para revisar o cadastro ou a adesão.");
         if (resposta.status===429) return erro("Aguarde um minuto antes de tentar novamente.");
         if (resposta.status===400) return erro("Confira os campos e o aceite para continuar.");
@@ -112,20 +117,29 @@ form.onsubmit=async e=>{
         const dados=await resposta.json();
         if (!dados.ativo && !dados.demo) throw new Error();
         form.reset();
-        if(dados.ativo){
+        if(window.comprasClube.somente){
+            el("chamada").textContent="Entre com o CPF e o celular cadastrados para comprar.";
+        } else if(dados.ativo){
             el("chamada").textContent="Cadastro ativo! Informe seu CPF no caixa para aproveitar as ofertas.";
             el("participar").hidden=true;
         }
         if (dados.demo) mensagem("Simulação concluída","Nenhum dado foi salvo.");
+        else if(window.comprasClube.somente) mensagem("Cadastro disponível","Volte aos produtos e entre com seu CPF e celular.");
         else if (dados.jaAtivo) mensagem("Seu cadastro já está ativo!",
             "Você já participa do clube desta loja. Basta informar seu CPF no caixa, mesmo se trocar de aparelho.");
         else mensagem("Cadastro ativo!","Na próxima compra, informe seu CPF no caixa para aproveitar os preços do clube.");
+        if(receberWhatsApp && dados.ativo && !dados.demo){
+            el("texto").textContent+=dados.whatsAppAtivo===true
+                ? " Você autorizou o recebimento de ofertas pelo WhatsApp desta loja."
+                : " Não foi possível confirmar as ofertas pelo WhatsApp. Confira seu celular com a loja e tente novamente em “Ofertas por WhatsApp”.";
+        }
         el("estado").scrollIntoView({block:"center"});
     } catch {
         erro("Não foi possível confirmar a ativação. Tente novamente em alguns minutos.");
     } finally {
+        el("aceiteWhats").disabled=false;
         botao.disabled=false;
-        botao.textContent="Ativar meu cadastro →";
+        botao.textContent=window.comprasClube.somente?"Cadastrar":"Ativar meu cadastro →";
     }
 };
 const moeda=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
@@ -155,6 +169,7 @@ function mostrar() {
     el("produtos").replaceChildren(grupo);
 }
 async function atualizar() {
+    if(window.comprasClube?.ativo) return;
     if(ocupado || document.hidden || el("vitrine").hidden) return;
     clearTimeout(timer);
     ocupado=true;
@@ -165,6 +180,7 @@ async function atualizar() {
         const r=await fetch(api+"/ofertas",{cache:"no-store",signal:controle.signal});
         if (!r.ok) throw new Error();
         const lista=await r.json();
+        if(window.comprasClube.ativo) return;
         const atual=JSON.stringify(lista);
         if (atual!==anterior) {
             ofertas=lista;
@@ -173,6 +189,7 @@ async function atualizar() {
         }
         el("hora").textContent="Atualizado às "+new Date().toLocaleTimeString("pt-BR");
     } catch {
+        if(window.comprasClube.ativo) return;
         anterior="";
         ofertas=[];
         el("produtos").replaceChildren();
@@ -214,4 +231,4 @@ function orientarRetorno(){
     if(!form.hidden && (el("cpf").value || el("nome").value || el("celular").value)) return;
     abrirOfertas();
 }
-carregar();
+window.addEventListener('DOMContentLoaded',carregar);

@@ -150,3 +150,89 @@ input,button{max-width:100%}
 #orientacao{flex:1 0 100%;font-size:14px;line-height:1.5;color:#123854;border-left:3px solid var(--destaque,#0196AA);padding:8px 12px;background:white}
 @media(max-width:560px){#acoes{gap:8px;margin-top:12px}#acoes button{flex:1 1 115px;font-size:14px;padding:9px 6px;gap:5px}#acoes #alertas{flex-grow:1.5}}
 @media(display-mode:standalone){#instalar{display:none!important}}
+#compras{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+#compras button,#pedido .sec,#mais{border:1px solid var(--tinta,#156494);background:white;color:var(--tinta,#156494)}
+#compras button{width:auto;padding:10px 14px;font-size:15px;min-height:46px;flex:1 0 auto}
+#compras #modo,#sacola{background:var(--principal,#156494);color:var(--contraste,white)}
+#produtos button{margin-top:12px;padding:9px 4px;font-size:15px;min-height:44px}
+#mais{margin-top:16px}
+#sacola{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:4;margin:16px auto 0;max-width:480px;box-shadow:0 5px 18px #1238544d}
+#pedido{border:0;background:#fff;color:#123854;width:min(100%,510px);max-width:100%;max-height:90vh;max-height:90dvh;border-radius:22px;padding:0 22px 26px;overscroll-behavior:contain}
+#pedido::backdrop{background:#03233c99}
+body:has(#pedido[open]){overflow:hidden}
+.cabPedido{display:flex;align-items:center;justify-content:space-between;background:white;position:sticky;top:0;z-index:2;padding:14px 0;border-bottom:1px solid #d6e9ec}
+.cabPedido h2{font-size:22px;margin:0}
+#pedido #fechar{width:44px;min-height:44px;font-size:24px;padding:0;background:#F0FEFD;color:#156494}
+#pedido p{margin:10px 0;font-size:15px;line-height:1.45}
+#pedido #feedback{padding:12px;border-radius:10px;background:#fff3de;color:#784409}
+#pedido fieldset{border:none;margin:0;padding:0;min-width:0}
+#pedido input:not([type=checkbox]):not([type=radio]),#pedido select{min-width:0;width:100%;border:1px solid #bed2db;color:#123854;border-radius:10px;padding:12px 10px;font:400 16px "Segoe UI",sans-serif;background:white;margin-top:4px}
+#pedido form>button,#revisao>button,#historico>button{margin-top:12px}
+#pedido .dupla{display:grid;grid-template-columns:1fr 2fr;gap:10px}
+#pedido .cidade{grid-template-columns:3fr 1fr}
+#pedido label{min-width:0}
+#revisao section,#historico details{padding:16px 0;margin:0;border-bottom:1px solid #d6e9ec;overflow-wrap:anywhere}
+#historico summary strong{display:block;color:var(--tinta,#156494);font-size:17px;margin-top:6px}
+#historico summary span{font-size:16px}
+.unidades{display:grid;grid-template-columns:44px minmax(70px,110px) 44px 1fr;gap:5px;align-items:center}
+#pedido .unidades input{margin:0;text-align:center;padding:10px 0}
+.unidades button{min-height:44px;padding:6px;font-size:18px}
+#pedido .unidades button:last-child{color:#972c27;background:white;font-size:14px}
+#totais{background:#F0FEFD;padding:12px;border-radius:14px;margin:15px 0}
+#pedido h3{margin:10px 0;min-height:0;height:auto;font-size:18px}
+@media(max-width:560px){
+ #pedido{margin:auto 0 0;border-radius:20px 20px 0 0;padding:0 15px calc(18px + env(safe-area-inset-bottom))}
+ #compras #modo{flex-basis:100%}
+ #compras button{font-size:14px;padding:10px 8px}
+}
+/* Compras pelo celular */
+#pedido #escolhaEndereco label{display:flex;align-items:flex-start;gap:10px;border-radius:14px;padding:12px;border:1px solid #c8dce2;margin:10px 0}
+#pedido #escolhaEndereco label:has(:checked){border-color:var(--tinta,#156494);background:#f0fefd}
+#pedido #escolhaEndereco input{flex:none;width:19px;height:19px;margin:1px 0 0;accent-color:var(--tinta,#156494)}
+#resumoEndereco{display:block;white-space:pre-line;overflow-wrap:anywhere;font:400 14px/1.5 "Segoe UI",sans-serif;color:#395368;margin-top:6px;letter-spacing:0}
+#pedido p.notaSalva,#pedido #notaResumo{font-size:14px;padding:12px;background:#f0fefd;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+#recado{border:none;border-radius:22px;padding:22px;width:min(460px,94vw);color:#123854;max-height:88dvh;overflow:auto}
+#recado::backdrop{background:#03233c99}
+#recado h2{font-size:21px;margin:0}
+#recado textarea{border-radius:12px;width:100%;font:16px/1.45 "Segoe UI",sans-serif;padding:12px;border:1px solid #bed2db;resize:vertical;color:#123854}
+#contagem{display:block;text-align:right;letter-spacing:0;color:#486378;margin:6px 0 14px}
+#recado .sec{margin-top:8px;background:white;color:var(--tinta,#156494)}
+#historico .listaTopo{display:flex;justify-content:space-between;align-items:center;gap:6px;margin:8px 0;color:#456171;font-size:14px;font-weight:600}
+#historico .listaTopo button{color:var(--tinta,#156494);background:transparent;width:auto;font-size:14px;padding:6px;min-height:44px}
+#historico details.cartaoPedido{margin:0 0 14px;padding:0;border-radius:16px;border:1px solid #d5e4ea;box-shadow:0 4px 12px #1238540a;overflow:hidden;color:#123854;background:white}
+#historico .cartaoPedido summary{display:flex;flex-direction:column;gap:10px;padding:14px;list-style:none}
+#historico .cartaoPedido summary::-webkit-details-marker{display:none}
+#historico .numeroPedido,#historico .linhaTotal,#historico .detalhar,#historico .itensPedido>div{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+#historico .numeroPedido b{font-size:16px}
+#historico time{font-size:12px;color:#526779;font-weight:400}
+#historico summary .situacao{display:inline-flex;gap:7px;align-items:center;align-self:flex-start;padding:5px 10px;color:#455669;background:#edf2f5;font-size:13px;line-height:1.3;border-radius:14px;font-weight:700}
+#historico .situacao:before{content:"";border-radius:50%;width:7px;height:7px;background:currentColor;flex:none}
+#historico .situacao[data-codigo=P]{color:#8a4900;background:#fff2ce}
+#historico .situacao[data-codigo=A]{color:#16549e;background:#e5f0ff}
+#historico .situacao[data-codigo=S]{color:#6534a0;background:#f1e9ff}
+#historico .situacao[data-codigo=F]{color:#006573;background:#d4f7fb}
+#historico .situacao[data-codigo=I]{color:#12633d;background:#dcf7e9}
+#historico .situacao:is([data-codigo=R],[data-codigo=REP]){color:#a32435;background:#ffe6e9}
+#historico summary .linhaTotal span{font-size:14px;color:#526779;font-weight:400}
+#historico .linhaTotal b{font-size:19px}
+#historico .detalhar{border-top:1px solid #e3edf2;padding-top:10px;color:var(--tinta,#156494);font-size:14px}
+#historico .detalhar:after{content:"";width:8px;height:8px;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg);margin:0 4px 4px}
+#historico details[open] .detalhar:after{transform:rotate(225deg);margin-bottom:-4px}
+#historico .itensPedido{padding:6px 14px 12px;background:#f6fbfc;font-weight:400}
+#historico .itensPedido>div{padding:8px 0;align-items:flex-start}
+#historico .itensPedido span{flex:1;min-width:90px}
+#historico .itensPedido>div:last-child{border-top:1px solid #d5e4ea;font-weight:700}
+@media(max-width:350px){#historico .cartaoPedido summary{padding:12px}#historico .numeroPedido b{font-size:15px}#pedido{padding-inline:12px}}
+
+#pedido #opcaoAvisoPedido{
+  display:flex;align-items:flex-start;gap:10px;max-width:100%;
+  padding:12px;margin:12px 0 0;border-radius:12px;
+  background:#f7fafb;border:1px solid #c8dce2;line-height:1.4;
+}
+#pedido #opcaoAvisoPedido:has(:checked){background:#f0fefd;border-color:var(--tinta,#156494)}
+#pedido #avisarPedido{
+  flex:0 0 20px;width:20px;height:20px;margin:0;padding:0;
+  accent-color:var(--tinta,#156494);
+}
+#pedido #opcaoAvisoPedido span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+#pedido #opcaoAvisoPedido strong{font-size:14px;color:#123854}

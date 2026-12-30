@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.DataProtection;
 using System.Data;
 using System.Text.RegularExpressions;
 using System.Threading.RateLimiting;
@@ -5,7 +6,11 @@ using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+var protecao=builder.Services.AddDataProtection();
+if(builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Demonstracao"))
+    protecao.UseEphemeralDataProtectionProvider();
 builder.Services.AddSingleton<Central>();
+builder.Services.AddHostedService<Campanhas>();
 builder.Services.AddSingleton<Catalogo>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<Avisos>();
@@ -75,11 +80,12 @@ async Task<Loja?> Localizar(string slug,Central central,CancellationToken ct)
 var avisos=app.Services.GetRequiredService<Avisos>();
 avisos.Localizar=Localizar;
 var api = app.MapGroup("/api/{slug}").RequireRateLimiting("limite");
-api.MapGet("", async (string slug, Central central, CancellationToken ct) =>
+api.MapGet("", async (string slug, HttpContext ctx, Central central, CancellationToken ct) =>
 {
     var loja=await Localizar(slug,central,ct);
     if (loja is null) return Results.NotFound();
-    if (demo && slug=="demo") return Results.Ok(new { loja.Nome, demo=true });
+    var logado=SessaoClube.Ler(ctx,loja,slug)!=null;
+    if (demo && slug=="demo") return Results.Ok(new { loja.Nome, demo=true, delivery=true,logado });
     await using var cmd=await loja.Comando(central,ct);
     await using var db=cmd.Connection!;
     cmd.CommandText = """
@@ -87,6 +93,9 @@ api.MapGet("", async (string slug, Central central, CancellationToken ct) =>
         FROM dbo.Empresa WHERE Codigo=@emp AND ISNULL(Inativo,'N')='N' AND @@SERVICENAME=@instancia
         AND REPLACE(REPLACE(REPLACE(REPLACE(CNPJ,'.',''),'/',''),'-',''),' ','')=@cnpj
         """;
+    cmd.CommandText+="; "+Delivery.Habilitado;
+    bool campanhas=await Campanhas.Vigencia(cmd,ct);
+    bool avisosPedido=await Delivery.AvisosDisponiveis(db,loja.CodEmp,ct);
     SqlDataReader leitor;
     try { leitor=await cmd.ExecuteReaderAsync(ct); }
     catch(SqlException ex) when (ex.Number==207)
@@ -96,8 +105,12 @@ api.MapGet("", async (string slug, Central central, CancellationToken ct) =>
     }
     await using var dados=leitor;
     if (!await dados.ReadAsync(ct)) return Results.StatusCode(503);
-    return Results.Ok(new { loja.Nome, logo=Imagem(dados[0] as byte[]),
-        corEscura=Tema.Cor(dados[1].ToString()),corClara=Tema.Cor(dados[2].ToString()) });
+    var logo=Imagem(dados[0] as byte[]);
+    var corEscura=Tema.Cor(dados[1].ToString());
+    var corClara=Tema.Cor(dados[2].ToString());
+    var delivery=await dados.NextResultAsync(ct) && await dados.ReadAsync(ct) && dados.GetInt32(0)==1;
+    var somenteDelivery=delivery && dados.GetInt32(1)==0;
+    return Results.Ok(new { loja.Nome,logo,corEscura,corClara,delivery,somenteDelivery,logado,campanhas,avisosPedido });
 });
 api.MapPost("/ativar", async (string slug, Cadastro cadastro, Central central, CancellationToken ct) =>
 {
@@ -107,20 +120,39 @@ api.MapPost("/ativar", async (string slug, Cadastro cadastro, Central central, C
     if (demo && slug=="demo") return Results.Ok(new { demo=true });
     await using var cmd=await loja.Comando(central,ct);
     await using var db=cmd.Connection!;
-    cmd.CommandType=CommandType.StoredProcedure;
-    cmd.CommandText="dbo.EvolutClubeAtivar";
+    bool somenteDelivery=await Delivery.SomenteDelivery(cmd,ct);
+    cmd.CommandType=somenteDelivery?CommandType.Text:CommandType.StoredProcedure;
+    cmd.CommandText=somenteDelivery?CadastroDelivery.Sql:"dbo.EvolutClubeAtivar";
     cmd.Parameters.Add("@nome",SqlDbType.NVarChar,60).Value=cadastro.Nome.Trim();
     string cpf=cadastro.Cpf, tel=cadastro.Celular;
     cmd.Parameters.Add("@cpf",SqlDbType.VarChar,14).Value=$"{cpf[..3]}.{cpf[3..6]}.{cpf[6..9]}-{cpf[9..]}";
     cmd.Parameters.Add("@celular",SqlDbType.VarChar,15).Value=$"({tel[..2]}) {tel[2..7]}-{tel[7..]}";
     await using var retorno=await cmd.ExecuteReaderAsync(ct);
     if (!await retorno.ReadAsync(ct)) return Results.StatusCode(503);
-    // A procedure anterior devolve somente a primeira coluna.
-    return retorno.GetString(0) switch {
-        "ATIVO" => Results.Ok(new { ativo=true, jaAtivo=retorno.FieldCount>1 && retorno.GetBoolean(1) }),
-        "REVISAR" => Results.Conflict(),
-        _ => Results.StatusCode(503)
-    };
+    var situacao=retorno.GetString(0);
+    if(situacao=="REVISAR")return Results.Conflict();
+    if(situacao!="ATIVO")return Results.StatusCode(503);
+    bool jaAtivo=retorno.FieldCount>1 && retorno.GetBoolean(1);
+    await retorno.DisposeAsync();
+
+    // Reativar sem marcar a opção mantém a preferência anterior do cliente.
+    bool? whatsAppAtivo=null;
+    if(cadastro.ReceberWhatsApp && !somenteDelivery){
+        try {
+            cmd.CommandType=CommandType.Text;
+            cmd.Parameters.RemoveAt("@nome");
+            cmd.Parameters.RemoveAt("@cpf");
+            cmd.Parameters.RemoveAt("@celular");
+            cmd.CommandText="";
+            if(await Campanhas.Vigencia(cmd,ct))
+                whatsAppAtivo=await Campanhas.SalvarPreferencia(cmd,new Acesso(cpf,tel),true,ct);
+        }
+        catch(Exception ex) when(ex is SqlException or InvalidOperationException or TimeoutException){
+            app.Logger.LogWarning("Cadastro ativo. Falha ao registrar preferência do WhatsApp: {Tipo} {Numero}",
+                ex.GetType().Name,(ex as SqlException)?.Number);
+        }
+    }
+    return Results.Ok(new { ativo=true,jaAtivo,whatsAppAtivo });
 }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
 api.MapGet("/ofertas", async (string slug, Catalogo catalogo, Central central, CancellationToken ct) =>
 {
@@ -129,16 +161,73 @@ api.MapGet("/ofertas", async (string slug, Catalogo catalogo, Central central, C
     if (demo && slug=="demo") return Results.Ok(Catalogo.Exemplo);
     return Results.Ok(await catalogo.Listar(loja, central, ct));
 });
-app.MapGet("/api/{slug}/foto/{id:int}", async (string slug,int id,Central central,CancellationToken ct) =>
+api.MapGet("/preferencia-whatsapp",async (string slug,HttpContext ctx,Central central,CancellationToken ct)=>{
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null||demo&&slug=="demo")return Results.NotFound();
+    var acesso=SessaoClube.Ler(ctx,loja,slug);
+    if(acesso==null)return Results.Unauthorized();
+    return await Campanhas.Preferencia(loja,central,acesso,null,ct);
+});
+api.MapPost("/preferencia-whatsapp",async (string slug,HttpContext ctx,Central central,PreferenciaClube escolha,CancellationToken ct)=>{
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null||demo&&slug=="demo")return Results.NotFound();
+    var acesso=SessaoClube.Ler(ctx,loja,slug);
+    if(acesso==null)return Results.Unauthorized();
+    return await Campanhas.Preferencia(loja,central,acesso,escolha.Aceite,ct);
+});
+api.MapPost("/entrar",async (string slug,HttpContext ctx,Acesso acesso,Central central,CancellationToken ct)=>{
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null) return Results.NotFound();
+    return await SessaoClube.Entrar(ctx,loja,slug,acesso,central,demo && slug=="demo",ct);
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024));
+api.MapPost("/sair",(string slug,HttpContext ctx)=>{
+    ctx.Response.Cookies.Delete("clube-"+slug,new CookieOptions{Path="/api/"+slug});
+    return Results.NoContent();
+});
+api.MapGet("/delivery",async (string slug,HttpContext ctx,string? busca,int? depois,Central central,CancellationToken ct)=>{
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null) return Results.NotFound();
+    var logado=SessaoClube.Ler(ctx,loja,slug)!=null;
+    if(demo && slug=="demo") return Results.Ok(new {logado,taxa=5,mais=false,itens=Catalogo.Exemplo
+        .Where(p=>p.Nome.Contains(busca??"",StringComparison.OrdinalIgnoreCase))
+        .Select(p=>new {p.Codigo,p.Nome,p.Unidade,p.Normal,preco=p.Clube,fracao=p.Unidade=="KG",estoque=20})});
+    return await Delivery.Listar(loja,central,busca,depois??0,logado,ct);
+});
+api.MapPost("/conferir",async (string slug,HttpContext ctx,int[] codigos,Central central,CancellationToken ct)=>{
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null) return Results.NotFound();
+    var acesso=SessaoClube.Ler(ctx,loja,slug);
+    if(acesso==null) return Results.Unauthorized();
+    if(demo && slug=="demo") return Results.NoContent();
+    return await Delivery.Listar(loja,central,null,0,true,ct,codigos,acesso);
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048));
+api.MapPost("/delivery",async (string slug,HttpContext ctx,Compra pedido,Central central,CancellationToken ct)=>{
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null) return Results.NotFound();
+    var acesso=SessaoClube.Ler(ctx,loja,slug);
+    if(acesso==null) return Results.Unauthorized();
+    if(demo && slug=="demo") return Results.Ok(new {numero="DEMO",situacao="P",pedido.Total});
+    return await Delivery.Enviar(loja,central,pedido,acesso,ct);
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(32768));
+api.MapGet("/pedidos",async (string slug,HttpContext ctx,int? antes,Central central,CancellationToken ct)=>{
+    var loja=await Localizar(slug,central,ct);
+    if(loja==null) return Results.NotFound();
+    var acesso=SessaoClube.Ler(ctx,loja,slug);
+    if(acesso==null) return Results.Unauthorized();
+    if(demo && slug=="demo") return Results.Ok(new {pedidos=Array.Empty<object>(),antes=0});
+    return await Delivery.Pedidos(loja,central,acesso,antes??0,ct);
+});
+app.MapGet("/api/{slug}/foto/{id:int}", async (string slug,int id,bool? delivery,Central central,CancellationToken ct) =>
 {
     if (id<=0 || (demo && slug=="demo")) return Results.NotFound();
     var loja=await Localizar(slug,central,ct);
     if (loja is null) return Results.NotFound();
     await using var cmd=await loja.Comando(central,ct);
     await using var db=cmd.Connection!;
-    cmd.CommandText="SELECT p.Imagem " + Catalogo.Filtro +
+    cmd.CommandText=delivery==true?Delivery.Foto:"SELECT p.Imagem " + Catalogo.Filtro +
         " AND p.Codigo=@id AND DATALENGTH(p.Imagem) BETWEEN 1 AND 3145728";
     cmd.Parameters.Add("@id",SqlDbType.Int).Value=id;
+    await Campanhas.Vigencia(cmd,ct,delivery!=true);
     var dados=await cmd.ExecuteScalarAsync(ct) as byte[];
     var tipo=TipoImagem(dados);
     return tipo is null ? Results.NotFound() : Results.File(dados!,"image/"+tipo);
@@ -198,7 +287,7 @@ record Loja(string Nome,string Cnpj,int CodEmp)
     }
 }
 
-record Cadastro(string Nome,string Cpf,string Celular,bool Aceite)
+record Cadastro(string Nome,string Cpf,string Celular,bool Aceite,bool ReceberWhatsApp=false)
 {
     public bool Valido()
     {
